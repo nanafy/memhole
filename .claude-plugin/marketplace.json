@@ -1,0 +1,15 @@
+{
+  "name": "nanafy",
+  "description": "memhole: local, benchmarked memory for Claude Code.",
+  "owner": { "name": "nanafy" },
+  "plugins": [
+    {
+      "name": "memhole",
+      "source": "./claude/plugin",
+      "description": "Search your entire Claude Code history by meaning and keyword. Local, no LLM at write time, verbatim turns."
+    }
+  ],
+  "renames": {
+    "mem": "memhole"
+  }
+}

@@ -1,0 +1,99 @@
+name: Docker
+
+# Builds the sync server's image (Dockerfile) and runs scripts/docker-smoke.mts on it: deploy/compose.yaml as
+# written, Caddy in front, two machines syncing through it. It runs when started by hand and from release.yml
+# before anything is published, where it also pushes the image to
+# ghcr.io/nanafy/memhole-server, tagged with the version and its major.minor. There is no `latest`:
+# deploy/compose.yaml names the version it was released with, and the smoke test checks that it does.
+#
+# The server loads its native packages as it starts, so the arm64 image is started too, under QEMU. That
+# costs several minutes, so a release always does it.
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    env:
+      # The runner's own install needs no CUDA libraries; the image's Dockerfile says the same.
+      ONNXRUNTIME_NODE_INSTALL: skip
+      RELEASE: ${{ startsWith(github.ref, 'refs/tags/') }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      # The smoke test's two machines run dist/memhole.mjs and the sync client from this checkout.
+      - run: npm ci
+
+      - name: Version
+        id: v
+        run: |
+          v="$(node -p "require('./package.json').version")"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "minor=${v%.*}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+
+      # amd64, loaded into this runner's Docker under the tag deploy/compose.yaml names. Each platform keeps its
+      # own cache scope, because builds that share one overwrite each other's cache.
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: ghcr.io/nanafy/memhole-server:${{ steps.v.outputs.version }}
+          cache-from: type=gha,scope=amd64
+          cache-to: type=gha,mode=max,scope=amd64
+      - run: npx tsx scripts/docker-smoke.mts
+
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/arm64
+          load: true
+          tags: memhole-arm64-test
+          cache-from: type=gha,scope=arm64
+          cache-to: type=gha,mode=max,scope=arm64
+      - name: Start the arm64 image and add a person
+        run: |
+          docker run -d --name arm64 --platform linux/arm64 memhole-arm64-test
+          for i in $(seq 90); do
+            [ "$(docker inspect -f '{{.State.Health.Status}}' arm64)" = healthy ] && break
+            sleep 2
+          done
+          docker inspect -f '{{.State.Health.Status}}' arm64 | grep -qx healthy || { docker logs arm64; exit 1; }
+          docker exec arm64 memhole sync add-user ci --json | grep -q accountToken
+          docker rm -f arm64
+
+      - if: env.RELEASE == 'true'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # Both platforms. The builder kept the layers of the two builds above, so nothing is built twice. A tag
+      # can restore only master's cache, which no workflow writes, so a release builds each platform once.
+      - if: env.RELEASE == 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ghcr.io/nanafy/memhole-server:${{ steps.v.outputs.version }}
+            ghcr.io/nanafy/memhole-server:${{ steps.v.outputs.minor }}
+          cache-from: |
+            type=gha,scope=amd64
+            type=gha,scope=arm64

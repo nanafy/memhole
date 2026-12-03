@@ -1,0 +1,11 @@
+#!/bin/sh
+# A trigger, not a rule. The check lives once, in .githooks/rules.mjs.
+#
+# Does not survive a clone: `core.hooksPath` is per-checkout. After a fresh clone run
+#   git config core.hooksPath .githooks
+# CI re-runs the same check, so a missing hook is caught late rather than never.
+
+[ -f ".githooks/rules.mjs" ] || exit 0
+command -v node >/dev/null 2>&1 || exit 0
+
+exec node .githooks/rules.mjs commit-msg "$1"

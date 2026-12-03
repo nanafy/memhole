@@ -1,0 +1,10 @@
+#!/bin/sh
+# A trigger, not a rule. The check lives once, in .githooks/rules.mjs.
+#
+# Refusing at push time is deliberate: it is the last moment a split is still cheap. Once a
+# branch is shared, splitting means rewriting history someone may already have read.
+
+[ -f ".githooks/rules.mjs" ] || exit 0
+command -v node >/dev/null 2>&1 || exit 0
+
+exec node .githooks/rules.mjs pre-push "$1"

@@ -1,0 +1,10 @@
+# The image is built from these files alone (see Dockerfile); everything else stays out of the build context.
+*
+!package.json
+!package-lock.json
+!tsconfig.json
+!scripts
+!bin
+!core
+!integrations
+!server

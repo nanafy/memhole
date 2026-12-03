@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<title>README art</title>
+<!-- Every picture in the README except the demo clip. render.py saves each .shot as a PNG.
+     Colours, type and the terminal card come from site/src/hero (data.js, Terminal.jsx). -->
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@300;400;500;600;700&family=Fragment+Mono&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --fg: #0E0D0C; --mut: #5F5B55; --acc: #B8480D; --line: rgba(14, 13, 12, 0.16); --box: #FFFFFF;
+    --hot: #FF8F3F; --night: #0B0C0F; --text: #EDE9E2; --dim: #8E8A83; --rest: #6A665F;
+    --mono: 'Fragment Mono', ui-monospace, monospace;
+  }
+  [data-theme="dark"] { --fg: #EDE9E2; --mut: #A8A49C; --acc: #FF8F3F; --line: rgba(237, 233, 226, 0.2); --box: #0E0F12; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: transparent; font-family: Sora, ui-sans-serif, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  body { padding: 40px; display: flex; flex-direction: column; gap: 60px; align-items: flex-start; }
+  .mono { font-family: var(--mono); }
+
+  /* The banner: the top of the landing page. */
+  .banner { position: relative; width: 760px; height: 320px; overflow: hidden; color: var(--fg); }
+  .logo { position: absolute; left: 4px; top: 6px; display: flex; align-items: center; gap: 4px; font-weight: 700; font-size: 22px; letter-spacing: -0.04em; }
+  .logo i { display: inline-block; width: 10px; height: 20px; background: var(--hot); }
+  .kick { position: absolute; left: 4px; top: 104px; font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.14em; color: var(--mut); }
+  .banner h1 { position: absolute; left: 2px; top: 128px; margin: 0; width: 470px; font-weight: 600; font-size: 52px; line-height: 1.02; letter-spacing: -0.05em; }
+  .banner h1 span { background: var(--hot); color: #0E0D0C; padding: 0 0.08em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  .hole { position: absolute; right: 78px; top: 78px; width: 164px; height: 164px; --speck: #C2540F; }
+  [data-theme="dark"] .hole { --speck: #FF8F3F; }
+  .hole .glow { position: absolute; inset: -46%; background: radial-gradient(closest-side, rgba(255, 143, 63, 0.66) 0%, rgba(255, 143, 63, 0.44) 40%, rgba(255, 143, 63, 0.15) 68%, rgba(255, 143, 63, 0) 100%); }
+  .hole .disc { position: absolute; inset: 0; border-radius: 50%; background: #000; transform: scaleY(0.93); }
+  .hole .dust { position: absolute; inset: 0; border-radius: 50%; transform: scaleY(0.93); overflow: hidden; }
+  .hole .halo { position: absolute; inset: 0; }
+  .hole i { position: absolute; border-radius: 50%; background: var(--speck); }
+  .hole .dust i { background: #FF8F3F; }
+
+  /* The terminal card. One picture serves both GitHub themes, as the dark cards do on the paper page. */
+  .term { width: 760px; border-radius: 12px; border: 1px solid rgba(237, 233, 226, 0.16); background: var(--night); overflow: hidden; color: var(--text); }
+  .term .bar { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid rgba(237, 233, 226, 0.08);
+    font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.06em; color: var(--dim); }
+  .term .dots { display: flex; gap: 5px; }
+  .term .dots i { width: 7px; height: 7px; border-radius: 50%; background: #3A3835; }
+  .term .bar b { flex: 1; font-weight: 400; }
+  .term .bar em { font-style: normal; color: var(--hot); letter-spacing: 0.12em; }
+  .term .body { padding: 6px 22px 20px; }
+  .grp { margin-top: 18px; }
+  .grp .head { display: flex; align-items: baseline; gap: 10px; }
+  .grp .num { font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em; color: var(--hot); }
+  .grp .name { font-weight: 600; font-size: 16px; letter-spacing: -0.03em; }
+  .grp .sub { margin-left: auto; font-family: var(--mono); font-size: 10px; letter-spacing: 0.12em; color: var(--dim); }
+  .row { display: grid; grid-template-columns: 104px 1fr 92px; align-items: center; gap: 12px; margin-top: 7px; font-family: var(--mono); font-size: 12.5px; }
+  .row .who { color: var(--dim); }
+  .row .track { height: 12px; }
+  .row .fill { display: block; height: 100%; border-radius: 0 4px 4px 0; background: var(--rest); }
+  .row .val { font-family: Sora, sans-serif; font-weight: 600; font-size: 14px; letter-spacing: -0.02em; color: var(--dim); }
+  .row .val small { margin-left: 7px; font-family: var(--mono); font-weight: 400; font-size: 9.5px; letter-spacing: 0.12em; }
+  .row.us .who { color: var(--text); }
+  .row.us .fill { background: var(--hot); }
+  .row.us .val { color: var(--text); }
+  .foot { margin-top: 20px; padding-top: 12px; border-top: 1px solid rgba(237, 233, 226, 0.08); font-family: var(--mono); font-size: 10px; letter-spacing: 0.12em; color: var(--dim); }
+  .one .row { grid-template-columns: 1fr 92px; margin-top: 9px; }
+  .one .grp .sub { margin-left: 0; display: block; margin-top: 5px; }
+  .one .grp .head { display: block; }
+
+  /* How it works. */
+  .flow { width: 860px; color: var(--fg); }
+  .flow svg { display: block; }
+  .flow .src rect { fill: var(--box); stroke: var(--line); }
+  .flow .src text { fill: var(--fg); font-size: 13px; letter-spacing: -0.01em; }
+  .flow .wire { fill: none; stroke: var(--mut); stroke-width: 1.2; opacity: 0.75; }
+  .flow .core { fill: #0B0C0F; stroke: #FF8F3F; stroke-width: 1.5; }
+  .flow .lane { fill: rgba(237, 233, 226, 0.05); stroke: rgba(237, 233, 226, 0.14); }
+  .flow .t1 { fill: #EDE9E2; font-weight: 600; font-size: 18px; letter-spacing: -0.03em; }
+  .flow .t2 { fill: #8E8A83; font-family: 'Fragment Mono', monospace; font-size: 10px; letter-spacing: 0.1em; }
+  .flow .t3 { fill: #FF8F3F; font-family: 'Fragment Mono', monospace; font-size: 11px; letter-spacing: 0.14em; }
+  .flow .cap { fill: var(--mut); font-family: 'Fragment Mono', monospace; font-size: 10.5px; letter-spacing: 0.12em; }
+</style>
+</head>
+<body>
+
+<section class="shot banner" data-shot="banner" data-themes="light dark">
+  <div class="hole"><div class="glow"></div><div class="halo"></div><div class="disc"></div><div class="dust"></div></div>
+  <div class="logo">memhole<i></i></div>
+  <div class="kick">SEARCH FOR CLAUDE CODE, CODEX, PI AND OPENCODE</div>
+  <h1>Your coding agents' memory, <span>with receipts.</span></h1>
+</section>
+
+<section class="shot term" data-shot="scoreboard">
+  <div class="bar"><span class="dots"><i></i><i></i><i></i></span><b>memhole · head to head</b><em>RIGHT ANSWERS</em></div>
+  <div class="body">
+    <div class="grp">
+      <div class="head"><span class="num">01</span><span class="name">Real coding sessions</span><span class="sub">30 QUESTIONS · 3 PASSES · OUT OF 90</span></div>
+      <div class="row us"><span class="who">memhole</span><span class="track"><span class="fill" style="width:88.9%"></span></span><span class="val">80</span></div>
+      <div class="row"><span class="who">MemPalace</span><span class="track"><span class="fill" style="width:81.1%"></span></span><span class="val">73</span></div>
+      <div class="row"><span class="who">agentmemory</span><span class="track"><span class="fill" style="width:75.6%"></span></span><span class="val">68</span></div>
+      <div class="row"><span class="who">deja-vu</span><span class="track"><span class="fill" style="width:71.1%"></span></span><span class="val">64</span></div>
+    </div>
+    <div class="grp">
+      <div class="head"><span class="num">02</span><span class="name">23,867 chats in one index</span><span class="sub">30 QUESTIONS · 3 PASSES · OUT OF 90</span></div>
+      <div class="row us"><span class="who">memhole</span><span class="track"><span class="fill" style="width:62.2%"></span></span><span class="val">56</span></div>
+      <div class="row"><span class="who">MemPalace</span><span class="track"><span class="fill" style="width:45.6%"></span></span><span class="val">41</span></div>
+      <div class="row"><span class="who">agentmemory</span><span class="track"><span class="fill" style="width:40%"></span></span><span class="val">36</span></div>
+      <div class="row"><span class="who">deja-vu</span><span class="track"><span class="fill" style="width:47.8%"></span></span><span class="val">43</span></div>
+    </div>
+    <div class="grp">
+      <div class="head"><span class="num">03</span><span class="name">LongMemEval, the standard test</span><span class="sub">60 QUESTIONS · 3 PASSES · OUT OF 180</span></div>
+      <div class="row us"><span class="who">memhole</span><span class="track"><span class="fill" style="width:92.2%"></span></span><span class="val">166<small>TIED</small></span></div>
+      <div class="row"><span class="who">MemPalace</span><span class="track"><span class="fill" style="width:92.2%"></span></span><span class="val">166<small>TIED</small></span></div>
+      <div class="row"><span class="who">agentmemory</span><span class="track"><span class="fill" style="width:75%"></span></span><span class="val">135</span></div>
+      <div class="row"><span class="who">deja-vu</span><span class="track"><span class="fill" style="width:88.3%"></span></span><span class="val">159</span></div>
+    </div>
+    <div class="foot">FOUR MEMORY TOOLS · THE SAME QUESTIONS · EACH ANSWERING THROUGH ITS OWN MCP SERVER</div>
+  </div>
+</section>
+
+<section class="shot term one" data-shot="recall">
+  <div class="bar"><span class="dots"><i></i><i></i><i></i></span><b>memhole · longmemeval</b><em>HOW WELL IT REMEMBERS</em></div>
+  <div class="body">
+    <div class="grp">
+      <div class="head"><span class="name">Evidence the agent finds on hard questions</span><span class="sub">18 LONGMEMEVAL QUESTIONS · THE AGENT FOLLOWING MEMHOLE'S SEARCH LOOP</span></div>
+      <div class="row us"><span class="track"><span class="fill" style="width:98.6%"></span></span><span class="val">98.6%</span></div>
+    </div>
+    <div class="grp">
+      <div class="head"><span class="name">Evidence that reaches the shortlist</span><span class="sub">ALL 479 SCORED LONGMEMEVAL QUESTIONS · 246,738 TURNS INDEXED</span></div>
+      <div class="row us"><span class="track"><span class="fill" style="width:99.5%"></span></span><span class="val">99.5%</span></div>
+    </div>
+    <div class="grp">
+      <div class="head"><span class="name">Answers right</span><span class="sub">100-QUESTION LONGMEMEVAL SUBSET · 79 OF THE 94 NEED NO JUDGE</span></div>
+      <div class="row us"><span class="track"><span class="fill" style="width:94%"></span></span><span class="val">94 / 100</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="shot flow" data-shot="how-it-works" data-themes="light dark">
+  <svg xmlns="http://www.w3.org/2000/svg" width="860" height="325" viewBox="0 0 900 340">
+    <g class="src">
+      <rect x="4" y="30" width="226" height="42" rx="10" /><text x="117" y="56" text-anchor="middle">Claude Code chats</text>
+      <rect x="4" y="88" width="226" height="42" rx="10" /><text x="117" y="114" text-anchor="middle">Codex, pi and opencode chats</text>
+      <rect x="4" y="146" width="226" height="42" rx="10" /><text x="117" y="172" text-anchor="middle">Your notes folders</text>
+      <rect x="4" y="204" width="226" height="42" rx="10" /><text x="117" y="230" text-anchor="middle">PDFs (own lane)</text>
+      <rect x="4" y="262" width="226" height="42" rx="10" /><text x="117" y="288" text-anchor="middle">Tool output (opt-in lane)</text>
+      <rect x="672" y="82" width="218" height="42" rx="10" /><text x="781" y="108" text-anchor="middle">Claude Code</text>
+      <rect x="672" y="144" width="218" height="42" rx="10" /><text x="781" y="170" text-anchor="middle">Codex</text>
+      <rect x="672" y="206" width="218" height="42" rx="10" /><text x="781" y="232" text-anchor="middle">Any agent, via memhole mcp</text>
+    </g>
+    <path class="wire" d="M232,51 C272,51 270,165 320,165" /><path class="wire" d="M232,109 C272,109 270,165 320,165" />
+    <path class="wire" d="M232,167 C272,167 270,165 320,165" /><path class="wire" d="M232,225 C272,225 270,165 320,165" />
+    <path class="wire" d="M232,283 C272,283 270,165 320,165" />
+    <path class="wire" d="M580,165 C625,165 625,103 670,103" /><path class="wire" d="M580,165 L670,165" /><path class="wire" d="M580,165 C625,165 625,227 670,227" />
+    <rect class="core" x="322" y="62" width="256" height="206" rx="12" />
+    <text class="t1" x="450" y="100" text-anchor="middle">one SQLite file</text>
+    <text class="t2" x="450" y="120" text-anchor="middle">ON YOUR MACHINE · EVERY WORD KEPT</text>
+    <rect class="lane" x="344" y="140" width="212" height="46" rx="8" />
+    <text class="t3" x="450" y="160" text-anchor="middle">MEANING</text><text class="t2" x="450" y="176" text-anchor="middle">EMBEDDINGGEMMA VECTORS</text>
+    <rect class="lane" x="344" y="198" width="212" height="46" rx="8" />
+    <text class="t3" x="450" y="218" text-anchor="middle">KEYWORDS</text><text class="t2" x="450" y="234" text-anchor="middle">BM25 · EXACT STRINGS</text>
+    <text class="cap" x="450" y="330" text-anchor="middle">SEARCH RUNS ON YOUR CPU, IN ONE PROCESS · NO SERVER · NO API KEY</text>
+  </svg>
+</section>
+
+<script>
+// The dust in and around the hole, from a fixed seed, so every render gives the same picture.
+(() => {
+  let s = 11;
+  const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const dot = (el, x, y, size, a) => { const i = document.createElement('i'); i.style.cssText = `left:${x}%;top:${y}%;width:${size}px;height:${size}px;opacity:${a}`; el.appendChild(i); };
+  const hole = document.querySelector('.hole');
+  for (let k = 0; k < 260; k++) dot(hole.querySelector('.dust'), r() * 100, 54 + ((r() + r() + r()) / 3) * 40, 0.8 + r() * 1.1, 0.2 + r() * 0.7);
+  for (let k = 0; k < 210; k++) {
+    const ang = r() * Math.PI * 2, rad = 56 + r() ** 1.6 * 44;
+    dot(hole.querySelector('.halo'), 50 + Math.cos(ang) * rad, 50 + Math.sin(ang) * rad * 0.42, 0.8 + r() * 1.2, (0.15 + r() * 0.55) * (1 - (rad - 56) / 60));
+  }
+})();
+</script>
+
+</body>
+</html>

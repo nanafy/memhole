@@ -1,0 +1,26 @@
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  background: #F4F2EE;
+  color: #0E0D0C;
+  font-family: Sora, ui-sans-serif, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+a { color: inherit; text-decoration: none; }
+a:hover { color: var(--acc, #B8480D); }
+
+@keyframes blink { 50% { opacity: 0; } }
+@keyframes nudge { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+
+/* Hover states of the prototype's style-hover attributes. Inline borders need !important to lose. */
+.hv-cli:hover { border-color: rgba(255, 143, 63, 0.85) !important; }
+.hv-card:hover { border-color: #FF8F3F !important; }
+.ib-install:focus-visible { outline: 2px solid #FF8F3F; outline-offset: 4px; }
+.hv-rewind:hover { border-color: #FF8F3F !important; color: #FF8F3F !important; }
+
+/* Lighter cards from tier 2: no caption blur, no card shadows, a thin glow ring. These are the costly paints on an old phone. */
+.lite [data-cap] { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; background: color-mix(in srgb, var(--bg) 94%, transparent) !important; }
+.lite [data-w] [style*="--shc"] { box-shadow: none !important; }
+.lite [data-w] [data-glow] { box-shadow: 0 0 0 3px rgba(255, 143, 63, 0.3) !important; }

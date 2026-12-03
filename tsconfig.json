@@ -1,0 +1,18 @@
+{
+  "// note": "Typecheck boundary only (noEmit) — the project runs via tsx, this never builds. Scoped to the source folders and tests/ so bench/ one-off scripts don't drown the check. allowImportingTsExtensions is required for the ./db.ts-style imports. strict is ON (2026-09-05: it passed with zero errors, so there was nothing to tighten later).",
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "allowJs": true,
+    "checkJs": false,
+    "esModuleInterop": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "strict": true,
+    "types": ["node"]
+  },
+  "include": ["bin", "core", "integrations", "server", "tests"]
+}

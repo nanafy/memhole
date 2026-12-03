@@ -1,0 +1,29 @@
+name: CLA
+
+# memhole's commercial license can cover outside code only when its author agrees to .github/CLA.md,
+# so a pull request fails this check until its description has the agreement's box ticked. The
+# description keeps its edit history, so the tick is the record. No token, no checkout, no outside action.
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions: {}
+
+jobs:
+  cla:
+    # nanafy owns the code already, so only outside pull requests need the box.
+    if: github.repository == 'nanafy/memhole' && github.event.pull_request.user.login != 'nanafy'
+    runs-on: ubuntu-latest
+    steps:
+      - name: The description ticks the contributor agreement
+        env:
+          # Through the environment, so the description is never read as part of the script.
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          if printf '%s\n' "$BODY" | grep -Eiq '^\s*[-*] \[x\] I agree to the \[contributor agreement\]'; then
+            echo "The author agreed to the contributor agreement."
+            exit 0
+          fi
+          echo "::error::Tick the box \"I agree to the contributor agreement\" in this pull request's description. Read it first: https://github.com/nanafy/memhole/blob/master/.github/CLA.md"
+          exit 1

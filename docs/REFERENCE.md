@@ -1,0 +1,866 @@
+# Reference
+
+The tools, the `memhole` command, every setting, and what each one decides. Moved here from the
+README, word for word.
+
+## Tools
+
+- **`memory_search`** is a hybrid search (meaning and exact keyword) over the whole corpus. Filters:
+  `project`, `agent` (claude | codex), `source` (memory | transcript | history | tool), `sort`
+  (relevance | recent | oldest), `k`, `rerank`. Every hit names its agent. **`depth: 'deep'` is the
+  default.** It pulls a wider set of results and returns a directive that keeps an agent looping. The
+  agent rephrases toward what the evidence says, walks the timeline, and **collects every candidate
+  before it judges which ones qualify**. Without this, an agent answers after one search. Pass
+  `depth: 'normal'` for one cheap lookup. The `memhole` command is shallow unless you pass
+  `--deep`, because the directive is written for an agent.
+- **`memory_rerank`** ranks hits from several searches against one question in one precise pass. Run
+  the searches with `rerank: false`, which skips the precise model and is faster, keep the ids worth
+  weighing (up to 120), and pass them with the real question. Each hit is scored on its passage
+  closest to the question, the way a search scores the passage that matched.
+- **`memory_zoom`** expands one hit into its full text plus the turns around it in that session, in
+  time order.
+- **`memory_about`** looks up one identifier (a file, `file.ts:127`, a ticket id, a PR such as
+  `#164`). It checks the working tree, the git history, and every turn that discussed the identifier.
+- **`memory_stats`** shows what is indexed and what is only archived. Content that the harness
+  injects (skill bodies, task notifications, command output) is stored but left out of search on
+  purpose.
+- **`memory_refresh`** indexes the current conversation now, without ending the session. The sweep
+  runs detached, so it finishes even if the session closes first.
+- **`memory_setup`** shows or changes what is indexed: which agents, whether tool output is
+  searchable, and whether known secret formats are blanked in tool output.
+- **`memory_config`** lists every setting in the table below. It shows the value, what the setting
+  decides, and whether the value came from the environment, the file or the default. Pass `setting`
+  and `value` to save one. It does the same as `memhole config`, from inside a session.
+- **`memory_repeats`** lists what the person keeps asking: each group is one ask typed in three or
+  more chats. Pass group ids to read every member. See [Repeats](#repeats).
+- **`memory_repeats_mark`** records the person's verdict on one group (`saved` with its file,
+  `dismissed`, `seen` or `clear`), or `seen` with no id to close the first sort.
+- **`memory_private`** marks the current chat, or a stretch of it, private. See
+  [Forgetting and private turns](#forgetting-and-private-turns).
+- **`memory_forget`** forgets the current chat, or its last few minutes, for good, in Claude Code. See
+  [Forgetting and private turns](#forgetting-and-private-turns).
+
+## How retrieval works
+
+The search runs in five steps:
+
+1. Dense search: EmbeddingGemma-300M finds nearest neighbours with sqlite-vec.
+2. Sparse search: BM25 through FTS5.
+3. Each of the two lists collapses to a pool of distinct parent documents.
+4. RRF merges the two pools.
+5. A small cross-encoder (`jina-reranker-v1-tiny`) reorders the merged list.
+
+The query embedding and the rerank run **in the process on the CPU** (ONNX). The GPU is only used
+for the one-time bulk embed at ingest. Long messages are cut into chunks of about 1800 characters.
+A needle deep inside a long turn is scored on the passage that matched.
+
+## Requirements
+
+- **Node 22 or later.** It uses `better-sqlite3` and `usearch`. The package ships
+  built.
+- **Operating systems, as measured.** `scripts/proof.mjs` installs the packed package,
+  downloads the real model, indexes a planted fact, and must find that fact through the installed
+  command and through the MCP Inspector. The Inspector is a client that is not Claude.
+  `.github/workflows/proof.yml` runs the script on four GitHub runners. It passes on **Windows x64,
+  Linux x64, Linux arm64 and macOS on Apple Silicon**.
+- **Not supported, and not planned for now: macOS on Intel.** `onnxruntime-node` has shipped no
+  `darwin/x64` binary since 1.24. Version 1.23.2 was the last one. Version 1.29.0 still has none
+  (microsoft/onnxruntime#27961). `@huggingface/transformers` 4.2.0 pins 1.24.3.
+- **Not supported: Windows on ARM.** `sqlite-vec` 0.1.9 ships no `win32-arm64` build. Neither does
+  0.1.10-alpha.4.
+- **Linux x64:** by default, `onnxruntime-node` downloads CUDA provider files from NuGet at install
+  time. A CPU search never uses them. The install fails when NuGet is not reachable. The plugin's own
+  install turns that download off. For the `memhole` command, see the Linux line under its install.
+- **Search** needs nothing else. The query is embedded and reranked in the process (ONNX, CPU).
+- **Indexing** (the write path) needs nothing else either. With no embed server, it embeds in the
+  process on the CPU with the same ONNX model. We measured a 46-turn session at 10 seconds and 749 MB
+  peak memory. You can add an accelerator: a llama.cpp `llama-server` that serves the EmbeddingGemma
+  GGUF file (set `llamaServerBin`). The same session then takes 5 seconds. The vectors from the two
+  paths agree at cosine 0.988 on average (minimum 0.907 on a 1.8k-character passage). One index can
+  hold vectors from both.
+
+## The plugin in detail
+
+Next, install it as the `memhole` plugin. One manifest carries the MCP server, its
+hooks, and the `/memhole:checkpoint`, `/memhole:setup`, `/memhole:private`,
+`/memhole:save` and `/memhole:repeats` skills. After a compaction, a SessionStart hook lists again the
+top hits of the memory searches that the summary replaced. `/memhole:save` turns a task, a correction
+or a question that keeps coming back into a skill, a standing rule or a note. It reads the earlier
+chats first, looks for one that already exists, shows the text and the path, and writes only after you
+say yes. `/memhole:repeats` goes through what you repeated before install; see
+[Repeats](#repeats).
+
+```bash
+claude plugin marketplace add nanafy/memhole
+claude plugin install memhole@nanafy
+```
+
+On Claude Code 2.1.287 or later, the plugin also loads a mod, `hooks/mod.ts`. It runs inside Claude
+Code. It does what the shell hooks cannot do:
+
+- The tools that read, `memory_private` and `memory_repeats_mark` run without a permission prompt.
+  A deny rule of yours still applies. The tools that change settings, index or forget still ask.
+- It tells the model, in every request, to call `memory_search` before it answers.
+- `memory_search`, `memory_zoom` and `memory_about` are listed up front. The model calls them without
+  a ToolSearch step first.
+- If the conversation used them, a compaction must keep each hit's id, date and fact in its summary,
+  word for word.
+- After each turn, it starts a sweep in the background. A `memory_search` waits only for a sweep that
+  still runs or a turn that is not yet swept. The earlier turns of your current session are always
+  searchable. A search never waits for a sweep that already finished.
+- The footer shows `mem: indexing` while that sweep runs. It shows `mem ✓ 07:01` when the sweep
+  finishes, or `mem: index failed`.
+- `@mem:4211` in a prompt gives the model that hit with the turns around it. `@mem:"some words"`
+  gives it the top 5 hits for those words. The prompt keeps its words.
+- Under an answer that used memory, it counts the calls (`memory: 3 searches, 1 zoom`). Under an
+  answer to a prompt about past work ("did we", "last time") that used no memory, it says
+  `history not consulted`.
+- After a sweep that followed a prompt you typed, once a week at most, it drafts a file for each new ask
+  that came back in ten chats. One line says how many wait, and `/memhole repeats` shows them. See
+  [Repeats](#repeats).
+- `/memhole some words` opens a pane with the top 10 hits. Each hit has a Zoom button that shows the
+  turns around it. Each hit also has an Insert button that puts its `@mem:` handle in your prompt.
+  `/memhole` alone searches the text you selected. `/memhole repeats` opens the drafts and what is saved.
+- `/memhole:checkpoint` opens with facts read at that moment: the git branch, the head, the counts of
+  unpushed and uncommitted changes, how far this session is in the index, and the path of the
+  previous session's dump. The session-start beam stated these once, and they go stale while the
+  session runs.
+
+Older Claude versions ignore the mod and run the shell hooks as before. Codex
+uses its separate trusted hooks, described below.
+
+Indexing starts by itself after the install. Without setup the defaults apply: every agent it finds is
+indexed, and tool output is saved without being searchable. To change that, run `/memhole:setup`.
+Among its questions:
+
+1. Which agents' history to index.
+2. Whether tool output (file reads, command output, app data) becomes searchable.
+3. Whether known secret formats are blanked in tool output.
+4. How long to keep tool output that is not searchable.
+5. When indexing uses the GPU.
+
+Session start offers the setup until you run it. No answer deletes anything that is already indexed.
+A change applies at the next sweep.
+
+### Codex
+
+The same repository installs in the Codex CLI from its own manifest, `.codex-plugin/plugin.json`:
+
+```bash
+codex plugin marketplace add nanafy/memhole
+codex plugin add memhole@nanafy
+```
+
+Codex gets 11 of the 12 tools (`memory_forget` works only in Claude Code) and six skills: setup, private, checkpoint, save, repeats
+and search. Its separate `hooks/codex.json` supplies session-start history, ongoing
+indexing, compaction evidence and memory references. The automatic drafts
+and the `/memhole repeats` pane are Claude Code only. Review and trust these
+definitions in `/hooks`; Codex skips untrusted hooks. Claude continues to use `hooks/hooks.json` and its runtime mod.
+
+What we proved on Windows with Codex CLI 0.165.0:
+
+- The plugin installs.
+- Its server resolves to `node ./scripts/launch-codex.mjs` in the plugin folder,
+  wrapping the shared launcher and carrying per-call Codex thread context.
+- The server installs its dependencies on first start.
+- The server answers `memory_setup`; Codex discovers all five skills and six hook
+  events without parsing warnings.
+- The GitHub `owner/repo` marketplace installs successfully.
+- Real Codex prompts are indexed and retrieved through the installed plugin.
+- Search, zoom, reranking, filters, file/git lookup and refresh respond through MCP.
+
+Workspace context comes from a trusted hook or the saved session header, and MCP
+roots are supported when the client provides them. Ephemeral clients without
+either can use `memory_setup({workspacePath: "<absolute current workspace>"})`;
+this fallback saves no indexing preferences. Missing context returns an actionable
+error instead of treating the plugin folder as the conversation's workspace.
+Private mode and private markers are retained per thread, including nested
+code-mode calls that the rollout does not record individually.
+
+`@mem:<id>` and `@mem:"words"` use trusted prompt hooks. `/memhole:search` is the Codex
+chat-based alternative to Claude's mod pane; custom pane buttons and the exact
+answer footer remain client-specific. Native zstd support reads compressed Codex
+sessions on compatible Node versions. See [parity status](CODEX-PARITY.md).
+
+Older releases misclassified Codex assistant replies carrying `unknown` content
+kinds. The corrected reader keeps those replies, and every sweep repairs the ones already stored:
+it backs up the index once (`memory.db.pre-codex-rows.bak`), then embeds only the affected replies,
+keeping their IDs, text and privacy rules. A failed repair costs the sweep one log line and is tried
+again at the next one. In a clone of the repo, `npm run migrate:codex-rows` counts what is left; add `-- --apply` to repair
+by hand. See [parity status](CODEX-PARITY.md) for test coverage and limits.
+
+### Upgrading
+
+**Coming from `mem`, the plugin's name before 1.7.0.** Run this once on each machine, then restart
+the agent. The index, `config.json` and sync are not touched.
+
+```bash
+claude plugin marketplace update nanafy
+claude plugin install memhole@nanafy
+```
+
+The marketplace maps `mem` to `memhole` (`renames` in `.claude-plugin/marketplace.json`). The update
+reads that map, and the install removes `mem` from your settings and installs and turns on
+`memhole`. `claude plugin update mem@nanafy` does not do it: before the marketplace update it says
+`mem` is the latest version, and after it, it says `mem` is not found.
+
+```bash
+codex plugin marketplace upgrade
+codex plugin remove mem@nanafy
+codex plugin add memhole@nanafy
+```
+
+Codex has no rename. After the upgrade alone, `mem` stays installed and runs its old copy. Remove it
+before you add `memhole`, or both stay on. Then trust memhole's hooks in `/hooks` again. Codex keys
+each trust record by plugin, as `mem@nanafy:hooks/codex.json:<event>:0:0` in `config.toml`, so the
+records for `mem` do not cover `memhole`, and Codex skips an untrusted hook.
+
+The tools are now `mcp__plugin_memhole_memhole__<tool>` in Claude Code and `mcp__memhole__<tool>`
+in Codex. A permission rule, a hook or a tool list that names the old ones
+(`mcp__plugin_mem_memory-search__…`) no longer matches. At session start, Claude Code is told which
+file still names one, and on which lines. It reads `settings.json` and `settings.local.json`, the
+agents and commands, and each skill's `SKILL.md`, in `~/.claude` and in the project's `.claude`.
+Old chats keep the old names in the index, and their private marks still apply. The skills are
+`/memhole:setup` and so on. The `/memhole` pane command (`/mem` works until 2.0.0), the `@mem:` handles and the `mem ✓` footer keep their
+names.
+
+**Coming from the `@nanafy/memhole` or `@nanafy/memsearch` package.** Up to 1.9.13 the command came
+from GitHub Packages under those names. Since 1.10.0 it is `memhole` on the public npm registry, and
+npm has no rename. Remove the old package first:
+
+```bash
+npm uninstall -g @nanafy/memhole @nanafy/memsearch
+npm i -g memhole
+```
+
+The old packages install the same `memhole` and `memsearch` commands, so installing the new one
+beside them fails with `EEXIST: file already exists`. The `memsearch` command still works until
+2.0.0. It prints `` memhole: `memsearch` is now `memhole` `` on stderr, then runs memhole, so a
+script that reads its stdout gets the same answer.
+
+If you wired the hooks or the MCP server by hand before, remove those entries from
+`~/.claude/settings.json` and `~/.claude.json` first. If you do not, every hook runs twice. The index
+keeps its schema version as `PRAGMA user_version`. An index built before that existed gets the stamp
+automatically at its next sweep (see docs/SETUP.md "Schema version").
+
+**Updating from 1.2.x cannot be undone.** The first sweep after the update upgrades the index to
+schema 5. It also stores tool output for the first time. On a real 800 MB index this took about 7.5
+minutes and needed about 1.1 GB more disk. That includes a backup, `memory.db.pre-agent.bak`. A 1.2.x
+plugin cannot write a schema 5 index and fails without a message. To go back, restore that backup.
+Keep it until search works on the new version.
+
+## The `memhole` command (pi, opencode, Cursor, any AGENTS.md agent)
+
+The command runs the same search from a shell and prints the result as markdown. It is a published
+package. npm installs it like any other command. The line is the same on Windows, macOS and Linux.
+You add nothing to `PATH` by hand.
+
+```bash
+npm i -g memhole
+```
+
+On Linux x64, install with `ONNXRUNTIME_NODE_INSTALL=skip npm i -g memhole`. This skips GPU
+files that search never loads. The install then does not depend on NuGet being up. The live proof
+installs this way and searches.
+
+You can also run it without an install: `npx -y memhole "<query>"`.
+
+`npm uninstall -g memhole` removes it, including the command files.
+
+**A search does not build the index.** The `memhole` plugin builds it (see above), and so does
+`memhole mcp` (below) each time it starts, and `memhole index` does when the pi and opencode add-ons
+run it after a reply. On a machine where none of them ever ran, nothing is indexed. A search then
+answers `0 hit(s)`. That looks the same as "you never discussed that". Let one of them run first before
+you trust an empty result.
+
+### `memhole mcp`: the tools for any other agent
+
+`memhole mcp` is the same MCP server the plugin runs, with the same 12 tools, over standard input and
+output. `memory_forget` answers only in Claude Code. Any agent that can start an MCP server adds it as the command, with no arguments:
+
+```bash
+pi mcp add memhole --exposure direct -- memhole mcp   # pi: a server for every project
+```
+
+By default pi shows a server's tools only to its own code-mode scripts, never to the model, so the
+line above sets `exposure` to `direct`. pi's docs list a third value, `deferred`, which shows the
+tools after a tool search finds them.
+
+```json
+{ "mcp": { "memhole": { "type": "local", "command": ["memhole", "mcp"] } } }
+```
+
+The second is opencode's `opencode.json`. Claude Desktop, Cursor and the others take the usual
+`"mcpServers": { "memhole": { "command": "memhole", "args": ["mcp"] } }`. It does not read the `server`
+setting, which switches off only the plugin's server. To stop it, take it out of that agent's config.
+
+When it starts it does what the plugin's launcher does at the start of a session. It sweeps in the
+background, so a chat that ended while no server ran is indexed, and it downloads the two models if they
+are missing. That download is about 400 MB, and pi and opencode both give up on a tool call after 60
+seconds unless its `timeout` is raised, so the first search can fail while it runs. Try again once
+`memory_stats` says `models: cached`. The
+sweep reads what the plugin reads: Claude Code, Codex, pi and opencode chats, Claude's memory notes and your notes
+folders. With [sync](#sync-across-machines) on, it also sends and pulls, so every machine searches the
+same index.
+
+### `memhole hooks`: index after every reply in pi and opencode
+
+`memhole mcp` indexes when it starts. To index and sync after every reply as well, the way the plugin does
+in Claude Code and Codex, add the add-on for the agent once:
+
+```bash
+memhole hooks add pi         # writes memhole.js into pi's extensions folder
+memhole hooks add opencode   # writes memhole.js into opencode's plugins folder
+memhole hooks                # which add-ons are on
+memhole hooks remove pi      # deletes it again
+```
+
+| Agent | File | Runs `memhole index` on |
+|---|---|---|
+| pi | `$PI_CODING_AGENT_DIR/extensions/memhole.js`, or `~/.pi/agent/extensions/memhole.js` | `agent_settled`, once pi has stopped for good, after its retries and follow-ups |
+| opencode | `$XDG_CONFIG_HOME/opencode/plugins/memhole.js`, or `~/.config/opencode/plugins/memhole.js` on every system | `session.idle`, when a session's run ends |
+
+Each agent loads every file in that folder when it starts, so restart it after an add, or run `/reload` in
+pi. The add-on starts `memhole` by name, so the command must be on the agent's `PATH`. It starts with no
+window on Windows and outlives an agent that exits after one reply, such as `pi -p` or `opencode run`.
+`memhole hooks add` replaces its own older copy, and refuses to replace or delete a file of yours at the
+same path. Claude Code and Codex need none: the plugin's hooks do this for them.
+
+`memhole index` indexes new chats in the background, syncs when this machine is logged in, and returns at
+once. It goes through the same queue as Codex's hooks: a request made while a sweep runs is kept, and one
+worker runs sweeps until none is left. Its log is `memory.db.sweep.log` beside the index.
+
+**Upgrading from a version before 1.1.0.** Those versions wrote the command by hand into npm's global
+bin. npm refuses to install over a file it did not create. The error is `EEXIST: file already exists
+... Remove the existing file and try again`. So update the plugin first. Its SessionStart hook
+deletes the launchers it wrote, and only those. That frees the name. Then install. If you installed
+first and got the error, do one of these:
+
+- Delete `memsearch`, `memsearch.cmd` and `memsearch.ps1` from npm's global bin and from
+  `~/.memory-search/bin`.
+- Run the install again with `--force`.
+
+```bash
+memhole "how did we fix the blank terminal window" --k 5
+memhole "reranker decision" --project C--code-my-app --sort recent
+memhole zoom 4211 --before 2 --after 2      # one hit in full, with the turns around it
+memhole "query" --json                        # the tool's JSON return value, as the MCP tool sends it
+memhole "rollout format" --agent codex        # only what Codex sessions said
+memhole "reranker" --since 2026-09-01 --until 2026-09-07   # only that week (UTC; the until day is included)
+memhole setup --tools apps                    # save a setup answer; bare "memhole setup" asks in a terminal
+memhole setup --workspace yes                 # make the drop-in folder ~/mem; every note put in it is searched
+memhole folders add "~/notes/vault"           # also index a folder of your own notes
+memhole folders                               # the notes folders, with how many notes the index holds from each
+memhole folders remove "~/notes/vault"        # stop indexing it; its files are not touched
+```
+
+Flags: `--k N` (1 to 30), `--project P`, `--agent claude|codex|pi|opencode|notes`,
+`--source memory|transcript|history|tool|document`, `--since DATE`, `--until DATE` (a date such as `2026-09-01`, or a time
+such as `2026-09-01T12:00:00Z`; the window is applied before retrieval, so every hit comes from inside it),
+`--sort relevance|recent|oldest`, `--no-rerank` (for
+code), `--deep` (the wider pass with its continuation directive), `--json`, `--help`, `--version`.
+`memhole setup` takes `--agents claude,codex`, `--tools none|apps|all`, `--redact-secrets yes|no`,
+`--keep-tool-days N|forever`, `--gpu auto|on|off`, `--gpu-above N` and `--workspace yes|no`. `memhole folders add` and `remove` change one
+notes folder at a time and leave the others listed; quote a folder, so a POSIX shell keeps a `~` for memhole
+to expand. Exit codes: 0 for success, 1 for a tool error, 2 for a usage error.
+
+## Repeats
+
+memhole groups the messages you typed by meaning. A group is one ask that came back in three or more
+chats. Most groups are steering ("continue", "check it again"); a few are a task, a correction or a
+question worth a file, and those become a skill, a rule or a note.
+
+1. **The weekly line (Claude Code 2.1.287 or later).** After a sweep that followed a prompt you typed,
+   the mod runs `memhole repeats due`, which answers once a week at most on the whole machine. It lists
+   the asks with no verdict that came back in ten chats or more, the last time within thirty days. Your
+   own Claude model drafts a file for each from those messages and a few of the replies, private turns
+   left out, and one line says how many drafts wait. Nothing is saved until you click Save.
+2. **The sort.** `/memhole:repeats` has the agent read the list with you, propose up to 14, save the
+   ones you keep through `/memhole:save`, and mark the rest `seen`. Run it any time for what you
+   repeated before install. A group with a verdict stays settled, except a saved one you keep asking
+   anyway: the list shows it again with the asks since it was saved.
+3. **The list.** `/memhole repeats` shows the drafts that wait, then every saved skill, rule and note with
+   Open, Edit, Off and Remove, then the ones you switched off with On. Off moves a file to a
+   `memhole-disabled` folder beside the one it came from, such as `~/.claude/memhole-disabled/rules`,
+   because Claude Code reads every Markdown file under a rules folder. A skill moves with its folder. The
+   verdict follows the file. Remove asks once more before it deletes a file, switched off or not.
+
+Where things go:
+
+- Skills: `~/.claude/skills/<name>/SKILL.md`. Rules: `~/.claude/rules/<name>.md`. Notes: `~/mem`.
+  A save never overwrites a file that exists.
+- Verdicts: `repeats.json` in the data folder. Drafts: `repeats-drafts/` beside it.
+- After each verdict, memhole rewrites `~/.claude/rules/repeats.md`, one line per saved repeat with
+  its file and the asks since. Claude Code loads it in every session. Leave that file to memhole.
+- A deleted saved file loses its verdict, so its group can be offered again.
+- A saved rule whose group is asked again shows in the list with the asks since it was saved, so the
+  sort can propose a change to that rule. A saved workflow or note asked again is left alone, since
+  asking is how one is used.
+
+```bash
+memhole repeats                     # the groups with no verdict; --all lists every group
+memhole repeats 4211                # every member of one group
+memhole repeats mark 4211 dismissed # or: saved <file>, seen, clear; "mark seen" alone closes a sort
+memhole repeats start               # records when new repeats begin to count; repeats due records it too
+memhole repeats answer <key> save   # or no, open: the /memhole repeats buttons, by a list row's key, with no regrouping
+memhole repeats beam                # rewrites the rules file of saved repeats; the pane runs it after a Save
+memhole repeats due                 # once a week it lists the new repeats to pick from; --now checks at once
+memhole repeats draft <key> rule <name> < draft.md   # or workflow: keeps a draft by key and lists the group as offered
+memhole saved                       # every saved skill, rule and note, and the drafts that wait
+memhole saved disable <file>        # moves it where the agent does not read it; enable brings it back
+memhole saved remove <file>         # asks first; --yes skips the question
+```
+
+## Forgetting and private turns
+
+You have three ways to keep a turn out of the results. The list goes from strongest to weakest:
+
+```bash
+memhole rm 4211 4212                # delete for good: the text leaves the session files and the index
+memhole hide 4211                   # keep it, but never show it, in any mode
+memhole private 4211                # show it only in private mode; --session marks its whole session
+memhole private ~/journal          # every session run in this folder is private
+memhole hide                        # alone, hide and private list what is marked
+```
+
+`rm` shows what it will remove and asks first. A turn in a chat that still runs leaves search at once, and
+its text leaves that chat's file at the first sweep after the chat has closed and been quiet for a minute,
+with no second command. With sync off it refuses a Codex, pi or opencode turn. `unhide` and `unprivate` undo the other two. Both lists live in `config.json`. Private
+mode means a session that runs inside a private folder, or `--private` on a search or a zoom. If
+`config.json` does not parse, search shows no results at all. An unread private list is not the same
+as an empty one.
+
+Inside a chat, the `memory_private` tool marks it. `chat` marks the whole session. `start` marks
+everything from the message before the call until an `end`. Claude calls the tool by itself when a
+chat turns personal. `/memhole:private` calls it when you ask. The call is the marker, and tool age-out
+never deletes a marker. After `start` or `chat`, searches in this chat also see private history
+until `end`; ending that reading mode does not undo a whole-chat mark.
+
+Claude retains the reading mode across MCP restarts in a record keyed by the host's
+`CLAUDE_CODE_SESSION_ID`; Codex retains it per thread. Clients without a session identity keep
+reading mode only until their server exits. Claude's documented identity can retain a startup ID
+with implicit `--continue` or `--resume`; use `--resume <session-id>` when resuming a private chat
+to give the server its matching ID. See [Claude's environment reference](https://code.claude.com/docs/en/env-vars).
+The summary of the last session at session start leaves out the same private turns.
+
+Inside a Claude Code chat, the `memory_forget` tool forgets the whole chat. Claude calls it only when you
+ask, and it cannot be undone. The tool reads which chat its window shows now from the record Claude Code
+keeps for that window, `sessions/<pid>.json` beside `projects/`, so after `/clear` or `/resume` it names the
+chat on screen. It puts that chat's id in `forget` in `config.json` at once. A code saved by an older version
+is still settled by the next sweep. From then on search hides the chat in every mode, private mode included,
+memhole stores nothing more from it, and the summary at session start passes over it. The list never syncs.
+
+Asked to forget only the last few minutes, Claude passes `minutes`, and the entry gets a `from` time that
+many minutes back. Everything at or after that time is then treated as above: hidden in every mode, never
+stored, never synced, and left out of the summary at session start, which reads the chat only up to it. A
+second call widens the one entry: an earlier start wins, and the whole chat beats a cut.
+
+Once that chat has closed and its files have been quiet for five minutes, the next sweep cuts it. Its rows
+from that time on are tombed and leave the index first, so no later read can store them again. Then each of
+the chat's log files, its helpers' files under `subagents/` among them, is cut at its first line at or after
+that time: every line before stays byte for byte, so the chat still loads, and a helper file that began after
+it is deleted. A copy of a cut message that Claude Code keeps above the cut on a line with no id (a prompt
+queued while Claude worked, a request copy, the last prompt) is replaced with `[removed]`, found by its exact
+text, so a short prompt such as "go" can also blank the copy of an earlier one. The saved outputs of cut tool
+calls go first (a call made before the cut whose result came after keeps its input), then the chat's
+`history.jsonl` lines from that time on and the pastes only they name, its temp folder, the files under the
+Claude folder named for it that were written from that time on (its debug log, a `file-history` backup; the
+kept part's backups stay, so a rewind to before the cut still works), and its plan file when that was written
+after the cut time, since the plan can hold the cut text. Last the entry leaves `forget`, so the window is no longer sealed and the chat
+can be resumed from the part before the cut. A run that stops partway keeps the entry, and the next sweep does
+the rest. A turn a fork or a resume also holds stays, filed under it. A start that is not a time hides the
+whole chat and cuts nothing.
+
+Either way the window is sealed. A hook ends Claude's turn right after the call, before Claude reads the
+answer (when a helper agent made the call, as soon as the helper returns, before Claude reads its report), and every later prompt in that chat is refused with "This chat is forgotten and sealed. Type /clear
+to keep working." `/clear` starts a new chat, which is not sealed. A refused prompt is still written to
+the chat's file, after the forgotten point.
+
+Once the chat has closed and its files have been quiet for five minutes, the next sweep deletes it as one job.
+It needs Claude Code's `sessions` folder beside the projects folder to tell a running chat from a closed one,
+and without it removes nothing.
+It moves the chat's log file and the folder beside it out of the projects folder, all or none, then removes
+its rows from the index in one transaction and deletes the moved files. A run that cannot move every file
+changes nothing, and the next sweep tries again. The removed turns are tombed, so a copy of one that turns
+up later is never stored. A fork or a resume of the chat is a chat of its own: a turn it also holds stays in
+the index, filed under it. The freed pages and the keyword tables are overwritten, so the text does not stay
+in `memory.db`. Old copies of the index, such as `memory.db.*.bak`, still hold it until you delete them.
+A turn stored under another chat, even one whose transcript is gone, is that chat's and stays. With sync on,
+the chat's rows never go out after the call, and each removed row is sent to the other machines as a delete,
+as `memhole rm` sends one: a machine that pulled it tombs it, removes it from its index and scrubs that line
+from its own files. The whole-chat delete and the cut both send them.
+
+When the rows are gone, the same sweep deletes what else Claude Code keeps for the chat: its lines in
+`history.jsonl` (rewritten under Claude Code's own lock on that file, so a part waits for the next sweep while
+another session holds it), each pasted text in `paste-cache` that no other line names, every entry directly
+inside a folder of the Claude folder whose name holds the chat's id (`file-history`, `session-env`, `tasks`,
+`debug`, and files hooks keep there), its plan file in `plans`, its temp folder under `<tmp>/claude`, and the session-start
+summary of its project under `<tmp>/claude-last-session`. Its `history.jsonl` lines go last, so a sweep that
+stops partway still knows which pastes were the chat's. Once every part is gone, the entry in `forget` is
+marked `cleaned` and no later sweep looks at it again. Claude Code names a plan file by a slug on the chat's
+lines, so the delete job records that slug in the entry before the transcript goes. A plan whose slug a fork
+or a resume of the chat also carries is that chat's plan too, and stays.
+
+memhole also keeps a trail of where text went, so a later forget can follow it to the chats that got a
+copy. Each answer of a search, zoom, about, rerank or repeats call that shows messages to a Claude Code chat
+adds one line to `trail.jsonl` beside the index: the chat's id, the tool, the time and the hashes of the
+messages it showed. Hashes, because the index gives a deleted message's number to the next new one. It holds
+no text. The chat is the one the tool's window shows now (the same record `memory_forget` reads). A `memhole`
+search, zoom or repeats run in a shell Claude started counts for that Claude window, and an `@mem` handle for
+the chat it was typed in. A run in your own terminal, a Codex thread, the side pane and the weekly repeats
+check leave no line, since their answers never reach a chat.
+
+A forget takes every copy of the forgotten text with it, in the same sweep and before its own rows go. A copy
+is a later message in another chat, or a memory note Claude made later, that repeats twelve words or more, in
+order, of what you typed or Claude wrote in the forgotten part. A run of words some row held before the chat
+wrote it is stock text (a sign-off many chats share, a file you pasted) and makes nothing a copy, and so is a
+run the chat got from a file it read or from a skill or rule. A turn a fork or the parent chat also holds stays
+with that chat and is no source. Such a message is removed as `memhole rm` removes one (its line is scrubbed from
+its file once that chat is quiet), a memory note that holds a copy is deleted, and a search answer the trail says
+carried a forgotten message, or a copy of one, is blanked in the chat that got it and leaves the index. The chats
+that held a copy are not sealed. It misses a copy Claude put in its own words, a run shorter than twelve words, a
+copy in tool output, your notes folders and documents, which it never deletes, and an answer older than the
+trail. Before it forgets, Claude asks the tool for a preview, which counts what would go and changes nothing,
+and tells you that count and that it cannot be undone.
+
+A chat that held a copy and is still open also holds it in its live memory. For each such chat each forget writes
+one file in `live-drops/` in the data folder, once, never changed: a hash of each run of words that made a message a copy, and the ids
+of the search answers to blank, never the text. In Claude Code the mod reads it after the chat's next sweep and
+runs `/compact memhole: take out the forgotten text` in the chat once it is idle, which shows as a compaction you did not type, and that compaction keeps the chat with those messages read as `[deleted]` and every other message kept as it was, with no
+summary. Any other compaction of that chat, `/compact` or an automatic one, blanks them before it summarizes.
+A file goes once the mod applied it or the chat closed, and a forget made meanwhile keeps its own, since a later session reads the scrubbed file.
+It blanks only a message's own text and the search answers: a copy the chat read through a file or a command
+stays in memory, as it stays in the index. It also blanks an earlier message of that chat that holds the same
+words, since the record keeps no times.
+Codex, pi and opencode have no mod, so an open chat there keeps its copy in memory until it closes.
+
+To point another agent at the command, add this to its `AGENTS.md`:
+
+```markdown
+## Memory
+`memhole "<question>"` searches every past Claude Code conversation on this machine.
+A hit shows a snippet; run `memhole zoom <id>` before acting on one. Search several
+phrasings, and add `--sort recent` for "the latest time we discussed X".
+```
+
+## Sync across machines
+
+One sync server keeps one index for all of a person's machines. Each machine keeps a full copy and
+searches it locally. At the end of every sweep (a session's end, a search server's start,
+`memory_refresh`) a machine sends what is new and pulls what the other machines sent, for up to 60
+seconds of network time; what is left waits for the next sweep. `memhole sync` does it now.
+
+**Run a server** on the machine that keeps it:
+
+```bash
+memhole sync serve                                  # 127.0.0.1:8787, files in <home>/sync-server; Ctrl+C stops it
+memhole sync serve --host 0.0.0.0 --data /srv/mem-sync
+memhole sync add-user sam                           # prints sam's account token, once
+memhole sync add-user sam --reset                   # a new account token; the old one stops at once
+memhole sync serve --backup /backups/mem-sync       # copies the server's files, also while it runs
+```
+
+To run it in Docker with HTTPS set up for you, see [Run the server with Docker](#run-the-server-with-docker).
+A machine reaches a server only over `https`; plain `http` is accepted to the same machine only, so put
+a TLS proxy such as Caddy or nginx in front before another machine connects. The proxy must let a request body of 16 MB (compressed) through
+(nginx: `client_max_body_size 16m;`, its default is 1m). A push the proxy still refuses for size is sent again in halves; a
+single turn it refuses is left out and named in `memhole sync status`, and the machine still pulls. The server can read every
+turn it holds, private ones included: there is no end-to-end encryption. Restore only from a `--backup`
+copy: stop the server, put the copy in place of its folder, and start it. Each machine notices at its
+next sync, sends its deletes and marks again (the ones it only pulled from other machines too), offers
+every row the copy lacks, and reads the log from the start. What only a lost machine held cannot come back:
+a chat made after the copy, and a delete or a mark that no remaining machine pulled. A machine sends at most
+200 deletes a day; the rest wait, and `memhole sync --account-token` sends them. Keep the server's own `accounts.db` if it survived. A backup keeps no machine's token, so with
+the copy's `accounts.db` every machine is told to log in again, and `memhole sync login` with the
+account token brings each one back. An index rebuilt from nothing gets its own notes back from its note files, not from the
+server, so a note deleted from disk meanwhile stays on the other machines until `memhole sync retire` removes this machine's.
+
+**Join a machine:**
+
+```bash
+memhole sync login https://sync.example.com    # saves syncServer; asks for the account token, unseen
+memhole sync status                            # the last sync, what waits, and every machine
+memhole sync                                   # sync now
+memhole sync logout                            # stop; the index keeps every row
+memhole sync retire old-laptop                 # a lost machine: its notes leave every machine, its chats stay
+```
+
+`login` also reads the account token from a pipe, and `--token T` works but stays in your shell
+history. `--name N` names the machine; the default is its host name. A name another live machine holds
+is refused unless `--replace` says that machine is this one.
+
+**What travels:** chat turns from Claude Code, Codex, pi and opencode, prompt history, Claude's memory notes, and
+every `rm`, `hide` and `private`. With `syncNotes` on, notes folders and their PDFs travel too; with
+`syncTools` on, tool output, and only while `index.redactSecrets` is on. Only text travels. Each machine
+embeds what it pulls with its own model, on the GPU when more than `index.gpuAbove` passages wait and
+`index.gpu` is `auto`, so a new machine gets the whole history back and indexes it like a first install.
+
+**Deletes:** `memhole rm` on one machine removes the turn from every machine's index, and each machine
+then searches its own session files for it at a sweep and scrubs each copy once that file is quiet. While
+a file that holds it is still in use by a chat, the search waits too, and runs again once that file is quiet.
+A server takes 200 deletes a day from one machine; past that, `memhole sync --account-token` (or
+`--token T`) sends the rest. A private turn syncs and stays private on every machine.
+
+**Marks:** each `hide`, `private` and their undoing carries the time it was made on a hybrid logical
+clock, which follows the sync server's clock and orders a mark after every mark its machine has already
+seen. Each machine measures how far the server's clock is from its own at every sync, so a machine whose
+clock is set wrong still dates its marks right; before its first sync it uses its own clock. When two
+machines mark one turn opposite ways, the newest mark wins on every machine, whatever order the marks
+arrive in, after a restore of the server too.
+
+**What you see:** a hit pulled from another machine names it (`from laptop`, and `machine` in the JSON),
+and two machines' copies of one note count as one hit. `memory_stats` has a `sync` section: the
+machines, the last sync and its error, records waiting to be sent, pulled rows still to embed, and
+removed turns still to scrub here.
+
+### Run the server with Docker
+
+The image `ghcr.io/nanafy/memhole-server` (`ghcr.io/nanafy/memhole` before 1.10.0) runs
+`memhole sync serve` with its files in a volume, for linux/amd64 and linux/arm64 (each release starts the arm64 image under emulation before it is pushed;
+no real arm64 machine has run it yet). `deploy/compose.yaml` puts Caddy in front of it, and Caddy gets and renews
+the HTTPS certificate by itself. You need a server with Docker and its compose plugin, a DNS name that
+points at it, and ports 80 and 443 open to the internet, which Caddy needs to get the certificate.
+
+```bash
+git clone --depth 1 --branch v1.10.0 https://github.com/nanafy/memhole
+cd memhole/deploy
+echo "DOMAIN=sync.example.com" > .env
+mkdir backups && sudo chown 1000:1000 backups    # the server runs as UID 1000
+docker compose up -d
+docker compose exec mem-sync memhole sync add-user sam    # prints the account token, once
+```
+
+The image is public, so no login is needed to pull it. Each machine then runs `memhole sync login https://sync.example.com`, as in "Join a machine" above.
+
+- **Upgrade:** `git fetch --depth 1 origin tag v<new>`, `git checkout v<new>`, then
+  `docker compose up -d --force-recreate`, which also makes Caddy read a changed `Caddyfile`. Each
+  release's `compose.yaml` names its own image tag (`:1.10.0`; `:1.10` follows the newest 1.10.x); there is
+  no `latest`. The accounts and vaults stay in the `mem-sync_mem-sync` volume, also across 1.7.0, where
+  the image's name changes and the service and volume names do not.
+- **Back up:** `docker compose exec mem-sync memhole sync serve --backup /backups/2026-10-28` writes the
+  copy to `backups/` beside `compose.yaml`.
+- **Logs:** `docker compose logs mem-sync` names each request, its status and its time, never its body.
+- **Behind your own proxy:** run the server alone, reachable from this machine only. Put the lines below in
+  `compose.override.yaml` beside `compose.yaml`, which compose reads by itself and git leaves alone. Keep a
+  `DOMAIN` line in `.env`, which the file needs although Caddy does not start, and write
+  `docker compose up -d mem-sync` wherever these steps say `docker compose up -d`. In nginx, set
+  `client_max_body_size 16m;`.
+
+  ```yaml
+  services:
+    mem-sync:
+      ports: ["127.0.0.1:8787:8787"]
+  ```
+
+### How sync is tested
+
+`npm test` runs the sync's own checks, and three layers of them go further than a test of one function:
+
+- **Named cases** (`tests/sync-scenarios.test.mts`): two machines pushing at the same moment, deletes, opposite private marks,
+  restores of the server, a refused push, an unknown record version, the daily delete limit, a copied home folder. Each ends with the
+  same checks as the simulation. Every bug the simulation finds becomes one of these.
+- **The simulation** (`tests/sync-sim.test.mts`, `tests/sim/`): one real server and several machines in one process, one request
+  in flight at a time, on a clock the test owns. fast-check strings random actions together (writes, syncs, two machines at once, hide
+  and private marks, rm, hand-made private folders, backups and restores, a retired machine, a proxy that refuses large bodies, a lost
+  reply, a crash between two local writes, a clock set wrong, a day passing). At the end every machine syncs until nothing changes, and
+  the result is checked against what the user did, not only against the other machines: nothing lost, nothing back that was removed,
+  the newest mark on every value, no private turn through a gate, nothing stuck.
+- **The checks** (`tests/sim/invariants.ts`): each one is shown to fail on a state broken by hand (`tests/sim-invariants.test.mts`).
+
+```bash
+npm test                                      # 25 runs on a pinned seed: the same runs every time
+npm run sim                                   # 25 runs on a new seed
+SIM_RUNS=300 SIM_SEED=123 npm run sim         # more runs, or one seed again
+SIM_MACHINES=5 SIM_MAX=80 SIM_MINUTES=30 npm run sim   # a deep run, before a release
+```
+
+A failure prints the seed, the path and the shrunk steps, and a line to replay it exactly:
+
+```
+replay: SIM_RUNS=300 SIM_SEED=31 SIM_PATH=302:10:14:21:18:19:20:17:17:20:20:20 SIM_REPLAY=ALA//CA:6A
+steps (shrunk): [back up the server, write on m0, sync m0, hide on m0 (#0), retire m0, sync m2 and m1 together, restore the server]
+```
+
+A seed picks from the list of actions, so it replays only on the code that printed it; the steps are the lasting record. What the
+simulation cannot see (a proxy, HTTPS, Windows with Linux, real Claude sessions) is checked by hand before a release.
+
+## Configuration
+
+Every setting has a default in `core/config.ts`, and the environment can change it. Data that is
+specific to your machine lives in `~/.memhole/config.json` (see `config.example.json`; on a
+machine that had memhole before 1.7.0 the folder is `~/.memory-search`, and `memhole config` prints
+the file in use). That file holds:
+
+- the repo map for `memory_about`
+- alias pairs for a repo that moved
+- the `llama-server` path
+- `ticketPrefixes`: the ticket-id prefixes your projects use, so that `SHA-417` reads as a ticket
+
+The `index` block of that file holds every indexing decision. Setup (`/memhole:setup`, `memory_setup` or
+`memhole setup`) writes every key, and `memhole folders add|remove` edits one entry of `folders`.
+You can also edit them by hand. A sweep reads the block fresh each time.
+
+```json
+"index": { "agents": "all", "tools": [], "redactSecrets": false, "keepToolDays": "forever", "gpu": "auto", "gpuAbove": 3000, "folders": [] }
+```
+
+| Key | Default | Values | What it decides |
+|---|---|---|---|
+| `agents` | `"all"` | `"all"`, or a list such as `["claude", "codex"]` | whose session history is indexed |
+| `tools` | `[]` | `[]` none, `["mcp__*"]` connected apps, `["*"]` all, or tool names with `*` | which tool output is searchable with `source: 'tool'` |
+| `redactSecrets` | `false` | `true`, `false` | whether known secret formats are blanked in new tool output |
+| `keepToolDays` | `"forever"` | `"forever"`, or 1 to 36500 | after how many days tool output is deleted, for tools that are not in `tools` |
+| `gpu` | `"auto"` | `"auto"`, `"on"`, `"off"` | when a sweep embeds on the GPU. `auto` means the first index, and any later job of more than `gpuAbove` passages. The first GPU use downloads a pinned llama.cpp build (10-30 MB) and the model (333 MB), if llama.cpp finds a GPU |
+| `gpuAbove` | `3000` | a whole number, 0 or more | `auto` starts the GPU for a job of more than this many passages. A short message is one passage and a long note can be thirty. A job is one step of a sweep: the new files it reads, the stored tool output it makes searchable, the rows a sync pulled, or the Codex repair. The CPU embeds about 6 passages a second and the GPU takes 15-30 s to start |
+| `folders` | `[]` | absolute folder paths; a leading `~` is your home folder | folders of your own notes searched beside the chats, such as an Obsidian vault |
+
+opencode keeps every chat in one SQLite database. memhole opens it read-only and reads only its session,
+message and part tables, never the ones that hold accounts and tokens. When opencode is closed, SQLite still
+makes the two side files opencode makes too, `opencode.db-wal` and `opencode.db-shm`. A sweep reads only the chats that
+changed since the last one, and a reply opencode is still writing waits for the next sweep. opencode
+names a connected app's tool `<server>_<tool>`, such as `memhole_memory_search`, so `["mcp__*"]` does not
+match it; add a pattern such as `github_*` to `tools` for a server named github. An opencode build on a channel other than latest,
+beta or prod names its file `opencode-<channel>.db`; point `opencodeDb` at it.
+
+A notes folder works like Claude's memory notes. Every `.md`, `.markdown` and `.txt` file in it is one
+search entry, titled by its file name, with its front matter left out; text saved as UTF-16 (as
+PowerShell 5.1 writes it) is read too. Files and folders whose name starts with a dot (`.obsidian`,
+`.trash`, `.git`) are skipped, and so are `node_modules`, `site-packages` and Claude Code's
+`tool-results` folders, since tool output has its own search lane and setting. A file over
+256 KB, such as a log, and data saved under a text name are left out and named in the sweep log. A
+folder listed inside another listed folder keeps its own notes and label. An edited note is replaced
+at the next sweep, and a deleted one leaves the index. A folder that is missing for a while, such as an
+unplugged drive, keeps its notes; a folder taken off the list loses them, and a missing one can still
+be taken off. On Linux, a drive that is unmounted but leaves its mount point behind empty looks like an
+emptied folder: its notes leave search and come back with a re-read when the drive is mounted again.
+A note that grows past 256 KB, such as one long journal, leaves search too. Adding or
+removing a folder rewrites no other entry, so a `~` you typed stays a `~`. A file, folder or link inside it that cannot be
+read is skipped and named in the sweep log, and what is indexed for it stays. If `config.json` does
+not parse, or `folders` is not a list, the sweep leaves every notes folder as it is. A note's project
+is the folder's own key, the same key Claude Code gives a chat started in that folder, so `--project`
+finds both. Hits carry `agent: "notes"`. `.canvas` and Word files are not read.
+
+Every `.pdf` in a listed folder is read too, statements and contracts included, into a search lane of
+its own: a normal search never returns PDF text, and `--source document` (or `source: "document"`)
+searches it. A PDF over 50 MB or 200 pages, one with more than 256 KB of text, a scan with no text,
+one locked with a password, and one that is not a readable PDF are left out and named in the sweep log;
+one that drives the reader past its memory or CPU ceiling is given up on. Either outcome is kept until
+the file changes, so an unchanged PDF is read once. On a CPU a PDF costs about five times a chat message
+per passage to index: about 23 minutes per 100 typical datasheets, once.
+
+The drop-in folder is `~/mem`: setup makes it when you answer yes, or `memhole setup --workspace
+yes`, and lists it as `"~/mem"` in `folders`. Anything you put in it is searched from the next sweep
+on, with no path to type. It is the one folder memhole creates; `--workspace no` takes it off the list and
+leaves the folder and its files where they are. A vault you keep editing elsewhere, such as one in a
+synced folder, is better added where it is with `memhole folders add`, since a copy in `~/mem`
+does not follow your edits. A Windows shortcut or a macOS alias placed in `~/mem` is a plain file
+to the sweep, so the folder it points at is not read. If a `~/mem` that memhole did not make already holds
+files, setup says how many and does not offer yes as the default.
+
+Searchable tool output has its own search lane. A normal search returns conversations and notes
+exactly as before. `keepToolDays` never deletes conversations or notes. Tool output that was deleted
+cannot come back once its transcript is gone. If you set the key back to `"forever"`, the sweep
+stores again whatever is still in transcripts on disk. A missing key means its default.
+
+All other settings resolve the same way, in one place (`core/settings.ts`). The environment variable
+wins. Then `config.json`. Then the built-in default. The command shows all of them:
+
+```bash
+memhole config                          # every setting, its value, and where the value came from
+memhole config searchFast on            # save one
+memhole config searchFast default       # drop it back to the default
+```
+
+A setting saved in the file has no effect while its environment variable is set in the shell.
+`memhole config` tells you when this happens. `memhole config` also runs when a bad value makes
+everything else refuse to start. That is its main use.
+
+A path saved in the file can start with `~`, which means your home folder, as in `"dbPath": "~/indexes/memory.db"`.
+A path in an environment variable is used as it is, because the shell expands `~` there.
+
+Before 1.7.0 the variables that start with `MEMHOLE_` started with `MEMORY_`: `MEMORY_SEARCH_HOME`,
+`MEMORY_SEARCH_CONFIG`, `MEMORY_DB`, `MEMORY_SEARCH_TRACE`, and `MEMORY_` in front of the rest. The
+old names work until 2.0.0. Each program that reads one prints a line with its new name, so a hook,
+a sweep and every command print it again until you rename the variable.
+The data folder was `~/.memory-search`. A machine that has that folder keeps using it, even after a
+`~/.memhole` appears beside it, so nothing is moved; a new machine gets `~/.memhole`. Update every
+memhole on a machine together: a version before 1.7.0 makes `~/.memory-search`, and from then on
+every newer version uses that folder too. The Docker image sets `MEMHOLE_HOME=/data` itself, and
+the new name wins, so a compose file that moved the server's data with `MEMORY_SEARCH_HOME` must
+say `MEMHOLE_HOME` instead.
+
+One file, `~/.memhole/config.json`, holds every setting, and `memhole config` lists all of it:
+the table below, the seven setup answers as `index.*` rows (saved with `memhole setup`, their one
+writer), and a count for each list the file keeps (`repoRoots`, `aliasPairs`, `ticketPrefixes`,
+`private`, `hidden`). Two settings, `home` and `configPath`, can only be environment variables,
+because the file sits inside the folder they point to. The plugin's own on/off switch lives in Claude
+Code's `settings.json`; the `server` setting below is the switch that belongs to memhole.
+
+| Setting | Env | Default | What |
+|---|---|---|---|
+| `home` | `MEMHOLE_HOME` | `~/.memhole`, or `~/.memory-search` where that folder is there already | data folder: index, config, models (environment only, because the file lives in it) |
+| `configPath` | `MEMHOLE_CONFIG` | `<home>/config.json` | the config file itself (environment only) |
+| `dbPath` | `MEMHOLE_DB` | `<home>/memory.db` | the index |
+| `claudeHome` | `CLAUDE_HOME` | `~/.claude` | Claude Code's home, which holds `projects/` and `history.jsonl` |
+| `projectsDir` | `CLAUDE_PROJECTS_DIR` | `<claudeHome>/projects` | transcripts to index |
+| `codexHome` | `CODEX_HOME` | `~/.codex` | Codex sessions to index (`sessions/` and `archived_sessions/`) |
+| `piHome` | `PI_CODING_AGENT_DIR` | `~/.pi/agent` | pi's home, holding `sessions/` |
+| `piSessionsDir` | `PI_CODING_AGENT_SESSION_DIR` | `<piHome>/sessions` | pi sessions to index; set it when pi's `sessionDir` setting moved them |
+| `opencodeDb` | `OPENCODE_DB` | `$XDG_DATA_HOME/opencode/opencode.db`, or `~/.local/share/opencode/opencode.db` | opencode's database to index; a bare file name is a file in opencode's data folder, as opencode reads it |
+| `historyFile` | `CLAUDE_HISTORY_FILE` | `<claudeHome>/history.jsonl` | the prompt history file |
+| `embedUrl` | `EMBED_URL` | `http://127.0.0.1:8090/v1/embeddings` | embed server |
+| `llamaServerBin` | `LLAMA_SERVER_BIN` | (none, `index.gpu` downloads one) | `llama-server` binary |
+| `embedModelPath` | `EMBED_MODEL_PATH` | `<home>/models/<the model's GGUF>` | GGUF weights for the GPU write path |
+| `onnxCacheDir` | `ONNX_CACHE_DIR` | `<home>/models/onnx` | where the ONNX embedder and reranker download to |
+| `embedBackend` | `EMBED_BACKEND` | `auto` | what indexing embeds with: `auto`, `server`, `onnx` |
+| `embedModel` | `MEMHOLE_EMBED_MODEL` | `embeddinggemma-300m` | the registered embedding model. A change needs `npm run migrate:reembed` in a clone of the repo |
+| `server` | `MEMHOLE_SERVER` | `on` | `off` keeps the plugin enabled, but its search server starts nothing and every tool answers that mem is off; the hooks and the add-on still run; `memhole mcp` does not read it |
+| `searchFast` | `SEARCH_FAST` | `off` | `on` spends about 100 MB per session to save 10-25 ms on each query embed |
+| `sharedServer` | `SHARED_SERVER` | `off` | `on` makes every terminal use one search server, so the models and vectors sit in memory once; it starts on demand and exits after 10 idle minutes |
+| `checkpointLevel` | `CHECKPOINT_LEVEL` | `balanced` | how much of the last session the SessionStart beam carries |
+| `tracePath` | `MEMHOLE_TRACE` | (off) | append the ids each search returned to this file, for evals |
+| `deepResults` | `MEMHOLE_DEEP_K` | `20` | hits a search returns when it asks for no count (depth deep, the default); 1 to 30 |
+| `normalResults` | `MEMHOLE_NORMAL_K` | `8` | hits a search returns at depth normal when it asks for no count; 1 to 30 |
+| `snippetChars` | `MEMHOLE_SNIPPET_CHARS` | `1200` | characters of a hit a search shows before the ellipsis; zoom shows the whole turn; 100 to 20000 |
+| `aboutLines` | `MEMHOLE_ABOUT_LINES` | `15` | lines of a file `memory_about` shows on each side of the line you name; 1 to 200 |
+| `syncServer` | `MEMHOLE_SYNC_SERVER` | (off) | the sync server that keeps one index for all your machines, such as `https://sync.example.com`; `memhole sync login` saves it |
+| `syncNotes` | `MEMHOLE_SYNC_NOTES` | `off` | `on` also syncs notes folders and their PDFs; leave it off when the folder is synced already, by Dropbox or Obsidian |
+| `syncTools` | `MEMHOLE_SYNC_TOOLS` | `off` | `on` also syncs tool output, and only while `index.redactSecrets` is on, because tool output can hold secrets |
+
+### The numbers that stay in the code
+
+These are not settings. Each one is here so you know what it does and why it is not a switch.
+
+| Group | Number | Value | What it does | Why it is fixed |
+|---|---|---|---|---|
+| Search quality | `POOL` | 60 | distinct documents pulled from each of the two retrievers | measured: at 30, a document at rank 47 in the keyword arm was lost (`core/search.ts`) |
+| Search quality | `OVERFETCH` | 6 | chunks pulled per document wanted, before they are collapsed to documents | tied to `POOL` |
+| Search quality | `RRF_K` | 60 | the constant that blends the two ranked lists | the standard fusion constant |
+| Search quality | `RERANK_TOP` | 32 | the least number of candidates the reranker reads | on 479 test questions 32 beat 80 at recall@10 (+1.1, p=0.035) at 40% of the time; 20 lost |
+| Stored index | `CHUNK_SIZE` | 1800 | characters per stored passage | every stored passage was cut at this size, so a new size needs the `chunks` migration, not a switch |
+| Stored index | `CHUNK_OVERLAP` | 200 | characters two neighbouring passages share | same |
+| Stored index | `SCHEMA_VERSION` | 5 | the layout of the index file | a migration changes it, never a setting |
+| Command limits | `K_MAX`, `WINDOW_MAX` | 30, 20 | the most hits and the most context turns a command accepts | the MCP tool schema enforces the same limits |
+| Safety margin | `QUIET_MS` | 60 s | a session file written this recently is never rewritten by `memhole rm`; a later sweep scrubs it | a running session may not be listed yet |
+
+## Test
+
+```bash
+npm test           # model-free fixture suite + checkpoint-gate + depth test; no GPU, no live db
+npm run typecheck
+npm run test:live  # full contract against the real memory.db + models (local only)
+npm run bench:rank:check   # ranking regression guard vs a captured baseline
+```
+
+## Ops (cross-platform)
+
+```bash
+npx tsx scripts/embed-server.mjs start|stop|status   # GPU embed server lifecycle
+npx tsx scripts/sweep.mjs                            # start server -> full ingest -> stop
+```
+
+Indexing runs by itself on the SessionEnd hook. The hook runs `node scripts/entry.mjs session-end`
+(`scripts/sweep-detached.mjs`) on every OS, and the plugin wires it. It asks the sweep queue for a sweep, like every other trigger. On
+Windows it goes through `wscript` to show a minimized progress window. On other systems it runs with no
+window. Set `LLAMA_SERVER_BIN` only if you want the GPU
+write path.

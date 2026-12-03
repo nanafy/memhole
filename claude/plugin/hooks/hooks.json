@@ -1,0 +1,82 @@
+{
+  "modules": ["./mod.ts"],
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/entry.mjs\" compact-hits",
+            "timeout": 10,
+            "statusMessage": "Listing memory hits the compaction removed"
+          }
+        ]
+      },
+      {
+        "matcher": "startup|clear|fork",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/entry.mjs\" checkpoint-start balanced",
+            "timeout": 10,
+            "statusMessage": "Surfacing last checkpoint"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/entry.mjs\" seal",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/entry.mjs\" fresh-index",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "memory_forget$|^Agent$|^Task$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/entry.mjs\" seal",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/entry.mjs\" session-end",
+            "timeout": 10,
+            "async": true,
+            "statusMessage": "Indexing session into memhole"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/entry.mjs\" checkpoint-gate",
+            "timeout": 10,
+            "statusMessage": "Checking checkpoint search floor"
+          }
+        ]
+      }
+    ]
+  }
+}

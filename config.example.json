@@ -1,0 +1,24 @@
+{
+  "_comment": "Copy to ~/.memhole/config.json, or ~/.memory-search/config.json on a machine that had memhole before 1.7.0 (or run `node scripts/init-config.mjs`, which picks the right one). repoRoots maps a mangled project key to its working tree, for memory_about's file/git resolution. aliasPairs lists [currentKey, legacyKey] for a repo that moved and now owns several keys, so search/dedup treat them as one project. ticketPrefixes lists the ticket-id prefixes your projects use, so `SHA-417` parses as a ticket (empty = none; an open matcher would accept UTF-8 and SHA-256). All are optional — search works without them. index holds the setup answers, shown here with their defaults: agents is \"all\" or a list such as [\"claude\", \"codex\"]; tools is [] (none), [\"mcp__*\"] (connected apps) or [\"*\"] (all); redactSecrets blanks known secret formats in new tool output; keepToolDays is \"forever\" or a whole number of days (1 to 36500) after which unsearchable tool output is deleted and cannot come back once its transcript is gone; gpu is \"auto\" (the first index, and any later job of more than gpuAbove passages), \"on\" or \"off\", and the first GPU use downloads llama.cpp and the model; gpuAbove is a whole number, 0 or more. A sweep reads index fresh each time.",
+  "repoRoots": {
+    "C--code-example": "C:/code/example",
+    "home-user-project": "/home/user/project"
+  },
+  "aliasPairs": [
+    ["C--code-example", "C--Users-you-projects-example"]
+  ],
+  "ticketPrefixes": ["SHA"],
+  "_settings_comment": "Every other setting is optional and shown here with its default. `memhole config` prints them with the value each one has and where it came from, and `memhole config <setting> <value>` saves one. An environment variable of the same setting beats the file.",
+  "checkpointLevel": "balanced",
+  "searchFast": false,
+  "embedBackend": "auto",
+  "embedModel": "embeddinggemma-300m",
+  "index": {
+    "agents": "all",
+    "tools": [],
+    "redactSecrets": false,
+    "keepToolDays": "forever",
+    "gpu": "auto",
+    "gpuAbove": 3000
+  }
+}

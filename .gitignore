@@ -1,0 +1,66 @@
+# Huge / regenerable — never commit
+node_modules/
+
+# 382MB GGUF model weights — download/place separately
+models/
+
+# The index — PRIMARY DATA, not a cache: most of its rows come from transcripts Claude Code has
+# since deleted, so `npm run ingest` can NOT rebuild them. Back it up; never commit it.
+memory.db
+memory.db-shm
+memory.db-wal
+# pre-migration snapshots (~400MB each) — kept on disk as insurance, never committed
+memory.db.*.bak
+
+# Logs & scratch/debug files
+*.log
+*.lock
+_*.json
+_*.cmd
+_*.mts
+_*.mjs
+idx-test.*
+hook.*
+
+# benchmark scratch DB
+bench/*.db
+bench/*.db-shm
+bench/*.db-wal
+bench/*.bak
+
+# code-retrieval experiment scratch: 685MB vendored corpus + binary bench index.
+# Regenerable via the local corpus install script + bench-ingest-*.mts — never commit.
+_bench/
+
+
+# developer scratch — local only
+dev/
+
+# a server's own files when it runs from a clone (docs/REFERENCE.md "Run the server with Docker");
+# a backup holds every vault's chats
+deploy/.env
+deploy/backups/
+deploy/compose.override.yaml
+# live / personal test suites (need the private memory.db)
+tests/live.mts
+tests/restore-drill.mts
+# personal dev benchmarks
+bench/binary-quant-ab.mts
+bench/chunk-arm-b.mts
+tests/baseline.json
+# a recall run writes this one at the repo root
+session-recall-results.json
+
+# project MCP config — may hold work server paths/tokens; keep it local, never commit.
+# The plugin's server config is mcp-servers.json, named so Claude Code never loads it at project scope.
+.mcp.json
+
+# build output: the published bundle, rebuilt by the prepare/prepack hooks and by npm test
+dist/
+
+# one worktree per unit of work in flight
+.claude/worktrees/
+
+# design-tool exports: the source of a redesign, not part of the build
+site/Memory tool landing page*/
+Memory tool landing page*.zip

@@ -1,0 +1,42 @@
+name: CI
+
+# Runs the MODEL-FREE suite only: tests/fixture.mts (a synthetic index built with a deterministic
+# FakeEncoder) + tests/checkpoint-gate.test.mjs + tests/depth.test.mjs, plus a typecheck. The live
+# suite (tests/live.mts: F4/F5/F8/T1) is deliberately excluded — it needs the real 735MB memory.db,
+# the ONNX embedding model, and a GPU llama-server, none of which belong in CI. See tests/fixture.mts.
+#
+# ubuntu and windows both run Node 22, the floor `usearch` (a hard dependency, its own package.json
+# declares node >=22) actually requires. macOS runs in proof.yml when started by hand, because this
+# matrix fires on every push and PR and a macOS minute bills about ten Linux minutes.
+
+# By hand only: a tag runs the same suite through release.yml, and the full suite runs on the developer's PC before a merge.
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node: [22]
+    steps:
+      - uses: actions/checkout@v7
+      # A Node with another native ABI, for tests/two-node.test.mjs: on 2026-11-15 two sessions on two Nodes
+      # shared one plugin and one deleted the other's files. Set up first, so the matrix Node stays first on PATH.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node == 22 && 24 || 22 }}
+      - id: second
+        shell: bash
+        run: echo "node=$(node -p process.execPath)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+        env:
+          MEMHOLE_SECOND_NODE: ${{ steps.second.outputs.node }}

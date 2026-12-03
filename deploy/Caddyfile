@@ -1,0 +1,5 @@
+# DOMAIN comes from .env. No request_body limit is set, unlike nginx's 1 MB default; scripts/docker-smoke.mts
+# sends a 2 MB push through this file.
+{$DOMAIN} {
+	reverse_proxy mem-sync:8787
+}

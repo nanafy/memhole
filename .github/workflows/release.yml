@@ -1,0 +1,130 @@
+name: Release
+
+# Publishes memhole to the public npm registry when a v* tag is pushed. Up to 1.9.13 it went to
+# GitHub Packages as @nanafy/memhole (@nanafy/memsearch before 1.7.0). The first two releases were
+# published by hand from one machine, which means the published bytes were whatever that working
+# tree held rather than whatever the tag points at.
+#
+# A version number is spent once: npm refuses to republish one, and there is no undo. So this runs
+# the live proof on every OS we claim and the full suite on the tagged commit, and refuses a tag
+# whose name disagrees with package.json, all BEFORE it publishes anything. Then the sync server's
+# image goes to ghcr.io, then the package to npm, then the GitHub release.
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  # The ubuntu suite below cannot see a break that only shows on macOS or Windows.
+  proof:
+    uses: ./.github/workflows/proof.yml
+
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      # A tag that disagrees with package.json publishes a version nobody asked for, under a name
+      # the tag does not describe. Stop here instead, while it is still free to fix.
+      - name: Tag matches package.json
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          pkg="$(node -p "require('./package.json').version")"
+          echo "tag=$tag package.json=$pkg"
+          test "$tag" = "$pkg" || { echo "::error::tag $GITHUB_REF_NAME does not match package.json $pkg"; exit 1; }
+
+      # A release with no changelog section ships with no word on what changed. Stop here too.
+      - name: Changelog has this version
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          awk -v v="$tag" '$0 ~ "^## " v "( |$)" {on=1; next} on && /^## / {exit} on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          test -s "$RUNNER_TEMP/notes.md" || { echo "::error::CHANGELOG.md has no '## $tag' section"; exit 1; }
+          cat "$RUNNER_TEMP/notes.md"
+
+      - run: npm run typecheck
+      - run: npm test
+
+  # The sync server's image: smoke-tested, started on arm64, and pushed to ghcr.io once every check has
+  # passed and before npm publishes, so a release whose deploy/compose.yaml names an image that never
+  # reached ghcr.io stops before npm.
+  docker:
+    needs: [proof, checks]
+    uses: ./.github/workflows/docker.yml
+
+  publish:
+    needs: docker
+    runs-on: ubuntu-latest
+    # contents: write lets the job publish the GitHub release that carries the changelog section.
+    permissions:
+      contents: write
+    # setup-node v7 no longer exports a placeholder token (actions/setup-node#1558), and the .npmrc
+    # it writes reads NODE_AUTH_TOKEN in every npm step, so the whole job carries the real one.
+    # NPM_TOKEN is a publish token of the npm account on hello@memhole.dev, saved as a secret of
+    # this repository (docs/LAUNCH.md).
+    env:
+      NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          # setup-node writes the .npmrc the token is read from; package.json's publishConfig names
+          # the same registry.
+          registry-url: 'https://registry.npmjs.org'
+
+      - run: npm ci
+
+      # The checks job proved the section exists; this keeps it for the GitHub release made after npm.
+      - name: Changelog section for the release
+        run: awk -v v="${GITHUB_REF_NAME#v}" '$0 ~ "^## " v "( |$)" {on=1; next} on && /^## / {exit} on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+
+      # `files` ships dist/ only, and `prepare` builds it during both npm ci and npm publish.
+      - run: npm publish
+
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag
+
+  # The official MCP Registry lists server.json and checks it against the npm package's mcpName, so it
+  # runs once npm has the version. It runs last, because the registry is in preview and may fail.
+  mcp-registry:
+    needs: publish
+    runs-on: ubuntu-latest
+    # id-token: write lets mcp-publisher log in with GitHub's OIDC token, so no secret holds a login.
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      MCP_PUBLISHER_VERSION: v1.8.16
+    steps:
+      - uses: actions/checkout@v7
+      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      # The steps the registry's own guide gives: a pinned mcp-publisher, its signature checked before use.
+      - name: Download and verify mcp-publisher
+        run: |
+          set -euo pipefail
+          archive="mcp-publisher_linux_amd64.tar.gz"
+          base_url="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          curl --fail --location --silent --show-error --output "$archive" "$base_url/$archive"
+          curl --fail --location --silent --show-error --output "$archive.sigstore.json" "$base_url/$archive.sigstore.json"
+          cosign verify-blob \
+            --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$archive"
+          tar xzf "$archive" mcp-publisher
+          rm -f "$archive" "$archive.sigstore.json"
+      - run: ./mcp-publisher login github-oidc
+      - run: ./mcp-publisher publish

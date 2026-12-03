@@ -1,0 +1,28 @@
+name: Rules
+
+# Layer 3, and the only one nobody can skip. `core.hooksPath` is per-checkout, so a fresh
+# clone has no local hooks at all. This runs the same rules.mjs the local hooks run.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  rules:
+    # The commit rules are for nanafy's own branches. An outside pull request is squashed under one subject when it lands.
+    if: github.event.pull_request.user.login == 'nanafy'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the size check diffs against the base
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - name: Size cap, review level, and every commit message
+        run: node .githooks/rules.mjs ci "${{ github.event.pull_request.base.ref }}"

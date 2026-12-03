@@ -1,0 +1,75 @@
+{
+  "arm": "A-vs-B",
+  "capturedAt": "2026-08-01T15:16:55.404Z",
+  "rows": 72353,
+  "chunk": {
+    "size": 1800,
+    "overlap": 200,
+    "chunks": 93848,
+    "embedded": 28111
+  },
+  "benchMb": 461.3,
+  "buckets": {
+    "0-4k    (inside embed window)": {
+      "n": 25,
+      "A": {
+        "dense": 13,
+        "hybrid": 24,
+        "meanRank": 6.615384615384615
+      },
+      "B": {
+        "dense": 24,
+        "hybrid": 24,
+        "meanRank": 4.625
+      }
+    },
+    "4-8k    (past window)": {
+      "n": 25,
+      "A": {
+        "dense": 10,
+        "hybrid": 24,
+        "meanRank": 8.6
+      },
+      "B": {
+        "dense": 24,
+        "hybrid": 25,
+        "meanRank": 4.041666666666667
+      }
+    },
+    "8-16k   (past window)": {
+      "n": 25,
+      "A": {
+        "dense": 10,
+        "hybrid": 22,
+        "meanRank": 12
+      },
+      "B": {
+        "dense": 24,
+        "hybrid": 25,
+        "meanRank": 2.625
+      }
+    },
+    "16k+    (past window)": {
+      "n": 25,
+      "A": {
+        "dense": 3,
+        "hybrid": 22,
+        "meanRank": 18
+      },
+      "B": {
+        "dense": 25,
+        "hybrid": 25,
+        "meanRank": 8.36
+      }
+    }
+  },
+  "summary": {
+    "tailA": 0.30666666666666664,
+    "tailB": 0.9733333333333334,
+    "lift": 0.6666666666666667,
+    "headA": 0.52,
+    "headB": 0.96,
+    "headReg": -0.43999999999999995,
+    "verdict": "SHIP — chunking materially lifts tail recall, head held"
+  }
+}

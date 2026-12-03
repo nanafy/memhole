@@ -1,0 +1,463 @@
+import Database from "better-sqlite3";
+import * as sqliteVec from "sqlite-vec";
+import { dirname, isAbsolute } from "node:path";
+import { appendFileSync, existsSync, mkdirSync } from "node:fs";
+import { hybridSearch, rerankDocs, zoom, type SortOrder } from "./search.ts";
+import { MAX_POOLED, SOURCES } from "./names.mjs";
+import { scanIdentifiers } from "./about.ts";
+import { assertSchema, createIndex, hasDocs, openDb } from "./db.ts";
+import { resolveProjectKeys } from "./projects.ts";
+import { getConfig, readIndexSettings } from "./config.ts";
+import { SqliteBackend } from "./backend.ts";
+import type { Encoder } from "./encoder.ts";
+import { depthK, deepResponse } from "./deep-directive.ts";
+import { settingNumber, settingText } from "./settings.ts";
+import { UNREADABLE, currentGate, makeGate, privateMode, readRules, type Gate } from "./visibility.ts";
+import { EMBED } from "./models.ts";
+import { LIMITS, POOL, fullReply, groupsOf, keptPairs, listReply, offerPool, type Group, type Marked, type Offers, type PoolGroup, type Repeats, type RepeatsReply, type View } from "./repeats.ts";
+import { dropUnclaimedDraft, editMarks, liveMarks, marksPath, readMarks, type RepeatMark, type Verdict } from "./repeat-marks.ts";
+import { label, writeBeam } from "./repeat-beam.ts";
+import { offerState } from "./repeat-due.ts";
+import { dropDraft, keepDraft, readDraft, savePath } from "./repeat-drafts.ts";
+import { answerOffer, draftOffer } from "./repeat-answer.ts";
+import { moveSaved, removeSaved, samePath, savedPlaces, savedRows, type Place, type SavedReply, type SavedRow } from "./saved.ts";
+
+export type ReadMode = { private?: boolean; folder?: string; publicOnly?: boolean };
+
+export const SNIPPET_CHARS = 1200;
+const snippetChars = () => settingNumber("snippetChars", SNIPPET_CHARS);
+
+export type SearchArgs = {
+  query: string;
+  k?: number;
+  source?: (typeof SOURCES)[number];
+  project?: string;
+  agent?: string;
+  since?: string;
+  until?: string;
+  sort?: SortOrder;
+  rerank?: boolean;
+  depth?: "normal" | "deep";
+};
+
+const DAY_MS = 86_400_000;
+const WHEN = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?)?$/;
+
+function bound(text: string, endOfDay: boolean): string | null {
+  if (!WHEN.test(text)) return null;
+  const day = text.slice(0, 10);
+  if (new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) !== day) return null;
+  const dateOnly = text.length === 10;
+  const ms = Date.parse(dateOnly ? `${text}T00:00:00Z` : /Z$|[+-]\d{2}:\d{2}$/.test(text) ? text : `${text}Z`);
+  if (Number.isNaN(ms)) return null;
+  return new Date(dateOnly && endOfDay ? ms + DAY_MS : ms).toISOString();
+}
+
+export type SearchHit = {
+  id: number; source: string; agent: string; project: string; role: string | null; ts: string | null;
+  path: string; score: number; identifiers: string[]; text: string; machine?: string;
+};
+
+const sentBy = (names: Map<string, string>, machine: string | null): { machine?: string } =>
+  machine === null ? {} : { machine: names.get(machine) ?? machine.slice(0, 8) };
+
+const FIRST_INDEX_NOTE =
+  "The first index of this machine's chats has not finished, so these hits come from part of them; " +
+  "a turn missing here may still be indexed. Search again when it ends.";
+
+export type SearchError = { error: string; requested: string; known_keys: string[]; hint: string };
+export type SearchResult = SearchHit[] | { depth: "deep"; keep_going: string; results: SearchHit[] } | SearchError;
+
+export type RerankArgs = { query: string; ids: number[]; k?: number };
+export type RerankHit = Omit<SearchHit, "score"> & { rank: number };
+export type RerankResult = { results: RerankHit[]; not_found: number; note?: string } | { error: string };
+
+export type ZoomArgs = { id: number; before?: number; after?: number };
+export type ZoomTurn = { id: number; role: string | null; ts: string | null; target?: true; truncated?: true; text: string };
+export type ZoomResult = { more_before: number; more_after: number; hint: string; turns: ZoomTurn[] } | { error: string };
+
+export function openReadBackend(): SqliteBackend {
+  const { dbPath } = getConfig();
+  if (!existsSync(dbPath)) {
+    mkdirSync(dirname(dbPath), { recursive: true });
+    createIndex(dbPath);
+  }
+  let db = new Database(dbPath, { readonly: true });
+  if (!hasDocs(db)) {
+    db.close();
+    openDb(dbPath).close();
+    db = new Database(dbPath, { readonly: true });
+  }
+  db.pragma("mmap_size = 2147418112");
+  sqliteVec.load(db);
+  assertSchema(db);
+  return new SqliteBackend(db);
+}
+
+export async function searchTool(backend: SqliteBackend, args: SearchArgs, mode: ReadMode = {}, encoder?: Encoder): Promise<SearchResult> {
+  const gate = currentGate(backend, mode.private, mode.folder);
+  if (!gate) return { error: UNREADABLE, requested: args.query, known_keys: [], hint: "fix the JSON in config.json (memhole config shows its path)" };
+  let projectKeys: string[] | undefined;
+  if (args.project) {
+    const shown = backend.distinctProjects().filter((p) => !gate.excludeProjects.includes(p));
+    const { keys, suggestions } = resolveProjectKeys(shown, args.project);
+    if (keys.length === 0) {
+      return {
+        error: `no project matches "${args.project}"`,
+        requested: args.project,
+        known_keys: suggestions,
+        hint: "the project filter matched no rows — pick one of known_keys, or omit project to search the whole corpus",
+      };
+    }
+    projectKeys = keys;
+  }
+  let agent: string | undefined;
+  if (args.agent) {
+    const agents = backend.distinctAgents();
+    agent = agents.find((a) => a.toLowerCase() === args.agent!.toLowerCase());
+    if (!agent) {
+      return {
+        error: `no agent matches "${args.agent}"`,
+        requested: args.agent,
+        known_keys: agents,
+        hint: "the agent filter matched no rows; pick one of known_keys, or omit agent to search every agent",
+      };
+    }
+  }
+  const since = args.since === undefined ? undefined : bound(args.since, false) ?? undefined;
+  const until = args.until === undefined ? undefined : bound(args.until, true) ?? undefined;
+  for (const [name, given, got] of [["since", args.since, since], ["until", args.until, until]] as const) {
+    if (given !== undefined && !got) {
+      return { error: `${name} is not a date: "${given}"`, requested: given, known_keys: [], hint: `give ${name} as 2026-09-01 or 2026-09-01T12:00:00Z` };
+    }
+  }
+  if (since && until && since >= until) {
+    return { error: "since is not before until", requested: `${args.since} .. ${args.until}`, known_keys: [], hint: "the window is empty; put the earlier date in since" };
+  }
+  if (args.source === "tool" && !backend.laneHasPassages("tool")) {
+    const { tools } = readIndexSettings();
+    return {
+      error: "no tool output is searchable",
+      requested: "tool",
+      known_keys: ["memory", "transcript", "history"],
+      hint: tools.length
+        ? `index.tools is ${JSON.stringify(tools)}, but no sweep has embedded tool output yet; memory_refresh runs one now`
+        : "tool output is stored, but config.json index.tools is empty; call memory_setup with tools 'apps' or 'all' " +
+          "(or run memhole setup --tools apps), then memory_refresh. Leave source out to search conversations and notes",
+    };
+  }
+  if (args.source === "document" && !backend.laneHasPassages("document")) {
+    return {
+      error: "no documents are searchable",
+      requested: "document",
+      known_keys: ["memory", "transcript", "history"],
+      hint: "documents (PDFs) are read from the notes folders in config.json index.folders; add one with memhole folders add " +
+        "or memory_setup addFolders, then memory_refresh. Leave source out to search conversations and notes",
+    };
+  }
+  const deep = args.depth !== "normal";
+  const hits = await hybridSearch(backend, args.query, depthK(args.depth, args.k), {
+    source: args.source,
+    projectKeys,
+    agent,
+    since,
+    until,
+    excludeProjects: gate.excludeProjects,
+    gate: gate.visible,
+  }, args.sort ?? "relevance", args.rerank ?? true, encoder);
+  const trace = settingText("tracePath");
+  if (trace) {
+    try {
+      appendFileSync(trace,
+        JSON.stringify({ q: args.query, project: args.project ?? null, ids: hits.map((h) => h.id) }) + "\n");
+    } catch {  }
+  }
+  const limit = snippetChars();
+  const names = backend.machineNames();
+  const results: SearchHit[] = hits.map((h) => ({
+    id: h.id,
+    source: h.source, agent: h.agent, project: h.project, role: h.role, ts: h.ts,
+    path: h.path, score: Number(h.rrf.toFixed(4)),
+    identifiers: scanIdentifiers(h.text),
+    text: h.text.length > limit ? h.text.slice(0, limit) + "…" : h.text,
+    ...sentBy(names, h.machine),
+  }));
+  const partial = backend.firstIndexPending();
+  if (partial && results.length === 0) {
+    return {
+      error: "the first index has not finished",
+      requested: args.query,
+      known_keys: [],
+      hint: "memhole is still reading this machine's chats for the first time, so no hits does not mean it was never discussed; " +
+        "search again when the first index ends (memory_stats counts the rows indexed so far)",
+    };
+  }
+  return deep ? deepResponse(results, partial ? FIRST_INDEX_NOTE : undefined) : results;
+}
+
+export async function rerankTool(backend: SqliteBackend, args: RerankArgs, mode: ReadMode = {}, encoder?: Encoder): Promise<RerankResult> {
+  const gate = currentGate(backend, mode.private, mode.folder);
+  if (!gate) return { error: UNREADABLE };
+  const ids = [...new Set(args.ids)];
+  if (ids.length === 0 || ids.length > MAX_POOLED) return { error: `pass 1 to ${MAX_POOLED} distinct ids, not ${ids.length}` };
+  const { docs, reranked } = await rerankDocs(backend, args.query, ids, gate.visible, encoder);
+  const limit = snippetChars();
+  const names = backend.machineNames();
+  const results: RerankHit[] = docs.slice(0, depthK(undefined, args.k)).map((d, i) => ({
+    id: d.id,
+    source: d.source, agent: d.agent, project: d.project, role: d.role, ts: d.ts,
+    path: d.path, rank: i + 1,
+    identifiers: scanIdentifiers(d.text),
+    text: d.text.length > limit ? d.text.slice(0, limit) + "…" : d.text,
+    ...sentBy(names, d.machine),
+  }));
+  return { results, not_found: ids.length - docs.length, ...(reranked ? {} : { note: "the reranker failed, so the hits keep the order given" }) };
+}
+
+export function zoomTool(backend: SqliteBackend, args: ZoomArgs, mode: ReadMode = {}): ZoomResult {
+  const gate = currentGate(backend, mode.private, mode.folder, mode.publicOnly);
+  if (!gate) return { error: UNREADABLE };
+  const res = zoom(backend, args.id, { before: args.before, after: args.after, gate: gate.visible });
+  if (!res) return { error: `no doc with id ${args.id}` };
+  const turns: ZoomTurn[] = res.window.map((t) => ({
+    id: t.id, role: t.role, ts: t.ts,
+    target: t.target || undefined, truncated: t.truncated || undefined,
+    text: t.text,
+  }));
+  return {
+    more_before: res.moreBefore,
+    more_after: res.moreAfter,
+    hint: res.moreBefore || res.moreAfter
+      ? `clipped window — ${res.moreBefore} earlier / ${res.moreAfter} later turn(s) not shown; ` +
+        `zoom on id ${turns[0].id} (before) or id ${turns[turns.length - 1].id} (after) to continue`
+      : "complete session — nothing outside this window",
+    turns,
+  };
+}
+
+export type RepeatsArgs = { ids?: number[]; after?: string; all?: boolean };
+export type RepeatsMarkArgs = { id?: number; verdict: Verdict | "clear"; target?: string; inbox?: boolean };
+
+async function repeatsNow(backend: SqliteBackend, mode: ReadMode, publicOnly = false): Promise<{ error: string } | { gate: Gate; marks: Map<string, RepeatMark>; setup?: string; offers: Offers; found: Repeats }> {
+  const rules = readRules();
+  if (!rules) return { error: UNREADABLE };
+  if (EMBED.repeatCut === undefined) return { error: `no cut-off measured for this model (${EMBED.id}), so no repeats are listed` };
+  let marks: Map<string, RepeatMark>, setup: string | undefined, offers: Offers;
+  try {
+    const file = readMarks();
+    const { saved, dismissed, next } = offerState(file);
+    marks = liveMarks(file); setup = file.setup; offers = { saved, dismissed, ...(next ? { next } : {}) };
+  } catch (e) { return { error: (e as Error).message }; }
+  const privateOn = !publicOnly && privateMode(rules, mode.private, mode.folder);
+  const gate = makeGate(backend, rules, privateOn);
+  const pairs = await keptPairs(backend, gate, JSON.stringify([backend.maxDocId(), backend.total(), { ...rules, cuts: [...(rules.cuts ?? [])] }, privateOn]));
+  return { gate, marks, setup, offers, found: groupsOf(pairs, new Set(marks.keys())) };
+}
+
+export async function repeatsTool(backend: SqliteBackend, args: RepeatsArgs, mode: ReadMode = {}, limits = LIMITS): Promise<RepeatsReply> {
+  const now = await repeatsNow(backend, mode);
+  if ("error" in now) return now;
+  const note = backend.firstIndexPending() ? "The first index of this machine's chats has not finished, so these groups come from part of them." : undefined;
+  const view: View = { marks: now.marks, all: args.all, lim: limits, marksFile: marksPath(), setup: now.setup, offers: now.offers, note };
+  return args.ids?.length ? fullReply(backend, now.gate, now.found, args.ids, view) : listReply(backend, now.gate, now.found, args.after, view);
+}
+
+const waitingPath = (mark?: RepeatMark) => mark?.fix ?? (mark?.verdict === "offered" ? mark.target : undefined);
+
+function waitingGroups(backend: SqliteBackend, now: { gate: Gate; found: Repeats; marks: Map<string, RepeatMark> }) {
+  const groups = now.found.groups.filter((g) => waitingPath(now.marks.get(g.key)));
+  const page = listReply(backend, now.gate, { ...now.found, groups }, undefined, {
+    marks: now.marks, all: true, lim: { ...LIMITS, page: Math.max(1, groups.length) },
+  });
+  return "list" in page ? page.list.map((g) => {
+    const mark = now.marks.get(g.key)!;
+    return { ...g, about: label(waitingPath(mark)!), ...(mark.unsure ? { unsure: true as const } : {}) };
+  }) : [];
+}
+
+export async function repeatsInboxTool(backend: SqliteBackend, args: { ids?: number[]; draft_id?: number } = {}) {
+  const now = await repeatsNow(backend, {}, true);
+  if ("error" in now) return now;
+  if (args.ids?.length) return fullReply(backend, now.gate, now.found, args.ids);
+  if (args.draft_id !== undefined) {
+    const group = now.found.groups.find((g) => g.lead === args.draft_id);
+    const file = group && waitingPath(now.marks.get(group.key));
+    return (file && readDraft(file)) || { error: "no draft waits for this group" };
+  }
+  const candidates = offerPool(backend, now.gate, now.found, now.marks)
+    .map(({ said, ...group }) => ({ ...group, text: said.at(-1)?.text, text_id: said.at(-1)?.id }));
+  const waiting = waitingGroups(backend, now).flatMap(({ id, chats, asks, text, file, fix, about, unsure }) => {
+    const draft = readDraft((fix ?? file)!);
+    return draft ? [{ id, chats, asks, text, kind: draft.kind, name: draft.name, about, unsure, replaces: fix ? file : undefined }] : [];
+  });
+  return { candidates, waiting };
+}
+
+export async function repeatsInboxDraft(backend: SqliteBackend, id: number, draft: Omit<RepeatsOfferArgs, "id"> & { unsure?: boolean }) {
+  const now = await repeatsNow(backend, {}, true);
+  if ("error" in now) return now;
+  const group = offerPool(backend, now.gate, now.found, now.marks).find((g) => g.id === id);
+  if (!group) return { error: "this repeat is no longer a new inbox candidate; reload the inbox" };
+  return draftOffer(group.key, draft.kind, draft.name, draft.text, undefined, draft.unsure, true);
+}
+
+export async function repeatsMarkTool(backend: SqliteBackend, args: RepeatsMarkArgs, mode: ReadMode = {}): Promise<Marked> {
+  const now = await repeatsNow(backend, mode, args.inbox);
+  if ("error" in now) return now;
+  if (args.id === undefined && args.verdict !== "seen") return { error: "only seen takes no id: it marks every group that has no mark yet" };
+  const groups = now.found.groups.filter((g) => args.id === undefined || g.members.some((m) => m.id === args.id));
+  if (args.id !== undefined && !groups.length) return { error: `id ${args.id} is in no group; memory_repeats lists them` };
+  if (args.inbox && (args.id === undefined || !["saved", "dismissed", "clear"].includes(args.verdict))) return { error: "inbox answers need a group id and saved, dismissed or clear" };
+  const filed = args.verdict === "saved" || args.verdict === "offered";
+  if (filed && !(args.target && isAbsolute(args.target) && existsSync(args.target))) {
+    return { error: `${args.verdict} needs target: the absolute path of the file the group was saved to, which must exist` };
+  }
+  const at = new Date().toISOString(), verdict = args.verdict, marked: number[] = [], answered: string[] = [];
+  let recorded = verdict;
+  try {
+    const file = editMarks((f) => {
+      const live = args.id === undefined ? liveMarks(f) : undefined;
+      for (const g of groups) {
+        if (live?.has(g.key)) continue;
+        const old = f.marks[g.key];
+        const offer = args.inbox ? waitingPath(old) : undefined;
+        const draft = offer && readDraft(offer);
+        if (args.inbox) {
+          if (verdict === "clear" && old?.verdict !== "dismissed") throw new Error("only a dismissal can be undone from the inbox");
+          if (verdict === "saved" && (!draft || offer === args.target)) throw new Error("save the waiting draft to its approved destination before marking it saved");
+          if (verdict === "dismissed" && old && !offer) throw new Error("the group was already answered");
+        }
+        if (old?.verdict === "offered" && old.target && old.target !== args.target) answered.push(old.target);
+        if (old?.fix) answered.push(old.fix);
+        if (verdict === "clear") delete f.marks[g.key];
+        else if (args.inbox && verdict === "dismissed" && old?.fix) {
+          recorded = "saved";
+          f.marks[g.key] = { verdict: recorded, at, target: old.target, via: "offer", kind: "rule" };
+        } else f.marks[g.key] = { verdict, at, ...(filed ? { target: args.target } : {}), ...(draft ? { via: "offer", kind: draft.kind } : {}) };
+        marked.push(g.lead);
+      }
+      if (args.id === undefined) f.setup ??= at;
+    });
+    for (const draft of answered) dropUnclaimedDraft(draft);
+    const counted = liveMarks(file);
+    return { marked, verdict: recorded, marks: counted.size, marks_file: marksPath(), ...beamOf(now.found.groups, counted) };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}
+
+export type RepeatsOfferArgs = { id: number; kind: string; name: string; text: string };
+
+export async function repeatsOfferTool(backend: SqliteBackend, args: RepeatsOfferArgs, mode: ReadMode = {}): Promise<Marked> {
+  const held = await repeatsFile(backend, args.id, mode);
+  if ("error" in held) return held;
+  if (held.verdict === "saved" && held.file && args.kind === "rule" && savePath("rule", args.name) === held.file) return offerFix(args, held.file, held.key!);
+  if (held.verdict && held.verdict !== "offered") return { error: `the group of id ${args.id} is ${held.verdict} already, and an offer never replaces a verdict` };
+  let draft: string;
+  try { draft = keepDraft(args.kind, args.name, args.text); } catch (e) { return { error: (e as Error).message }; }
+  const res = await repeatsMarkTool(backend, { id: args.id, verdict: "offered", target: draft }, mode);
+  return "error" in res ? res : { ...res, file: draft };
+}
+
+function offerFix(args: RepeatsOfferArgs, rule: string, key: string): Marked {
+  try {
+    const draft = keepDraft("rule", args.name, args.text, undefined, rule);
+    const file = editMarks((f) => { const m = f.marks[key]; if (m?.verdict === "saved") m.fix = draft; });
+    if (file.marks[key]?.fix !== draft) { dropDraft(draft); return { error: "the saved rule's verdict changed meanwhile, so no fix is offered" }; }
+    return { marked: [args.id], verdict: "saved", marks: liveMarks(file).size, marks_file: marksPath(), file: draft };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}
+
+export async function repeatsSaveTool(backend: SqliteBackend, args: { id: number }, mode: ReadMode = {}): Promise<Marked> {
+  const now = await repeatsNow(backend, mode);
+  if ("error" in now) return now;
+  const group = now.found.groups.find((g) => g.members.some((m) => m.id === args.id));
+  if (!group) return { error: `id ${args.id} is in no group; memory_repeats lists them` };
+  const res = answerOffer(group.key, "save");
+  if ("error" in res) return { error: `no draft waits for the group of id ${args.id}: ${res.error}` };
+  return { marked: [group.lead], verdict: "saved", marks: res.marks, marks_file: res.marks_file, file: res.file, ...beamOf(now.found.groups) };
+}
+
+function beamOf(groups: Group[], marks?: ReadonlyMap<string, RepeatMark>): { beam?: string } {
+  let beam: string;
+  try { beam = writeBeam(groups, marks ?? liveMarks(readMarks())); } catch (e) { beam = `The repeats rules file was not rewritten: ${(e as Error).message}`; }
+  return beam ? { beam } : {};
+}
+
+export async function repeatsBeamTool(backend: SqliteBackend, mode: ReadMode = {}): Promise<{ beam: string } | { error: string }> {
+  const now = await repeatsNow(backend, mode);
+  if ("error" in now) return now;
+  return { beam: beamOf(now.found.groups).beam ?? "" };
+}
+
+export type PoolReply = { candidates: PoolGroup[]; have: { kind: string; name: string; about: string }[]; beam?: string } | { error: string };
+
+export async function repeatsPoolTool(backend: SqliteBackend, before?: string, mode: ReadMode = {}, places: Place[] = savedPlaces(process.cwd()), lim = POOL): Promise<PoolReply> {
+  const now = await repeatsNow(backend, mode, !mode.private);
+  if ("error" in now) return now;
+  if (!now.setup) return { error: "new repeats have no start yet; repeats due records it" };
+  const pool = offerPool(backend, now.gate, now.found, now.marks, lim);
+  const grew = !before || pool.some((g) => g.last_at > before);
+  const have = savedRows(places, [], now.marks).filter((r) => r.kind !== "note").map((r) => ({ kind: r.kind, name: r.name, about: label(r.path) }));
+  return { candidates: grew ? pool : [], have, ...beamOf(now.found.groups, now.marks) };
+}
+
+export async function repeatsFile(backend: SqliteBackend, id: number, mode: ReadMode = {}): Promise<{ file?: string; verdict?: Verdict; fix?: string; key?: string } | { error: string }> {
+  const now = await repeatsNow(backend, mode);
+  if ("error" in now) return now;
+  const group = now.found.groups.find((g) => g.members.some((m) => m.id === id));
+  if (!group) return { error: `id ${id} is in no group; memory_repeats lists them` };
+  const mark = now.marks.get(group.key);
+  return { file: mark?.target, verdict: mark?.verdict, fix: mark?.fix, key: group.key };
+}
+
+export async function savedTool(backend: SqliteBackend, mode: ReadMode = {}, places: Place[] = savedPlaces(process.cwd())): Promise<SavedReply> {
+  let marks: Map<string, RepeatMark>;
+  try { marks = liveMarks(readMarks()); } catch (e) { return { error: (e as Error).message }; }
+  const described = (rows: SavedRow[]) => rows.map((r) => ({ ...r, about: label(r.path) }));
+  if (![...marks.values()].some((m) => m.verdict === "saved" || m.verdict === "offered")) return { rows: described(savedRows(places, [], marks)), waiting: [] };
+  const now = await repeatsNow(backend, mode);
+  if ("error" in now) return now;
+  return { rows: described(savedRows(places, now.found.groups, now.marks)), waiting: waitingGroups(backend, now) };
+}
+
+export function savedOpenTool(path: string, places: Place[] = savedPlaces(process.cwd())): { opened: string } | { error: string } {
+  try {
+    const row = savedRows(places, [], liveMarks(readMarks())).find((r) => samePath(r.path) === samePath(path));
+    return row ? { opened: row.path } : { error: `${path} is no file in the saved list` };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}
+
+export async function savedMoveTool(backend: SqliteBackend, path: string, off: boolean, mode: ReadMode = {}, places: Place[] = savedPlaces(process.cwd())): Promise<{ moved: string; to: string; beam?: string } | { error: string }> {
+  try {
+    readMarks();
+    const res = moveSaved(places, path, off);
+    if ("error" in res) return res;
+    const keys = Object.entries(readMarks().marks).filter(([, m]) => m.verdict === "saved" && m.target && samePath(m.target) === samePath(res.moved)).map(([key]) => key);
+    if (!keys.length) return res;
+    editMarks((f) => { for (const key of keys) { const m = f.marks[key]; m.target = res.to; if (off) m.off = true; else delete m.off; } });
+    const now = await repeatsNow(backend, mode);
+    return { ...res, ...("error" in now ? {} : { beam: writeBeam(now.found.groups, now.marks) }) };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}
+
+export async function savedRemoveTool(backend: SqliteBackend, path: string, mode: ReadMode = {}, places: Place[] = savedPlaces(process.cwd())): Promise<{ removed: string; cleared: number; beam?: string } | { error: string }> {
+  try {
+    const marks = readMarks().marks;
+    const res = removeSaved(places, path);
+    if ("error" in res) return res;
+    const keys = Object.entries(marks).filter(([, m]) => m.verdict === "saved" && m.target && samePath(m.target) === samePath(res.removed)).map(([key]) => key);
+    if (!keys.length) return { removed: res.removed, cleared: 0 };
+    editMarks((f) => { for (const key of keys) delete f.marks[key]; });
+    const now = await repeatsNow(backend, mode);
+    return { removed: res.removed, cleared: keys.length, ...("error" in now ? {} : { beam: writeBeam(now.found.groups, now.marks) }) };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}

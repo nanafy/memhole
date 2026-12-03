@@ -1,0 +1,33 @@
+{
+  "arm": "A",
+  "capturedAt": "2026-07-31T13:37:50.735Z",
+  "rows": 71955,
+  "dbMb": 404.6,
+  "knnMs": 117.2,
+  "needles": {
+    "0-4k    (inside embed window)": {
+      "n": 25,
+      "dense": 13,
+      "hybrid": 24
+    },
+    "4-8k    (past window)": {
+      "n": 25,
+      "dense": 10,
+      "hybrid": 24
+    },
+    "8-16k   (past window)": {
+      "n": 25,
+      "dense": 8,
+      "hybrid": 23
+    },
+    "16k+    (past window)": {
+      "n": 25,
+      "dense": 6,
+      "hybrid": 21
+    }
+  },
+  "diversity": {
+    "paths": 6,
+    "projects": 4
+  }
+}

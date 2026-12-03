@@ -1,0 +1,30 @@
+# The mem sync server behind Caddy, which gets and renews the HTTPS certificate for DOMAIN by itself.
+# Beside this file: the Caddyfile, and a .env holding DOMAIN=sync.example.com. Steps: docs/REFERENCE.md,
+# "Run the server with Docker". The image tag is the release; each release's copy of this file names its own.
+# A fixed name, so the volumes are mem-sync_* whatever folder this file sits in.
+name: mem-sync
+services:
+  mem-sync:
+    image: ghcr.io/nanafy/memhole-server:1.10.0
+    restart: always
+    volumes:
+      - mem-sync:/data
+      # `memhole sync serve --backup /backups/<name>` writes here; the folder must belong to UID 1000.
+      - ./backups:/backups
+  caddy:
+    image: caddy:2
+    restart: always
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env to the name this server answers to}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  mem-sync:
+  caddy-data:
+  caddy-config:
