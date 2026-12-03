@@ -17,4 +17,4 @@ if (!drop) {
   process.stdout.write(JSON.stringify({ texts: [], calls: [], events: [] }));
   process.exit(0);
 }
-process.stdout.write(JSON.stringify({ ...liveDropMatch(drop, Array.isArray(said.texts) ? said.texts : []), events: drop.events }));
+process.stdout.write(JSON.stringify({ ...liveDropMatch(drop, Array.isArray(said.texts) ? said.texts : [], Array.isArray(said.ids) ? said.ids : []), events: drop.events }));

@@ -124,7 +124,7 @@ export function memoryLine(calls: typeof turnCalls, pastWork: boolean): string |
   return `memory: ${parts.join(', ')}`
 }
 
-const DELETED = '[deleted]'
+const DELETED = '[removed]'
 const DROP_NOTE = 'memhole: take out the forgotten text'
 let dropping = false
 let applied: string[] | undefined
@@ -142,7 +142,10 @@ async function liveDrop($: EngineInterface, verb: 'match' | 'done', stdin: strin
 export async function withoutCopies($: EngineInterface, messages: readonly SessionMessage[]): Promise<{ messages: readonly SessionMessage[]; events?: string[] } | undefined> {
   let found: { texts: number[]; calls: string[]; events?: string[] }
   try {
-    const ran = await liveDrop($, 'match', JSON.stringify({ texts: messages.map(m => m.text) }))
+    const ran = await liveDrop($, 'match', JSON.stringify({
+      texts: messages.map(m => m.text),
+      ids: messages.map(m => [...m.toolUses, ...(m.toolResults ?? [])].map(t => t.tool_use_id)),
+    }))
     if (ran.exitCode !== 0) return undefined
     found = JSON.parse(ran.stdout)
   } catch { return undefined }
@@ -157,7 +160,7 @@ export async function withoutCopies($: EngineInterface, messages: readonly Sessi
       role: m.role,
       text: texts.has(i) ? DELETED : m.text,
       toolUses: m.toolUses.map(u => calls.has(u.tool_use_id)
-        ? { tool_use_id: u.tool_use_id, tool: u.tool, input: u.input, text: DELETED, ...(u.isError ? { isError: true as const } : {}) }
+        ? { tool_use_id: u.tool_use_id, tool: u.tool, input: {}, text: DELETED, ...(u.isError ? { isError: true as const } : {}) }
         : u),
       ...(m.toolResults ? {
         toolResults: m.toolResults.map(r => calls.has(r.tool_use_id) ? { tool_use_id: r.tool_use_id, isError: r.isError, text: DELETED } : r),

@@ -37,6 +37,7 @@ export function privateMode(rules: Rules, asked = false, dir = process.env.CLAUD
 export const MARKER_TOOL = "memory_private";
 export type PrivateAction = "start" | "end" | "chat";
 export type Span = { from: string; to: string | null };
+const START = "0";
 
 const actionOf = (m: MarkerRow): PrivateAction | null => {
   try { const a = JSON.parse(m.text.split("\n")[1] ?? "{}").action; return a === "start" || a === "end" || a === "chat" ? a : null; }
@@ -52,14 +53,14 @@ export function spansFrom(markers: MarkerRow[], lastUserTs: (path: string, sessi
     out.set(m.session_id, spans);
     const open = spans.find((s) => s.to === null);
     if (action === "chat") spans.push({ from: "", to: null });
-    else if (action === "start" && !open) spans.push({ from: lastUserTs(m.path, m.session_id, m.ts) ?? m.ts, to: null });
+    else if (action === "start" && !open) spans.push({ from: lastUserTs(m.path, m.session_id, m.ts) ?? START, to: null });
     else if (action === "end" && open && open.from !== "") open.to = m.ts;
   }
   return out;
 }
 
 const spanCache = new WeakMap<Backend, { key: number; spans: Map<string, Span[]> }>();
-function spansOf(be: Backend): Map<string, Span[]> {
+export function spansOf(be: Backend): Map<string, Span[]> {
   const key = be.maxDocId();
   const hit = spanCache.get(be);
   if (hit?.key === key) return hit.spans;

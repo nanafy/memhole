@@ -5,7 +5,7 @@
 name: mem-sync
 services:
   mem-sync:
-    image: ghcr.io/nanafy/memhole-server:1.10.0
+    image: ghcr.io/nanafy/memhole-server:1.10.1
     restart: always
     volumes:
       - mem-sync:/data

@@ -384,7 +384,7 @@ export function renderRemovePlan(plan: Plan): string {
     const waits = p.waits ?? [];
     if (p.indexOnly) out.push("  its session file keeps its copy; the turn leaves this index and is sent to peers when sync is configured");
     if (!p.indexOnly && p.files.length) out.push(`  text replaced in ${p.files.length} file(s): ${p.files.join(", ")}`);
-    if (waits.length) out.push(`  a chat still writes to ${waits.join(", ")}; the turn leaves search now, and its text there is replaced by the first sweep after that chat has closed and been quiet for a minute`);
+    if (waits.length) out.push(`  a chat still writes to ${waits.join(", ")}; the turn leaves search now, and its text there is replaced when that chat closes`);
     if (!p.indexOnly && !p.files.length && !waits.length) out.push("  no session file here holds it, so only the index row goes");
   }
   for (const r of plan.refused) out.push(`- id ${r.id} refused: ${r.reason}`);
@@ -415,12 +415,13 @@ async function runRemove(cli: Extract<Cli, { cmd: "rm" }>): Promise<number> {
       if (!process.stdin.isTTY) { process.stderr.write("memhole: rm deletes for good; pass --yes to confirm\n"); return 1; }
       if (!(await confirm(`\nType yes to delete ${plan.remove.length} turn(s) for good: `))) { await emit("Nothing removed."); return 1; }
     }
-    const { saved, logStays, keywordsStay, ...res } = await removeTurns(be, plan, dirname(cfg.dbPath));
+    const { saved, logStays, keywordsStay, historyStays, ...res } = await removeTurns(be, plan, dirname(cfg.dbPath), dirname(cfg.projectsDir));
     const yours = saved.map((f) => `\nA removed turn led a repeats group that was saved to ${f}. That file is outside the index and yours to delete.`).join("");
     const log = (logStays ? "\nAnother program was reading the index, so its write log keeps the removed text until its next checkpoint." : "") +
-      (keywordsStay ? `\nThe keyword tables were not rewritten (${keywordsStay}), so they keep the removed words until a later merge.` : "");
-    const later = res.waiting.length ? `\n${res.waiting.length} session file(s) keep the text for now; the first sweep after no chat runs in a file and none has written to it for a minute replaces it there: ${res.waiting.join(", ")}` : "";
-    await emit(cli.json ? JSON.stringify({ ...plan, ...res, saved_files: saved, log_keeps_text: logStays, keywords_keep_words: keywordsStay }, null, 2) : `\nRemoved ${res.removed.length} turn(s); rewrote ${res.files.length} session file(s); deleted ${res.outputs.length} saved tool output(s).${later}${log}${yours}`);
+      (keywordsStay ? `\nThe keyword tables were not rewritten (${keywordsStay}), so they keep the removed words until a later merge.` : "") +
+      (historyStays ? "\nClaude Code's list of typed prompts (history.jsonl) could not be rewritten, so it keeps the removed ones." : "");
+    const later = res.waiting.length ? `\n${res.waiting.length} session file(s) keep the text until the chat that writes to each one closes: ${res.waiting.join(", ")}` : "";
+    await emit(cli.json ? JSON.stringify({ ...plan, ...res, saved_files: saved, log_keeps_text: logStays, keywords_keep_words: keywordsStay, history_keeps_prompts: historyStays }, null, 2) : `\nRemoved ${res.removed.length} turn(s); rewrote ${res.files.length} session file(s); deleted ${res.outputs.length} saved tool output(s).${later}${log}${yours}`);
     return plan.refused.length ? 1 : 0;
   } finally {
     be.close();

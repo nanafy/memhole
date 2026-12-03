@@ -317,8 +317,8 @@ test('a compaction blanks the copies of forgotten text the chat still holds, and
   await dropDue($, on)
   await $.session.compact({ trigger: 'manual', messages: COPY })
   expect(summarized[0]).toEqual(COPY[0])
-  expect(summarized[1]).toEqual({ role: 'assistant', text: '[deleted]', toolUses: [{ tool_use_id: 't9', tool: 'x', input: { q: 1 }, text: '[deleted]', isError: true }] })
-  expect(summarized[2]).toEqual({ role: 'user', text: '', toolUses: [], toolResults: [{ tool_use_id: 't9', isError: false, text: '[deleted]' }] })
+  expect(summarized[1]).toEqual({ role: 'assistant', text: '[removed]', toolUses: [{ tool_use_id: 't9', tool: 'x', input: {}, text: '[removed]', isError: true }] })
+  expect(summarized[2]).toEqual({ role: 'user', text: '', toolUses: [], toolResults: [{ tool_use_id: 't9', isError: false, text: '[removed]' }] })
   const pre = await $.session.compact({ trigger: 'precompute', messages: COPY })
   expect(pre.skip).toContain('forgotten')
 })
@@ -399,7 +399,7 @@ test("a sweep that finds a copy runs its own marked /compact; only that one hand
   for (let i = 0; i < 4; i++) await clock.advance(0)
   expect(calls).toEqual(['sweep', 'match', 'match', 'match', 'match', 'done'])
   expect(summaries).toBe(3)
-  expect(kept.map(m => m.text)).toEqual(['keep me', '[deleted]', ''])
+  expect(kept.map(m => m.text)).toEqual(['keep me', '[removed]', ''])
 })
 
 test('a sweep that finds no record ends a drop that came to nothing, so compactions run as before', async ($, on) => {

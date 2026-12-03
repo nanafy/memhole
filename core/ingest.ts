@@ -474,7 +474,7 @@ async function readFiles(
     else {
       const keys: [string, string][] = [];
       for (const row of rows) {
-        if (row.session_id && (forgotten.has(row.session_id) || inCut(cuts, row.session_id, row.ts))) continue;
+        if (row.session_id && (forgotten.has(row.session_id) || (inCut(cuts, row.session_id, row.ts) && !row.tool?.endsWith(MARKER_TOOL)))) continue;
         if (row.key && scrubbing.has(row.key)) continue;
         if (isNew(row.hash)) { if (!agedOut(row, settings.tools, cutoff)) writer.queue(row); }
         else if (row.key) keys.push([row.hash, row.key]);

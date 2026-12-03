@@ -5,9 +5,10 @@ import { createHash } from "node:crypto";
 import { configPath, readUserConfigOrNull, resolveSetting } from "./user-config.mjs";
 import { forgetCuts, forgottenSessions } from "./forget-list.mjs";
 import { isHarnessText, messageText } from "./markers.mjs";
-import { gitLines, gitState, indexCoverage } from "./checkpoint-facts.mjs";
+import { gitLines, gitState, indexCoverage, removedKeys } from "./checkpoint-facts.mjs";
 
 
+const REMOVED = "[removed]";
 const DUMP_TURN_CLIP = 700;
 
 const LEVELS = {
@@ -81,7 +82,7 @@ function parseTurns(file, drop = new Set(), spans = true, cutFrom) {
     if (action === "end") { inPrivate = false; continue; }
     if (inPrivate) continue;
     let text = textOf(d.message);
-    if (text && drop.has(turnHash(d.uuid, text))) continue;
+    if (text === REMOVED || drop.has(d.uuid) || (text && drop.has(turnHash(d.uuid, text)))) continue;
     const tools = d.type === "assistant" ? toolsOf(d.message) : [];
     if (d.type === "user" && text) {
       if (NOISE.some((m) => text.startsWith(m))) continue;
@@ -281,8 +282,10 @@ function beamFor(j) {
   const norm = (p) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
   const privateMode = !!cwd && list(priv.folders).some((f) => norm(cwd) === norm(f) || norm(cwd).startsWith(norm(f) + "/"));
   if (!privateMode && list(priv.sessions).includes(basename(prev.p, ".jsonl"))) return;
+  const removed = removedKeys();
+  if (removed === null) return;
   const cutFrom = forgetCuts(user).get(basename(prev.p, ".jsonl"));
-  const turns = parseTurns(prev.p, new Set([...list(user.hidden), ...(privateMode ? [] : list(priv.turns))]), !privateMode, cutFrom);
+  const turns = parseTurns(prev.p, new Set([...removed, ...list(user.hidden), ...(privateMode ? [] : list(priv.turns))]), !privateMode, cutFrom);
   if (!turns.length) return;
 
   let dumpPath = "";

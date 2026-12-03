@@ -21,10 +21,13 @@ permissions:
 
 jobs:
   # The ubuntu suite below cannot see a break that only shows on macOS or Windows.
+  # Only the public repository releases: a tag on the private one would publish its source in the image.
   proof:
+    if: github.repository == 'nanafy/memhole'
     uses: ./.github/workflows/proof.yml
 
   checks:
+    if: github.repository == 'nanafy/memhole'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -110,6 +113,12 @@ jobs:
       MCP_PUBLISHER_VERSION: v1.8.16
     steps:
       - uses: actions/checkout@v7
+      # npm can take minutes to list a version it accepted, and the registry refuses one it cannot find there.
+      - name: Wait for npm to list the version
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          for i in $(seq 120); do curl -sf "https://registry.npmjs.org/memhole/$v" > /dev/null && exit 0; sleep 15; done
+          echo "::error::npm does not list memhole $v after 30 minutes"; exit 1
       - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
       # The steps the registry's own guide gives: a pinned mcp-publisher, its signature checked before use.
       - name: Download and verify mcp-publisher

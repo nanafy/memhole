@@ -117,10 +117,11 @@ const old = new Date(Date.now() - 600_000);
 for (const sid of [A, B, E, C, F, O, G, P, K, H, Q, N]) utimesSync(file(sid), old, old);
 be.setSyncMeta("sync_machine", "this-machine");
 writeFileSync(config, JSON.stringify({ index: INDEX, forget: [{ session: A, from: T }] }));
+writeFileSync(join(memDir, "MEMORY.md"), "- [Plan](plan.md) a few words\n- [Other](other.md) more\n");
 
-const preview = await previewForget(be, projects, root, A, false, Date.parse(T));
-ok(preview.rows.length === 4 && preview.notes.length === 1 && preview.calls.length === 2 && preview.chats === 3,
-  `the warning counts the copies in B and H, the note, and C's two search answers with their rows (${cascadeSummary(preview)})`);
+const preview = await previewForget(be, projects, root, A, false);
+ok(preview.rows.length === 5 && preview.notes.length === 1 && preview.calls.length === 2 && preview.chats === 4,
+  `the warning for the whole chat counts the copies of each part, the note, and C's two search answers with their rows (${cascadeSummary(preview)})`);
 const { liveDropDir, readLiveDrop, recordLiveDrops, pruneLiveDrops, liveDropDue } = await import("../core/live-drop.mjs");
 const { execFileSync } = await import("node:child_process");
 ok(preview.drops.get(B)?.runs.some((r) => SECRET.includes(r)) === true && preview.drops.get(C)?.calls.length === 2 && !preview.drops.has(A),
@@ -208,6 +209,7 @@ ok(texts(N).some((t) => t.startsWith("undated:")), "a copy with no time stays, a
 ok(texts(E).length === 2, "a short echo and a copy of the kept part stay");
 ok(texts(F).includes(FORKED) && readFileSync(file(F), "utf8").includes(FORKED), "a turn a fork also holds stays with the fork");
 ok(!existsSync(join(memDir, "plan.md")) && existsSync(join(memDir, "other.md")), "the note that held the copy is deleted, and the other note stays");
+ok(readFileSync(join(memDir, "MEMORY.md"), "utf8") === "- [Other](other.md) more\n", "and its line in MEMORY.md goes with it");
 ok(readFileSync(file(A), "utf8").includes("lighthouse"), "the kept part of the forgotten chat stays");
 ok(texts(O).includes(ORIG) && readFileSync(file(O), "utf8").includes(ORIG), "an older chat the cut part quoted is the original, and stays");
 ok(texts(G).some((t) => t.includes("never skip the hooks")), "a later chat that repeats a skill the cut part loaded stays");

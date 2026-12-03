@@ -37,7 +37,7 @@ README, word for word.
   `dismissed`, `seen` or `clear`), or `seen` with no id to close the first sort.
 - **`memory_private`** marks the current chat, or a stretch of it, private. See
   [Forgetting and private turns](#forgetting-and-private-turns).
-- **`memory_forget`** forgets the current chat, or its last few minutes, for good, in Claude Code. See
+- **`memory_forget`** forgets the current chat, its last few minutes or one topic in it, for good, in Claude Code. See
   [Forgetting and private turns](#forgetting-and-private-turns).
 
 ## How retrieval works
@@ -424,8 +424,11 @@ memhole hide                        # alone, hide and private list what is marke
 ```
 
 `rm` shows what it will remove and asks first. A turn in a chat that still runs leaves search at once, and
-its text leaves that chat's file at the first sweep after the chat has closed and been quiet for a minute,
-with no second command. With sync off it refuses a Codex, pi or opencode turn. `unhide` and `unprivate` undo the other two. Both lists live in `config.json`. Private
+its text leaves that chat's file when the chat closes, with no second command. In Claude Code it also leaves the chat's live memory, as a
+forgotten copy does (below). A chat whose window was killed
+gives no sign that it closed, so its file waits for the first sweep after a quiet minute. The copies Claude Code
+keeps go too: the ones on other lines of the same file, the saved file of a large tool output, and your line in its
+list of typed prompts (`history.jsonl`) with any text you pasted there. With sync off it refuses a Codex, pi or opencode turn. `unhide` and `unprivate` undo the other two. Both lists live in `config.json`. Private
 mode means a session that runs inside a private folder, or `--private` on a search or a zoom. If
 `config.json` does not parse, search shows no results at all. An unread private list is not the same
 as an empty one.
@@ -436,11 +439,9 @@ chat turns personal. `/memhole:private` calls it when you ask. The call is the m
 never deletes a marker. After `start` or `chat`, searches in this chat also see private history
 until `end`; ending that reading mode does not undo a whole-chat mark.
 
-Claude retains the reading mode across MCP restarts in a record keyed by the host's
-`CLAUDE_CODE_SESSION_ID`; Codex retains it per thread. Clients without a session identity keep
-reading mode only until their server exits. Claude's documented identity can retain a startup ID
-with implicit `--continue` or `--resume`; use `--resume <session-id>` when resuming a private chat
-to give the server its matching ID. See [Claude's environment reference](https://code.claude.com/docs/en/env-vars).
+The reading mode belongs to the chat on screen: a new chat after `/clear` starts public, and a private chat
+you resume is private again. Codex keeps it per thread. Clients without a session identity keep it only until
+their server exits.
 The summary of the last session at session start leaves out the same private turns.
 
 Inside a Claude Code chat, the `memory_forget` tool forgets the whole chat. Claude calls it only when you
@@ -450,12 +451,21 @@ chat on screen. It puts that chat's id in `forget` in `config.json` at once. A c
 is still settled by the next sweep. From then on search hides the chat in every mode, private mode included,
 memhole stores nothing more from it, and the summary at session start passes over it. The list never syncs.
 
-Asked to forget only the last few minutes, Claude passes `minutes`, and the entry gets a `from` time that
-many minutes back. Everything at or after that time is then treated as above: hidden in every mode, never
-stored, never synced, and left out of the summary at session start, which reads the chat only up to it. A
-second call widens the one entry: an earlier start wins, and the whole chat beats a cut.
+Asked to forget one topic or the last few minutes, Claude deletes only those parts and the chat stays open. A part is one message you
+typed, also while Claude was working, and everything until the next one, with the helpers it started. Claude
+lists the parts that hold the topic's words (`about`) or went on in that time (`minutes`), picks the ones you mean, tells you how much would go
+(`parts` with `preview`) and deletes them after your yes. The request and that list go too. The messages leave
+the index at once with the copies elsewhere (below), and a sweep of the open chat stores none of them again.
+After the turn, the mod blanks them in the chat's live memory, and when the chat closes their text leaves its
+file. The chat's title stays, and so does what Claude writes after the delete. A summary Claude Code made of the
+chat is a part of its own, because deleting it also takes what it says of everything else.
 
-Once that chat has closed and its files have been quiet for five minutes, the next sweep cuts it. Its rows
+Version 1.10.0 and older forgot the last few minutes another way: the entry in `forget` got a `from` time, and
+the window was sealed. Such an entry still works. Everything at or after its time is hidden in every mode, never
+stored, never synced, and left out of the summary at session start, which reads the chat only up to it.
+
+When that chat closes, the sweep it asks for cuts it. (After a killed window, the first sweep after five quiet
+minutes does.) Its rows
 from that time on are tombed and leave the index first, so no later read can store them again. Then each of
 the chat's log files, its helpers' files under `subagents/` among them, is cut at its first line at or after
 that time: every line before stays byte for byte, so the chat still loads, and a helper file that began after
@@ -476,7 +486,8 @@ answer (when a helper agent made the call, as soon as the helper returns, before
 to keep working." `/clear` starts a new chat, which is not sealed. A refused prompt is still written to
 the chat's file, after the forgotten point.
 
-Once the chat has closed and its files have been quiet for five minutes, the next sweep deletes it as one job.
+When the chat closes, the sweep it asks for deletes it as one job. (After a killed window, the first sweep after
+five quiet minutes does.)
 It needs Claude Code's `sessions` folder beside the projects folder to tell a running chat from a closed one,
 and without it removes nothing.
 It moves the chat's log file and the folder beside it out of the projects folder, all or none, then removes
@@ -514,7 +525,7 @@ A forget takes every copy of the forgotten text with it, in the same sweep and b
 is a later message in another chat, or a memory note Claude made later, that repeats twelve words or more, in
 order, of what you typed or Claude wrote in the forgotten part. A run of words some row held before the chat
 wrote it is stock text (a sign-off many chats share, a file you pasted) and makes nothing a copy, and so is a
-run the chat got from a file it read or from a skill or rule. A turn a fork or the parent chat also holds stays
+run the chat first got from a file it read or from a skill or rule. A turn a fork or the parent chat also holds stays
 with that chat and is no source. Such a message is removed as `memhole rm` removes one (its line is scrubbed from
 its file once that chat is quiet), a memory note that holds a copy is deleted, and a search answer the trail says
 carried a forgotten message, or a copy of one, is blanked in the chat that got it and leaves the index. The chats
@@ -526,8 +537,8 @@ and tells you that count and that it cannot be undone.
 A chat that held a copy and is still open also holds it in its live memory. For each such chat each forget writes
 one file in `live-drops/` in the data folder, once, never changed: a hash of each run of words that made a message a copy, and the ids
 of the search answers to blank, never the text. In Claude Code the mod reads it after the chat's next sweep and
-runs `/compact memhole: take out the forgotten text` in the chat once it is idle, which shows as a compaction you did not type, and that compaction keeps the chat with those messages read as `[deleted]` and every other message kept as it was, with no
-summary. Any other compaction of that chat, `/compact` or an automatic one, blanks them before it summarizes.
+runs `/compact memhole: take out the forgotten text` in the chat once it is idle, which shows as a compaction you did not type, and that compaction keeps the chat with those messages read as `[removed]` and every other message kept as it was, with no
+summary. Claude Code then writes each kept message to the chat's file a second time, so search can show it twice, and a delete of one takes both. Any other compaction of that chat, `/compact` or an automatic one, blanks them before it summarizes.
 A file goes once the mod applied it or the chat closed, and a forget made meanwhile keeps its own, since a later session reads the scrubbed file.
 It blanks only a message's own text and the search answers: a copy the chat read through a file or a command
 stays in memory, as it stays in the index. It also blanks an earlier message of that chat that holds the same
@@ -622,7 +633,7 @@ the HTTPS certificate by itself. You need a server with Docker and its compose p
 points at it, and ports 80 and 443 open to the internet, which Caddy needs to get the certificate.
 
 ```bash
-git clone --depth 1 --branch v1.10.0 https://github.com/nanafy/memhole
+git clone --depth 1 --branch v1.10.1 https://github.com/nanafy/memhole
 cd memhole/deploy
 echo "DOMAIN=sync.example.com" > .env
 mkdir backups && sudo chown 1000:1000 backups    # the server runs as UID 1000
@@ -634,7 +645,7 @@ The image is public, so no login is needed to pull it. Each machine then runs `m
 
 - **Upgrade:** `git fetch --depth 1 origin tag v<new>`, `git checkout v<new>`, then
   `docker compose up -d --force-recreate`, which also makes Caddy read a changed `Caddyfile`. Each
-  release's `compose.yaml` names its own image tag (`:1.10.0`; `:1.10` follows the newest 1.10.x); there is
+  release's `compose.yaml` names its own image tag (`:1.10.1`; `:1.10` follows the newest 1.10.x); there is
   no `latest`. The accounts and vaults stay in the `mem-sync_mem-sync` volume, also across 1.7.0, where
   the image's name changes and the service and volume names do not.
 - **Back up:** `docker compose exec mem-sync memhole sync serve --backup /backups/2026-10-28` writes the

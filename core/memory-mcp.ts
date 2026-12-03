@@ -18,11 +18,12 @@ import { workspaceFolder } from "./workspace.ts";
 import { codexThreadId, readCodexContext, recordCodexPrivate } from "./codex-context.mjs";
 import { readClaudePrivate, writeClaudePrivate } from "./claude-mode.mjs";
 
+const claudeSession = () => callingChat(process.env.MEMHOLE_CLAUDE_PID) ?? process.env.CLAUDE_CODE_SESSION_ID;
 type SessionMode = { private: boolean; workspacePath?: string };
 const sessionModes = new Map<string, SessionMode>();
 function modeFor(requestId?: string): SessionMode {
   const thread = codexThreadId(requestId);
-  const session = thread ? undefined : process.env.CLAUDE_CODE_SESSION_ID;
+  const session = thread ? undefined : claudeSession();
   const key = thread ? `codex:${thread}` : session ? `claude:${session}` : "default";
   let mode = sessionModes.get(key);
   if (!mode) { mode = {private:false}; sessionModes.set(key, mode); }
@@ -329,7 +330,7 @@ server.addTool({
     const state=modeFor(context.requestId);
     const thread=codexThreadId(context.requestId);
     if(thread)recordCodexPrivate(thread,args.action,state.workspacePath);
-    else writeClaudePrivate(process.env.CLAUDE_CODE_SESSION_ID,args.action !== "end");
+    else writeClaudePrivate(claudeSession(),args.action !== "end");
     state.private = args.action !== "end";
     return args.action === "end"
       ? "Private reading mode ended and any open private span closed. A whole-chat mark, if set, still keeps every turn in this conversation private."
@@ -340,9 +341,13 @@ server.addTool({
 server.addTool({
   name: FORGET_TOOL,
   description:
-    "Forget this conversation, or its last `minutes`. Call it ONLY when the user asks to forget, purge or delete " +
-    "this chat, or the last stretch of it, from memory; pass `minutes` only when they name a time. At once search stops " +
-    "showing the forgotten part, in every mode, private mode included, memhole stores and syncs nothing more from " +
+    "Forget this conversation, or only the parts of it about one topic or from its last minutes. Call it ONLY when the user " +
+    "asks to forget, purge or delete one of these from memory. " +
+    "A PART, the rest of the chat stays and goes on: (1) call it with `about`, the words and phrases the topic goes by, or " +
+    "with `minutes`, which lists the parts that match; `about: []` lists every part. (2) Pick only the parts the user means. " +
+    "(3) Call it with those ids in `parts` and `preview: true`, tell the user what would go and that it cannot be undone. " +
+    "(4) After they say yes, call it with the same `parts` and no `preview`. " +
+    "THE WHOLE CHAT, with none of these: at once search stops showing it, in every mode, private mode included, memhole stores and syncs nothing more from " +
     "this chat, and the window is sealed: the turn ends with the call and every later prompt in it is refused. " +
     "Every copy memhole finds of the forgotten text goes too: messages in other chats that repeat it, notes that hold " +
     "it and search answers that carried it. ALWAYS call it first with `preview: true`, which changes nothing and says " +
@@ -350,15 +355,25 @@ server.addTool({
     "only after they say yes. Do not repeat, summarize or mention what was forgotten. It works in Claude Code only, " +
     "acts on the chat this window shows even when a subagent calls it, and it cannot be undone.",
   parameters: z.object({
-    minutes: z.number().int().min(1).optional().describe("Forget only the last this many minutes, and everything after. Leave out to forget the whole chat."),
+    minutes: z.number().int().min(1).optional().describe("List the parts of this chat from the last this many minutes. Deletes nothing."),
+    about: z.array(z.string()).optional().describe("List the parts of this chat that hold one of these words or phrases. Deletes nothing."),
+    parts: z.array(z.string()).min(1).optional().describe("Ids from that list: forget only these parts of this chat, and keep it open."),
     preview: z.boolean().optional().describe("Count what the forget would delete, change nothing, and do not seal the chat."),
   }),
   execute: async (args, context) => {
     if (codexThreadId(context.requestId)) return "Nothing was forgotten: memory_forget works only in Claude Code.";
     const { projectsDir, dbPath } = getConfig();
-    if (!args.preview) return forgetThisChat(projectsDir, undefined, args.minutes);
+    if (args.about || args.parts || args.minutes) {
+      const opts = { projectsDir, dbPath, dataDir: dirname(dbPath), redactSecrets: readIndexSettings().redactSecrets };
+      const { forgetParts, listParts } = await import("./forget-parts.ts");
+      const { openBackend } = await import("./tool-run.ts");
+      if (!args.parts) return listParts(openBackend, opts, args.about, args.minutes);
+      const open = args.preview ? openBackend : (await import("./backend.ts")).makeBackend;
+      return forgetParts(open, opts, args.parts, !!args.preview);
+    }
+    if (!args.preview) return forgetThisChat(projectsDir);
     const { openBackend } = await import("./tool-run.ts");
-    return previewThisChat(openBackend(), projectsDir, dirname(dbPath), readIndexSettings().redactSecrets, undefined, args.minutes);
+    return previewThisChat(openBackend(), projectsDir, dirname(dbPath), readIndexSettings().redactSecrets);
   },
 });
 

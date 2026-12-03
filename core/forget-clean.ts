@@ -14,7 +14,11 @@ function historyPath(claudeHome: string): string {
   try { return realpathSync(path); } catch { return path; }
 }
 
-function splitHistory(text: string, sid: string, since?: number): { kept: string[]; pastes: string[] } | null {
+type Which = (line: any) => boolean;
+const every: Which = () => true;
+export const typedSince = (since: number): Which => (h) => !(typeof h.timestamp === "number" && h.timestamp < since);
+
+function splitHistory(text: string, sid: string, pick: Which): { kept: string[]; pastes: string[] } | null {
   const needle = `"sessionId":"${sid}"`;
   if (!text.includes(needle)) return null;
   const kept: string[] = [], pastes: string[] = [];
@@ -22,7 +26,7 @@ function splitHistory(text: string, sid: string, since?: number): { kept: string
   for (const line of text.split("\n")) {
     let mine = false;
     if (line.includes(needle)) {
-      try { const h = JSON.parse(line); mine = h.sessionId === sid && !(since !== undefined && typeof h.timestamp === "number" && h.timestamp < since); }
+      try { const h = JSON.parse(line); mine = h.sessionId === sid && pick(h); }
       catch {  }
     }
     if (!mine) { kept.push(line); continue; }
@@ -34,19 +38,19 @@ function splitHistory(text: string, sid: string, since?: number): { kept: string
   return { kept, pastes: [...new Set(pastes)].filter((h) => !left.includes(`"contentHash":"${h}"`)) };
 }
 
-export function historyPastes(claudeHome: string, sid: string, since?: number): string[] | null {
+export function historyPastes(claudeHome: string, sid: string, pick = every): string[] | null {
   const path = historyPath(claudeHome);
   if (!existsSync(path)) return null;
-  return splitHistory(readFileSync(path, "utf8"), sid, since)?.pastes ?? null;
+  return splitHistory(readFileSync(path, "utf8"), sid, pick)?.pastes ?? null;
 }
 
 export function historyLocked(claudeHome: string): boolean {
   try { return Date.now() - statSync(`${historyPath(claudeHome)}.lock`).mtimeMs < STALE_MS; } catch { return false; }
 }
 
-export function dropHistory(claudeHome: string, sid: string, since?: number): string[] | null {
+export function dropHistory(claudeHome: string, sid: string, pick = every): string[] | null {
   const path = historyPath(claudeHome);
-  if (!existsSync(path) || !splitHistory(readFileSync(path, "utf8"), sid, since)) return [];
+  if (!existsSync(path) || !splitHistory(readFileSync(path, "utf8"), sid, pick)) return [];
   const lock = `${path}.lock`;
   try { mkdirSync(lock); }
   catch {
@@ -54,7 +58,7 @@ export function dropHistory(claudeHome: string, sid: string, since?: number): st
   }
   const tmp = `${path}.${process.pid}.forget-tmp`;
   try {
-    const split = splitHistory(readFileSync(path, "utf8"), sid, since);
+    const split = splitHistory(readFileSync(path, "utf8"), sid, pick);
     if (!split) return [];
     writeFileSync(tmp, split.kept.join("\n"));
     renameRetrying(tmp, path, 200);
@@ -65,6 +69,14 @@ export function dropHistory(claudeHome: string, sid: string, since?: number): st
   } finally {
     try { rmdirSync(lock); } catch {  }
   }
+}
+
+export function dropTyped(claudeHome: string, sid: string, pick: Which): boolean {
+  const pastes = historyPastes(claudeHome, sid, pick);
+  if (pastes === null) return true;
+  if (historyLocked(claudeHome)) return false;
+  for (const h of pastes) rmSync(join(claudeHome, "paste-cache", `${h}.txt`), { force: true });
+  return dropHistory(claudeHome, sid, pick) !== null;
 }
 
 export function namedEntries(claudeHome: string, sid: string): string[] {
@@ -83,14 +95,16 @@ export function namedEntries(claudeHome: string, sid: string): string[] {
 
 export const projectOfTranscript = (fp: string) => basename(basename(dirname(fp)) === "subagents" ? dirname(dirname(dirname(fp))) : dirname(fp));
 
+export const dumpsOf = (projects: string[]): string[] =>
+  projects.flatMap((p) => ["claude-last-session", "codex-last-session"].map((d) => join(tmpdir(), d, `${p}.md`))).filter((f) => existsSync(f));
+
 export function tempEntries(sid: string, projects: string[]): string[] {
   const out: string[] = [];
   const root = join(tmpdir(), "claude");
   let hashes: string[] = [];
   try { hashes = readdirSync(root); } catch {  }
   for (const h of hashes) if (existsSync(join(root, h, sid))) out.push(join(root, h, sid));
-  for (const p of projects) { const dump = join(tmpdir(), "claude-last-session", `${p}.md`); if (existsSync(dump)) out.push(dump); }
-  return out;
+  return [...out, ...dumpsOf(projects)];
 }
 
 type Entry = { session?: unknown; transcript?: unknown; cleaned?: unknown; plans?: unknown; from?: unknown };

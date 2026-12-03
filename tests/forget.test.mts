@@ -118,10 +118,10 @@ await runIngest({ log: () => {} });
 const keep = listed().forget;
 run(105, F); run(106, G);
 const now = Date.now();
-ok(/last 15 minutes.*sealed/s.test(forgetThisChat(projects, "105", 15, now)), "a cut answers with its minutes, and says the chat is sealed");
+writeFileSync(config, JSON.stringify({ forget: [...keep, ...[F, G].map((session) => ({ session, at: at(0), transcript: file(session), from: new Date(now - 15 * 60_000).toISOString() }))] }));
 const entry = () => listed().forget.find((e: any) => e.session === F);
-ok(entry().from === new Date(now - 15 * 60_000).toISOString() && !forgottenSessions(listed()).includes(F) && forgetCuts(listed()).get(F) === entry().from,
-  "the entry starts 15 minutes back, and the chat is not forgotten whole");
+ok(!forgottenSessions(listed()).includes(F) && forgetCuts(listed()).get(F) === entry().from,
+  "the chat is not forgotten whole");
 const cutHits = await hits(), cutPriv = await hits({ private: true });
 ok(cutHits.includes("early part") && !cutHits.includes("late part") && !cutPriv.includes("late part"), "search keeps the part before the cut and hides the rest, in every mode");
 appendFileSync(file(F), line(F, "user", "walrus said after the cut", at(0)));
@@ -137,10 +137,8 @@ ok(cutBeam.includes("early part") && !cutBeam.includes("late part") && !cutBeam.
 const cutScope = { notes: true, tools: true, cuts: forgetCuts(listed()) };
 ok(!syncs({ source: "transcript", agent: "claude", session_id: F, ts: at(1000) }, cutScope) && syncs({ source: "transcript", agent: "claude", session_id: F, ts: at(3600_000) }, cutScope),
   "rows after the cut never go to the sync server; rows before it do");
-forgetThisChat(projects, "106", 10, now); forgetThisChat(projects, "106", 30, now); forgetThisChat(projects, "106", 20, now);
-ok(listed().forget.filter((e: any) => e.session === G).length === 1 && forgetCuts(listed()).get(G) === new Date(now - 30 * 60_000).toISOString(), "a wider cut moves the start back, a narrower one does not");
-forgetThisChat(projects, "106", undefined, now); forgetThisChat(projects, "106", 5, now);
-ok(forgottenSessions(listed()).includes(G) && !forgetCuts(listed()).has(G), "a whole-chat call turns a cut into the whole chat, and a later cut does not undo it");
+forgetThisChat(projects, "106");
+ok(listed().forget.filter((e: any) => e.session === G).length === 1 && forgottenSessions(listed()).includes(G) && !forgetCuts(listed()).has(G), "forgetting that chat turns the cut into the whole chat");
 ok(forgetCuts({ forget: [{ session: F, from: "yesterday" }] }).get(F) === "" && inCut(forgetCuts({ forget: [{ session: F, from: "yesterday" }] }), F, at(0))
   && !forgottenSessions({ forget: [{ session: F, from: "yesterday" }] }).length, "a hand-edited start that is not a time hides the whole chat and forgets none of it whole");
 const noMs = new Map([[F, "2026-08-01T10:00:00Z"]]);
@@ -150,9 +148,6 @@ ok(sealedSessions(listed()).includes(F) && sealedSessions(listed()).includes(G) 
 const H = "88888888-8888-4888-8888-888888888888";
 const listedNow = listed().forget;
 run(107, H);
-writeFileSync(config, JSON.stringify({ forget: [{ session: H, from: "yesterday" }] }));
-forgetThisChat(projects, "107", 5, now);
-ok(listed().forget[0].from === "yesterday", "a cut never narrows a hand-edited start that hides the whole chat");
 const oldCode = `memhole-forget-${"4".repeat(8)}-${"4".repeat(4)}-4${"4".repeat(3)}-8${"4".repeat(3)}-${"4".repeat(12)}`;
 writeFileSync(config, JSON.stringify({ forget: [{ session: H, from: at(60_000) }, { call: oldCode, at: new Date().toISOString() }] }));
 settlePending(oldCode, { session: H, file: file(H) });

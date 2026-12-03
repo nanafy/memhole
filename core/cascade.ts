@@ -1,5 +1,5 @@
-import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import type { Backend, RemovalRow } from "./backend.ts";
 import type { Row } from "./readers/types.ts";
 import { walkSources } from "./ingest.ts";
@@ -19,7 +19,7 @@ export function chatFiles(projectsDir: string, sid: string): string[] {
   try { projects = readdirSync(projectsDir); } catch { return []; }
   const out: string[] = [];
   for (const p of projects) {
-    const main = join(projectsDir, p, `${sid}.jsonl`);
+    const main = join(projectsDir, p, `${sid}.jsonl`).replace(/\\/g, "/");
     if (existsSync(main)) out.push(main);
     const dir = join(projectsDir, p, sid);
     if (existsSync(dir) && statSync(dir).isDirectory()) out.push(...walkSources(dir).filter((f) => f.endsWith(".jsonl")));
@@ -27,13 +27,13 @@ export function chatFiles(projectsDir: string, sid: string): string[] {
   return out;
 }
 
-export type ChatText = { sources: { text: string; ts: number }[]; foreign: string[] };
+export type ChatText = { sources: { text: string; ts: number }[]; foreign: { text: string; ts: number }[] };
 
 export function chatText(rows: Row[], goes: (r: Row) => boolean): ChatText {
-  const sources: ChatText["sources"] = [], foreign: string[] = [];
+  const sources: ChatText["sources"] = [], foreign: ChatText["foreign"] = [];
   for (const r of rows) {
-    if (r.kind !== "conversation") { foreign.push(r.kind === "tool" ? r.text.split("\n").slice(2).join("\n") : r.text); continue; }
     const ts = Date.parse(String(r.ts));
+    if (r.kind !== "conversation") { foreign.push({ text: r.kind === "tool" ? r.text.split("\n").slice(2).join("\n") : r.text, ts: ts || 0 }); continue; }
     if (goes(r) && r.source === "transcript" && (r.role === "user" || r.role === "assistant") && Number.isFinite(ts)) sources.push({ text: r.text, ts });
   }
   return { sources, foreign };
@@ -46,13 +46,14 @@ function written(r: RemovalRow): { began: number; ended: number } {
 }
 
 export function copyRows(be: Backend, text: ChatText, skip: Set<number>): { id: number; runs: string[] }[] {
-  const foreign = new Set(text.foreign.flatMap(runsOf));
+  const foreign = new Map<string, number>();
+  for (const f of text.foreign) for (const run of runsOf(f.text)) foreign.set(run, Math.min(f.ts, foreign.get(run) ?? Infinity));
   const first = new Map<string, number>(), probes = new Set<string>();
   for (const s of text.sources) {
     const w = words(s.text);
     for (const run of runsOf(s.text)) {
       const seen = first.get(run);
-      if (!foreign.has(run) && (seen === undefined || s.ts < seen)) first.set(run, s.ts);
+      if (!((foreign.get(run) ?? Infinity) <= s.ts) && (seen === undefined || s.ts < seen)) first.set(run, s.ts);
     }
     if (w.length >= RUN) for (let i = 0; i + PROBE <= w.length; i += PROBE) probes.add(w.slice(i, i + PROBE).join(" "));
   }
@@ -135,14 +136,21 @@ export function cascadeSummary(f: CascadeFound): string {
   return parts.join(" and ");
 }
 
+function unlist(note: string): void {
+  const index = join(dirname(note), "MEMORY.md"), link = `](${basename(note)})`;
+  if (!existsSync(index)) return;
+  const text = readFileSync(index, "utf8"), kept = text.split("\n").filter((l) => !l.includes(link)).join("\n");
+  if (kept !== text) writeFileSync(index, kept);
+}
+
 export async function runCascade(be: Backend, f: CascadeFound, opts: { projectsDir: string; redactSecrets: boolean; dataDir: string }, log: (s: string) => void = () => {}): Promise<CascadeFound> {
   if (f.rows.length) {
     const plan = await planRemoval(be, f.rows, { projectsDir: opts.projectsDir, redactSecrets: opts.redactSecrets, syncing: true });
     for (const r of plan.refused) log(`\nforget: a copy (row ${r.id}) stays: ${r.reason}\n`);
-    await removeTurns(be, plan, opts.dataDir);
+    await removeTurns(be, plan, opts.dataDir, dirname(opts.projectsDir));
   }
   for (const n of f.notes) {
-    try { rmSync(n.path, { force: true }); be.forgetRows([], [n.id], []); }
+    try { rmSync(n.path, { force: true }); be.forgetRows([], [n.id], []); unlist(n.path); }
     catch (e) { log(`\nforget: the note ${n.path} holds a copy and stays: ${(e as Error).message}\n`); }
   }
   if (f.calls.length) be.recordRemoval([], f.calls.map(({ key, file }) => ({ key, file })));
@@ -154,13 +162,12 @@ export async function runCascade(be: Backend, f: CascadeFound, opts: { projectsD
   return f;
 }
 
-export async function previewForget(be: Backend, projectsDir: string, dataDir: string, sid: string, redactSecrets: boolean, from?: number): Promise<CascadeFound> {
+export async function previewForget(be: Backend, projectsDir: string, dataDir: string, sid: string, redactSecrets: boolean): Promise<CascadeFound> {
   const claude = READERS.find((r) => r.id === "claude")!;
   const rows: Row[] = [];
   for (const fp of chatFiles(projectsDir, sid)) rows.push(...await claude.rows(fp, { redactSecrets }));
-  const late = rows.filter((r) => from === undefined || Date.parse(String(r.ts)) >= from);
-  const elsewhere = be.hashesElsewhere(late.map((r) => r.hash), sid);
-  const goes = new Set(late.filter((r) => !elsewhere.has(r.hash)).map((r) => r.hash));
+  const elsewhere = be.hashesElsewhere(rows.map((r) => r.hash), sid);
+  const goes = new Set(rows.filter((r) => !elsewhere.has(r.hash)).map((r) => r.hash));
   const own = new Set(be.sessionRows(sid).map((r) => r.id));
   return findCascade(be, projectsDir, dataDir, chatText(rows, (r) => goes.has(r.hash)), [...goes], own, new Set([sid]));
 }

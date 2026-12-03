@@ -25,7 +25,7 @@ export type WriteRow = {
   tool?: string | null;
   key?: string | null;
 };
-export type RemovalRow = { id: number; source: string; agent: string; path: string; hash: string; session_id: string | null; role: string | null; ts: string | null; text: string; key: string | null; kind: string };
+export type RemovalRow = { id: number; source: string; project: string; agent: string; path: string; hash: string; session_id: string | null; role: string | null; ts: string | null; text: string; key: string | null; kind: string; tool: string | null };
 export type OutboxRow = { seq: number; opid: string | null; op: "put" | "del" | "rule"; hash: string | null; body: string | null };
 export type OwnRow = {
   hash: string; key: string | null; source: string; project: string; session_id: string | null; role: string | null;
@@ -57,6 +57,11 @@ const OWN_OR_TURN = `(machine IS NULL OR source NOT IN ${MIRROR_SOURCES})`;
 export type PurgeWhy = "replace" | "rm" | "local";
 
 export type Backend = SqliteBackend;
+
+const LAST_ID = "last_doc_id";
+const INSERT_DOC = `INSERT INTO docs(id,source,project,session_id,role,ts,path,hash,text,kind,agent,tool,key,machine)
+  VALUES (1 + max(IFNULL((SELECT max(id) FROM docs), 0), IFNULL((SELECT CAST(value AS INTEGER) FROM meta WHERE key = '${LAST_ID}'), 0)),
+    @source,@project,@session_id,@role,@ts,@path,@hash,@text,@kind,@agent,@tool,@key,@machine)`;
 
 export class SqliteBackend {
   constructor(private db: Database_) {}
@@ -284,9 +289,7 @@ export class SqliteBackend {
   }
 
   writeRows(rows: WriteRow[], perRowChunks: string[][], vecs: number[][], opts: { queue?: boolean; machine?: string | null } = {}): void {
-    const insDoc = this.db.prepare(
-      "INSERT INTO docs(source,project,session_id,role,ts,path,hash,text,kind,agent,tool,key,machine) VALUES (@source,@project,@session_id,@role,@ts,@path,@hash,@text,@kind,@agent,@tool,@key,@machine)",
-    );
+    const insDoc = this.db.prepare(INSERT_DOC);
     const insOut = this.db.prepare("INSERT OR IGNORE INTO sync_out(op, hash) VALUES ('put', ?)");
     this.db.transaction(() => {
       const scope = opts.queue && this.syncOn() ? syncScope() : null;
@@ -442,7 +445,10 @@ export class SqliteBackend {
     const dels = ALL_LANES.flatMap((l) => [l.vec, l.fts]).map((t) => this.db.prepare(`DELETE FROM ${t} WHERE rowid=?`));
     const tomb = this.db.prepare("INSERT INTO sync_tomb(hash, key) VALUES (?, ?) ON CONFLICT(hash) DO UPDATE SET key = COALESCE(sync_tomb.key, excluded.key)");
     const insOut = this.db.prepare("INSERT INTO sync_out(op, hash, body) VALUES ('del', ?, ?)");
+    const lastId = this.db.prepare(`INSERT INTO meta(key, value) SELECT '${LAST_ID}', CAST(max(id) AS TEXT) FROM docs HAVING max(id) IS NOT NULL
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE CAST(excluded.value AS INTEGER) > CAST(value AS INTEGER)`);
     const tx = this.db.transaction((toPurge: (number | bigint)[]) => {
+      lastId.run();
       const scope = why !== "local" && this.syncOn() ? syncScope() : null;
       toPurge.forEach((id, i) => {
         const row = selRow.get(id) as { hash: string; source: string; agent: string; tool: string | null; machine: string | null; key: string | null } | undefined;
@@ -461,8 +467,8 @@ export class SqliteBackend {
     tx(ids);
   }
 
-  sessionRows(session: string): { id: number; hash: string; key: string | null; ts: string | null }[] {
-    return this.db.prepare("SELECT id, hash, key, ts FROM docs WHERE session_id = ?").all(session) as { id: number; hash: string; key: string | null; ts: string | null }[];
+  sessionRows(session: string): { id: number; hash: string; key: string | null; ts: string | null; tool: string | null }[] {
+    return this.db.prepare("SELECT id, hash, key, ts, tool FROM docs WHERE session_id = ?").all(session) as { id: number; hash: string; key: string | null; ts: string | null; tool: string | null }[];
   }
 
   hashesElsewhere(hashes: string[], session: string): Set<string> {
@@ -592,9 +598,7 @@ export class SqliteBackend {
     const note = this.db.prepare(`SELECT id FROM docs WHERE hash = ? AND machine IS ? AND source IN ${MIRROR_SOURCES}`).pluck();
     const byHash = this.db.prepare("SELECT id, key FROM docs WHERE hash = ?");
     const notesOf = this.db.prepare(`SELECT id FROM docs WHERE machine = ? AND source IN ${MIRROR_SOURCES}`).pluck();
-    const insDoc = this.db.prepare(
-      "INSERT INTO docs(source,project,session_id,role,ts,path,hash,text,kind,agent,tool,key,machine) VALUES (@source,@project,@session_id,@role,@ts,@path,@hash,@text,@kind,@agent,@tool,@key,@machine)",
-    );
+    const insDoc = this.db.prepare(INSERT_DOC);
     const waiting = this.db.prepare("INSERT OR IGNORE INTO sync_backlog(id) VALUES (?)");
     const tomb = this.db.prepare("INSERT INTO sync_tomb(hash, key) VALUES (?, ?) ON CONFLICT(hash) DO UPDATE SET key = COALESCE(sync_tomb.key, excluded.key)");
     const search = this.db.prepare("INSERT OR IGNORE INTO sync_scrub(key, file) VALUES (?, '')");
@@ -661,7 +665,7 @@ export class SqliteBackend {
     if (!ids.length) return [];
     const agent = hasAgentShape(this.db) ? "agent" : "'claude' AS agent";
     return this.db
-      .prepare(`SELECT id, source, ${agent}, path, hash, session_id, role, ts, text, key, kind FROM docs WHERE id IN (${ids.map(() => "?").join(",")})`)
+      .prepare(`SELECT id, source, project, ${agent}, path, hash, session_id, role, ts, text, key, kind, tool FROM docs WHERE id IN (${ids.map(() => "?").join(",")})`)
       .all(...ids) as RemovalRow[];
   }
 

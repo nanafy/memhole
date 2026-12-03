@@ -5,6 +5,7 @@ import { READERS } from "./harnesses.ts";
 import { projectOf } from "./readers/shared.ts";
 import { walkSources } from "./ingest.ts";
 import { liveSessions } from "./live-sessions.ts";
+import { closedChats, quietFor } from "./closed-chats.mjs";
 import { STAGING, forgottenSessions } from "./forget-list.mjs";
 import { cleanForgotten, notePlans } from "./forget-clean.ts";
 import { chatsHolding, pendingCodes, settlePending } from "./forget.ts";
@@ -12,6 +13,7 @@ import { readUserConfigOrNull } from "./user-config.mjs";
 import { getConfig, readIndexSettings } from "./config.ts";
 import { dropRecallLog } from "./migrations/recall-log.ts";
 import { forgetMarks } from "./repeat-marks.ts";
+import { keepPrivate } from "./mark.ts";
 import { chatText, findCascade, runCascade } from "./cascade.ts";
 import type { Row } from "./readers/types.ts";
 
@@ -106,9 +108,9 @@ export async function forgetWaiting(be: Backend, projectsDir: string, redactSecr
     log(`\nforget: no sessions folder beside ${projectsDir}, so a running chat cannot be told apart; nothing is removed\n`);
     return out;
   }
-  const live = liveSessions(projectsDir);
+  const live = liveSessions(projectsDir), closed = closedChats();
   const { root, projects } = layout(projectsDir);
-  const quiet = (logs: string[], at: number) => !logs.some((fp) => at - statSync(fp).mtimeMs < QUIET_MS);
+  const quiet = (sid: string, logs: string[], at: number) => !logs.some((fp) => { const written = statSync(fp).mtimeMs; return at - written < quietFor(closed, sid, written, QUIET_MS); });
 
   const jobs: Job[] = [];
   for (const sid of sids) {
@@ -125,7 +127,7 @@ export async function forgetWaiting(be: Backend, projectsDir: string, redactSecr
         continue;
       }
       const logs = [...moves.flatMap((m) => logsUnder(m.from)), ...logsUnder(staged)];
-      if (!quiet(logs, now)) continue;
+      if (!quiet(sid, logs, now)) continue;
       const own = new Map<string, string | null>(), rows: Row[] = [];
       for (const fp of logs) for (const r of [redactSecrets, !redactSecrets]) for (const row of await claude.rows(fp, { redactSecrets: r })) {
         own.set(row.hash, row.key ?? null);
@@ -150,7 +152,7 @@ export async function forgetWaiting(be: Backend, projectsDir: string, redactSecr
 
   for (const j of jobs) {
     try {
-      if (liveSessions(projectsDir).has(j.sid) || !quiet(j.logs.filter((fp) => existsSync(fp)), Date.now())) continue;
+      if (liveSessions(projectsDir).has(j.sid) || !quiet(j.sid, j.logs.filter((fp) => existsSync(fp)), Date.now())) continue;
       notePlans(j.sid, [...j.slugs].filter((s) => !holders.has(s)));
       if (!stage(j.moves, log)) continue;
       const keyOf = (r: { hash: string; key: string | null }) => r.key ?? j.own.get(r.hash) ?? null;
@@ -165,6 +167,7 @@ export async function forgetWaiting(be: Backend, projectsDir: string, redactSecr
       const found = findCascade(be, projectsDir, dirname(getConfig().dbPath), chatText(j.rows, (r) => goneSet.has(r.hash)), gone, new Set([...purge, ...move.map((m) => m.id)]), new Set([j.sid]));
       await runCascade(be, found, { projectsDir, redactSecrets, dataDir: dirname(getConfig().dbPath) }, log);
       const indexedKey = new Map(j.indexed.map((r) => [r.hash, r.key]));
+      keepPrivate(be, move.map((m) => m.id));
       be.forgetRows(gone.map((h) => ({ hash: h, key: j.own.get(h) ?? indexedKey.get(h) ?? null })), purge, move);
       out.sessions.push(j.sid);
       out.removed += purge.length;

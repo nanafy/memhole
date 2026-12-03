@@ -98,6 +98,7 @@ const w = new Database(cfg.dbPath);
 w.pragma("secure_delete = ON");
 w.prepare("UPDATE docs SET key = NULL WHERE id = ?").run(turnId);
 w.prepare("INSERT INTO docs(source, project, session_id, role, ts, path, hash, text, kind, agent, machine) VALUES ('transcript', 'proj-a', ?, 'assistant', '2026-08-01T10:01:00.000Z', '/elsewhere/S1.jsonl', ?, 'the same turn, pulled from another machine', 'conversation', 'claude', 'mB')").run(S1, turnHash);
+const highest = w.prepare("SELECT max(id) FROM docs").pluck().get() as number;
 w.close();
 const be = makeBackend();
 const plan = await planRemoval(be, [turnId, toolId], opts);
@@ -106,7 +107,7 @@ ok(plan.remove.find((p) => p.id === turnId)!.files.length === 2, "the turn is fo
 const indexBytes = () => Buffer.concat([cfg.dbPath, `${cfg.dbPath}-wal`].flatMap((f) => (existsSync(f) ? [readFileSync(f)] : [])));
 ok(indexBytes().includes("EULA sits at"), "before the delete, the index file holds the turn's words");
 writeFileSync(join(dirname(cfg.dbPath), "recall.jsonl"), "a log line that quotes the turn\n");
-const res = await removeTurns(be, plan, dirname(cfg.dbPath));
+const res = await removeTurns(be, plan, dirname(cfg.dbPath), dirname(cfg.projectsDir));
 be.close();
 ok(res.removed.length === 2, "removeTurns reports both rows");
 ok(!indexBytes().includes("EULA sits at") && !res.logStays && res.keywordsStay === null, "its words leave the index file and its write log");
@@ -146,6 +147,7 @@ writeFileSync(join(proj, "memory", "note.md"), "---\nname: n\n---\n\nA memory no
 await runIngest(quiet);
 const noteId = idOf("%A memory note%", "memory");
 const notePlan = await planFor([noteId], opts);
+ok(noteId > highest, "a row stored after a delete never takes a deleted row's number, which an old list could still name");
 ok(/note mirrors its file/.test(notePlan.refused[0]?.reason ?? ""), "a memory note is refused with the file to edit");
 
 const nested = { type: "progress", data: { message: { uuid: "zz", message: { role: "assistant", content: [{ type: "text", text: "nested" }] } } } };

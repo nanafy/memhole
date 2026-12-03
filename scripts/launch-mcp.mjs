@@ -54,7 +54,7 @@ const TOOLS = [
   tool("memory_repeats", "List what the user keeps asking, or open the shared repeats inbox.", [], { ids: { type: "array", items: { type: "integer" } }, after: { type: "string" }, all: { type: "boolean" }, inbox: { type: "boolean" }, draft_id: { type: "integer" } }),
   tool("memory_repeats_mark", "Stage a draft or record the user's verdict on a group of repeats.", ["verdict"], { id: { type: "integer" }, verdict: { type: "string", enum: ["saved", "dismissed", "seen", "clear", "draft"] }, target: { type: "string" }, inbox: { type: "boolean" }, draft: { type: "object" } }),
   tool("memory_private", "Mark this conversation, or a stretch of it, private.", ["action"], { action: { type: "string", enum: ["start", "end", "chat"] } }),
-  tool("memory_forget", "Forget this conversation for good: hidden at once, never stored again.", [], {}),
+  tool("memory_forget", "Forget this conversation, or one topic in it, for good.", [], {}),
   tool("memory_stats", "What is indexed and what part of it is searchable.", [], {}),
   tool("memory_refresh", "Index the current conversation now.", [], {}),
   tool("memory_setup", "Show or change which agents, tool output and secret handling mem indexes.", [], {}),

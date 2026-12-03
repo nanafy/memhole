@@ -1,7 +1,7 @@
 import { constants, setPriority } from "node:os";
 import { getConfig } from "../core/config.ts";
 import { runIngest, IngestBusyError, releaseOnSignal } from "../core/ingest.ts";
-import { scrubWaiting } from "../core/remove.ts";
+import { scrubWaiting, settleClosed } from "../core/remove.ts";
 import { forgetStep } from "../core/forget-sweep.ts";
 import { cutStep } from "../core/forget-cut.ts";
 import { adoptStep, syncStep } from "../integrations/sync/run.ts";
@@ -17,6 +17,7 @@ try {
   await runIngest({
     before: adoptStep,
     after: async (be, log) => {
+      await settleClosed(be, getConfig().projectsDir);
       try { await forgetStep(be, log); await cutStep(be, log); await syncStep(be, log); } finally {
         await scrubWaiting(be, getConfig().projectsDir, Date.now(), log);
         pruneLiveDrops(liveDropDir(dirname(getConfig().dbPath)), liveSessions(getConfig().projectsDir));

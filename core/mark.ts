@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import { readUserConfig, withConfigLock, writeUserConfig } from "./user-config.mjs";
-import { readRules, type Rules } from "./visibility.ts";
+import { makeGate, readRules, type Rules } from "./visibility.ts";
 import { projectKey } from "./harnesses.ts";
 import type { Backend } from "./backend.ts";
 
@@ -86,6 +86,16 @@ export function applyMark(be: Backend, m: Mark): MarkResult {
     if (JSON.stringify(rules) !== before || named.length) save(rules, clocks);
     return { rules, changed: changing.length, refused };
   });
+}
+
+export function keepPrivate(be: Backend, ids: number[]): void {
+  if (!ids.length) return;
+  const rules = readRules();
+  if (!rules) throw new Error("config.json does not parse, so no turn moves to another chat until it does");
+  const chatOnly = { hidden: [], forget: [], private: { folders: [], projects: [], turns: [], sessions: rules.private.sessions } };
+  const seen = makeGate(be, chatOnly, false).visible(ids);
+  const held = ids.filter((id) => !seen.has(id));
+  if (held.length) applyMark(be, { verb: "private", ids: held, session: false });
 }
 
 export function queueFolderKeys(be: Backend, home?: string): void {

@@ -73,8 +73,7 @@ indexes one more folder of your own Markdown notes, such as an Obsidian vault, b
 chats, and "memhole folders remove" takes one off; alone, it lists them. "memhole config"
 shows every setting, where its value came from and how to change it. "memhole rm" deletes
 turns for good: their text leaves Claude Code's session files and their rows leave the index.
-A chat that still runs keeps the text in its file until the first sweep after it has
-closed and been quiet for a minute. Output a chat captures shows ids without the text.
+A chat that still runs keeps the text in its file until it closes. Output a chat captures shows ids without the text.
 It shows what it will remove and asks first; --yes skips the question. For Codex,
 --codex-index-only deletes and tombstones indexed turns without changing rollout files,
 even without sync; it refuses non-Codex ids. "memhole hide" keeps

@@ -7,8 +7,15 @@ import { READERS, REMOVED, type Row } from "./harnesses.ts";
 import { walkSources } from "./ingest.ts";
 import { renameRetryingAsync } from "./rename.mjs";
 import { liveSessions } from "./live-sessions.ts";
+import { SETTLE_MS, closedChats, quietFor } from "./closed-chats.mjs";
+import { forgetCuts, forgottenSessions } from "./forget-list.mjs";
+import { readUserConfigOrNull } from "./user-config.mjs";
+import { COPY_LINE, isTyped, newTraces, scrubCopy, traceLine, traceText, type Traces } from "./line-traces.ts";
+import { dropTyped, dumpsOf } from "./forget-clean.ts";
 import { dropRecallLog } from "./migrations/recall-log.ts";
 import { forgetMarks } from "./repeat-marks.ts";
+import { liveDropDir, recordLiveDrops } from "./live-drop.mjs";
+import { MARKER_TOOL } from "./visibility.ts";
 
 export type RemovalPlan = { id: number; role: string | null; ts: string | null; preview: string; key: string | null; files: string[]; waits?: string[]; indexOnly?: boolean };
 export type Refusal = { id: number; reason: string };
@@ -24,9 +31,22 @@ const stampOf = (fp: string) => { const st = statSync(fp); return `${st.size}:${
 
 const sessionOf = (fp: string) => (basename(dirname(fp)) === "subagents" ? basename(dirname(dirname(fp))) : basename(fp, ".jsonl"));
 
-const inUse = (fp: string, live: Set<string>, now: number) => live.has(sessionOf(fp)) || now - statSync(fp).mtimeMs < QUIET_MS;
+const inUse = (fp: string, live: Set<string>, closed: Map<string, number>, now: number) => {
+  const sid = sessionOf(fp), written = statSync(fp).mtimeMs;
+  return live.has(sid) || now - written < quietFor(closed, sid, written, QUIET_MS);
+};
 
-const isLineKey = (key: string): boolean => /^[A-Za-z0-9_-]{1,200}$/.test(key);
+export async function settleClosed(be: Backend, projectsDir: string, timeoutMs = 20_000): Promise<void> {
+  const started = Date.now(), config = readUserConfigOrNull();
+  const due = new Set([...forgottenSessions(config), ...forgetCuts(config).keys(), ...be.scrubsWaiting().map((s) => sessionOf(s.file))]);
+  const chats = [...closedChats()].filter(([sid, at]) => due.has(sid) && started - at < QUIET_MS).map(([sid]) => sid);
+  if (!chats.length) return;
+  const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+  while (Date.now() - started < timeoutMs && chats.some((sid) => liveSessions(projectsDir).has(sid))) await wait(250);
+  await wait(SETTLE_MS);
+}
+
+export const isLineKey = (key: unknown): key is string => typeof key === "string" && /^[A-Za-z0-9_-]{1,200}$/.test(key);
 
 export const PIECE = 16 * 1024 * 1024;
 
@@ -40,6 +60,9 @@ function kindAt(p: string): "folder" | "file" | "dangling" | "gone" | "unknown" 
   }
 }
 
+const MANY_KEYS = 32;
+const ID = Buffer.from('id":"');
+
 function filesHolding(root: string, keys: string[], unread: string[]): Map<string, string[]> {
   const out = new Map<string, string[]>();
   const usable = keys.filter(isLineKey);
@@ -48,7 +71,8 @@ function filesHolding(root: string, keys: string[], unread: string[]): Map<strin
   if (at === "gone") return out;
   if (at !== "folder") { unread.push(root); return out; }
   const needles = usable.map((k) => Buffer.from(k));
-  const overlap = needles.reduce((most, n) => Math.max(most, n.length), 1) - 1;
+  const index = usable.length >= MANY_KEYS ? new Map(usable.map((k, i) => [k, i])) : null;
+  const overlap = needles.reduce((most, n) => Math.max(most, n.length), 1) + ID.length;
   const buf = Buffer.alloc(PIECE + overlap);
   for (const fp of walkSources(root, false, unread)) {
     if (!fp.endsWith(".jsonl")) continue;
@@ -61,7 +85,12 @@ function filesHolding(root: string, keys: string[], unread: string[]): Map<strin
         if (!n) break;
         pos += n;
         const piece = buf.subarray(0, kept + n);
-        needles.forEach((needle, i) => { if (!found.has(i) && piece.includes(needle)) found.add(i); });
+        if (!index) needles.forEach((needle, i) => { if (!found.has(i) && piece.includes(needle)) found.add(i); });
+        else for (let at = piece.indexOf(ID); at >= 0; at = piece.indexOf(ID, at + ID.length)) {
+          const from = at + ID.length, end = piece.indexOf(0x22, from);
+          const i = end < 0 || end - from > 200 ? undefined : index.get(piece.toString("latin1", from, end));
+          if (i !== undefined) found.add(i);
+        }
         kept = Math.min(overlap, piece.length);
         buf.copyWithin(0, piece.length - kept, piece.length);
       }
@@ -87,9 +116,11 @@ export async function planRemoval(be: Backend, ids: number[], opts: RemoveOpts):
     if (!read.has(k)) read.set(k, claude.rows(fp, { redactSecrets }));
     return read.get(k)!;
   };
-  for (const id of ids) {
+  const todo = [...ids];
+  for (const id of todo) {
     const row = rows.get(id);
     if (!row) { refused.push({ id, reason: "no row with this id" }); continue; }
+    if (row.tool?.endsWith(MARKER_TOOL)) { refused.push({ id, reason: "a private mark stays: without it, the private messages it covers would show in every search" }); continue; }
     if (opts.codexIndexOnly && row.agent !== "codex") { refused.push({ id, reason: "--codex-index-only only accepts Codex turns; no source files are changed" }); continue; }
     if (opts.codexIndexOnly && row.agent === "codex") { remove.push({ id, role: row.role, ts: row.ts, preview: preview(row), key: null, files: [], indexOnly: true }); continue; }
     if (row.source === "memory" || row.source === "document") { refused.push({ id, reason: `a note mirrors its file; edit or delete ${row.path}` }); continue; }
@@ -102,8 +133,12 @@ export async function planRemoval(be: Backend, ids: number[], opts: RemoveOpts):
     if (!existsSync(row.path)) { located.push({ row, key: row.key }); continue; }
     let key: string | null | undefined;
     for (const redactSecrets of [opts.redactSecrets, !opts.redactSecrets]) {
-      key = (await rowsOf(row.path, redactSecrets)).find((r) => r.hash === row.hash)?.key;
-      if (key) break;
+      const all = await rowsOf(row.path, redactSecrets);
+      key = all.find((r) => r.hash === row.hash)?.key;
+      if (!key) continue;
+      const again = row.ts ? all.filter((r) => r.key !== key && r.ts === row.ts && r.role === row.role && r.text === row.text).map((r) => r.hash) : [];
+      for (const r of again.length ? be.removalRows(be.idsOfHashes(again)) : []) if (!rows.has(r.id)) { rows.set(r.id, r); todo.push(r.id); }
+      break;
     }
     if (!key && be.isTombed(row.hash)) { located.push({ row, key: null }); continue; }
     if (!key) { refused.push({ id, reason: `could not find this turn in ${row.path}` }); continue; }
@@ -114,13 +149,13 @@ export async function planRemoval(be: Backend, ids: number[], opts: RemoveOpts):
   const unread: string[] = [];
   const holding = keys.length ? filesHolding(opts.projectsDir, keys, unread) : new Map<string, string[]>();
   if (unread.length) throw new Error(`could not read ${unread.join(", ")}, so rm cannot tell whether it holds these turns; make it readable or move it, then run rm again`);
-  const live = liveSessions(opts.projectsDir);
+  const live = liveSessions(opts.projectsDir), closed = closedChats();
   const now = opts.now ?? Date.now();
   const left = new Map<string, Set<string>>();
   for (const [fp, held] of holding) left.set(fp, await scrubbable(fp, held));
   for (const { row, key } of located) {
     const held = key ? [...left].filter(([, ks]) => ks.has(key)).map(([fp]) => fp) : [];
-    const waits = held.filter((fp) => inUse(fp, live, now));
+    const waits = held.filter((fp) => inUse(fp, live, closed, now));
     remove.push({ id: row.id, role: row.role, ts: row.ts, preview: preview(row), key, files: held.filter((fp) => !waits.includes(fp)), waits });
   }
   const stamps: Record<string, string> = {};
@@ -129,6 +164,12 @@ export async function planRemoval(be: Backend, ids: number[], opts: RemoveOpts):
 }
 
 const RESULT_COPIES = ["toolUseResult", "classifierMetaLines", "userFeedback"];
+
+export const CHAT_ATTACHMENT = /^(queued_command|file|edited_text_file|compact_file_reference|plan_file_reference|task_reminder|task_status|goal_status|hook_\w+)$/;
+const NAMES = new Set(["type", "kind", "role", "id", "status", "taskId", "taskType", "hookName", "hookEvent", "toolUseID", "commandMode", "source_uuid", "delivery_id", "timestamp"]);
+
+const blanked = (o: any): any => typeof o === "string" ? REMOVED : Array.isArray(o) ? o.map(blanked)
+  : o && typeof o === "object" ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, NAMES.has(k) && typeof v === "string" ? v : blanked(v)])) : o;
 
 export function scrubEvent(ev: unknown, key: string): boolean {
   let changed = false;
@@ -146,11 +187,17 @@ export function scrubEvent(ev: unknown, key: string): boolean {
     if (o.uuid === key && o.message && typeof o.message === "object") {
       const c = o.message.content;
       if (typeof c === "string") o.message.content = REMOVED;
-      else if (Array.isArray(c) && c.some((b) => b?.type === "text")) {
+      else if (Array.isArray(c) && c.some((b) => ["text", "thinking", "redacted_thinking", "image", "document"].includes(b?.type))) {
         o.message.content = [{ type: "text", text: REMOVED }, ...c.filter((b) => b?.type === "tool_use" || b?.type === "tool_result")];
       }
       changed = true;
     }
+    if (o.uuid === key && CHAT_ATTACHMENT.test(o.attachment?.type)) {
+      o.attachment = blanked(o.attachment);
+      if (o.rendered) o.rendered = blanked(o.rendered);
+      changed = true;
+    }
+    if (o.uuid === key && o.type === "system" && typeof o.content === "string" && o.subtype !== "compact_boundary") { o.content = REMOVED; changed = true; }
     if (o.type === "tool_use" && o.id === key) { o.input = {}; changed = true; }
     if (ownsCall && Object.hasOwn(o, key)) { o[key] = {}; changed = true; }
     if (o.type === "tool_result" && o.tool_use_id === key) { o.content = REMOVED; changed = true; }
@@ -170,21 +217,22 @@ const closed = async (s: ReturnType<typeof createReadStream> | null) => {
   await once(s, "close");
 };
 
-async function scrubbable(fp: string, keys: string[]): Promise<Set<string>> {
+async function scrubbable(fp: string, keys: string[], traces?: Traces): Promise<Set<string>> {
   closeSync(openSync(fp, "r"));
   const left = new Set<string>();
   const input = createReadStream(fp, "utf8");
   try {
     for await (const line of createInterface({ input, crlfDelay: Infinity })) {
       for (const k of keys) {
-        if (left.has(k) || !line.includes(k)) continue;
+        if ((!traces && left.has(k)) || !line.includes(k)) continue;
         let ev: unknown;
         try { ev = JSON.parse(line); } catch { break; }
+        if (traces) traceLine(ev, k, traces);
         const was = JSON.stringify(ev);
         scrubEvent(ev, k);
         if (JSON.stringify(ev) !== was) left.add(k);
       }
-      if (left.size === keys.length) break;
+      if (!traces && left.size === keys.length) break;
     }
     return left;
   } finally {
@@ -192,7 +240,7 @@ async function scrubbable(fp: string, keys: string[]): Promise<Set<string>> {
   }
 }
 
-async function scrubFile(fp: string, keys: string[], stamp: string): Promise<void> {
+async function scrubFile(fp: string, keys: string[], stamp: string, traces: Traces): Promise<void> {
   const tmp = `${fp}.${process.pid}.rm-tmp`;
   const fd = openSync(tmp, "w");
   let input: ReturnType<typeof createReadStream> | null = null;
@@ -207,11 +255,13 @@ async function scrubFile(fp: string, keys: string[], stamp: string): Promise<voi
     for await (const line of rl) {
       let out = line;
       const held = keys.filter((k) => line.includes(k));
-      if (held.length) {
+      const copy = COPY_LINE.test(line);
+      if (held.length || copy) {
         try {
           const ev = JSON.parse(line);
           const was = JSON.stringify(ev);
           for (const k of held) scrubEvent(ev, k);
+          if (copy) scrubCopy(ev, traces);
           const now = JSON.stringify(ev);
           if (now !== was) { out = now; rewrote = true; }
         } catch {  }
@@ -235,25 +285,31 @@ async function scrubFile(fp: string, keys: string[], stamp: string): Promise<voi
 
 const sessionDirOf = (fp: string) => (basename(dirname(fp)) === "subagents" ? dirname(dirname(fp)) : fp.replace(/\.jsonl$/, ""));
 
-export function savedOutputs(files: string[], key: string): string[] {
-  const out = new Set<string>();
+const claudeHomeOf = (fp: string) => dirname(dirname(dirname(sessionDirOf(fp))));
+
+export function savedOutputs(files: string[], keys: string[], saved = new Set<string>()): string[] {
+  const out = new Set<string>(), ids = new Set(keys);
   for (const fp of files) {
     const dir = join(sessionDirOf(fp), "tool-results");
     if (!existsSync(dir)) continue;
-    for (const f of readdirSync(dir)) if (f.startsWith(key + ".")) out.add(join(dir, f));
+    for (const f of readdirSync(dir)) if (saved.has(f) || ids.has(f.split(".")[0])) out.add(join(dir, f));
   }
   return [...out];
 }
+
+export const dropOutput = (path: string) => rmSync(path, { recursive: basename(path).startsWith("pdf-"), force: true });
 
 export type RemovalResult = { removed: number[]; files: string[]; outputs: string[]; waiting: string[] };
 
 const stampNow = (fp: string) => { try { return stampOf(fp); } catch { return null; } };
 
 async function finishFile(be: Backend, fp: string, keys: string[], stamp: string): Promise<{ rewrote: boolean; outputs: string[] }> {
-  const rewrote = (await scrubbable(fp, keys)).size > 0;
-  if (rewrote) await scrubFile(fp, keys, stamp);
-  const outputs = keys.flatMap((k) => savedOutputs([fp], k));
-  for (const f of outputs) rmSync(f, { force: true });
+  const traces = newTraces();
+  const rewrote = (await scrubbable(fp, keys, traces)).size > 0;
+  const outputs = savedOutputs([fp], keys, traces.saved);
+  outputs.forEach(dropOutput);
+  if (traces.texts.size && !dropTyped(claudeHomeOf(fp), sessionOf(fp), (h) => isTyped(h, traces))) throw new Error("history.jsonl is locked");
+  if (rewrote) await scrubFile(fp, keys, stamp, traces);
   for (const k of keys) be.scrubbed(k, fp);
   return { rewrote, outputs };
 }
@@ -284,15 +340,36 @@ export async function applyRemoval(be: Backend, plan: Plan): Promise<RemovalResu
   return { removed: plan.remove.map((p) => p.id), files, outputs: [...outputs], waiting };
 }
 
-export async function removeTurns(be: Backend, plan: Plan, dataDir: string): Promise<RemovalResult & { saved: string[]; logStays: boolean; keywordsStay: string | null }> {
-  const hashes = [...be.docHashes(plan.remove.map((p) => p.id)).values()];
+export async function removeTurns(be: Backend, plan: Plan, dataDir: string, claudeHome: string): Promise<RemovalResult & { saved: string[]; logStays: boolean; keywordsStay: string | null; historyStays: boolean }> {
+  const ids = plan.remove.map((p) => p.id), hashes = [...be.docHashes(ids).values()];
+  const typed = new Map<string, Traces>(), rows = be.removalRows(ids);
+  for (const r of rows) {
+    if (r.agent !== "claude" || r.role !== "user" || !r.session_id) continue;
+    if (!typed.has(r.session_id)) typed.set(r.session_id, newTraces());
+    traceText(r.text, Date.parse(r.ts ?? "") || 0, typed.get(r.session_id)!);
+  }
   const res = await applyRemoval(be, plan);
+  let historyStays = false;
+  for (const [sid, t] of typed) {
+    let done = false;
+    try { for (let i = 0; !(done = dropTyped(claudeHome, sid, (h) => isTyped(h, t))) && i < 110; i++) await new Promise((next) => setTimeout(next, 100)); } catch {  }
+    historyStays ||= !done;
+  }
   dropRecallLog(dataDir);
+  for (const f of dumpsOf([...new Set(rows.map((r) => r.project))])) try { rmSync(f, { force: true }); } catch {  }
+  const drops = new Map<string, { runs: string[]; calls: string[]; texts: string[] }>();
+  for (const r of rows) {
+    if (r.agent !== "claude" || !r.session_id) continue;
+    if (!drops.has(r.session_id)) drops.set(r.session_id, { runs: [], calls: [], texts: [] });
+    if (r.source === "tool" && r.key) drops.get(r.session_id)!.calls.push(r.key);
+    else drops.get(r.session_id)!.texts.push(r.text);
+  }
+  try { recordLiveDrops(liveDropDir(dataDir), drops, liveSessions(join(claudeHome, "projects"))); } catch {  }
   const saved = forgetMarks(hashes, (h) => be.idsOfHashes([h]).length > 0);
   let keywordsStay: string | null = null;
   try { be.optimizeKeywords(); } catch (e) { keywordsStay = (e as Error).message; }
   const logStays = !be.checkpointTruncate();
-  return { ...res, saved, logStays, keywordsStay };
+  return { ...res, saved, logStays, keywordsStay, historyStays };
 }
 
 function search(root: string, keys: string[]): { entries: { key: string; file: string }[]; read: boolean } {
@@ -309,7 +386,8 @@ export async function scrubWaiting(be: Backend, projectsDir: string, now = Date.
     return byPath;
   };
   let live: Set<string> | null = null;
-  const busy = (fp: string) => inUse(fp, (live ??= liveSessions(projectsDir)), now);
+  const closed = closedChats();
+  const busy = (fp: string) => inUse(fp, (live ??= liveSessions(projectsDir)), closed, now);
   const first = waiting();
   const held = new Set<string>();
   for (const [path, keys] of first) {
@@ -353,7 +431,7 @@ export async function scrubWaiting(be: Backend, projectsDir: string, now = Date.
         }
         await finishFile(be, fp, keys, stampOf(fp));
       } else if (at === "gone" && kindAt(dirname(fp)) === "folder") {
-        for (const f of keys.flatMap((k) => savedOutputs([fp], k))) rmSync(f, { force: true });
+        savedOutputs([fp], keys).forEach(dropOutput);
         for (const k of keys) be.scrubbed(k, fp);
       } else {
         if (at === "unknown") log(`\nscrub: ${fp} cannot be checked and waits for the next sweep\n`);

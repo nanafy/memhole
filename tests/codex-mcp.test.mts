@@ -74,6 +74,25 @@ writeFileSync(badMode,JSON.stringify({session:'private-a',private:true}));
 await claudeSession('bad-record',undefined,false);
 await claudeSession(undefined,'start',true);
 await claudeSession(undefined,undefined,false);
+{
+ const claude=join(home,'window'),first='aaaaaaaa-1111-4111-8111-111111111111',second='bbbbbbbb-2222-4222-8222-222222222222';
+ mkdirSync(join(claude,'sessions'),{recursive:true});
+ const show=(sessionId:string)=>writeFileSync(join(claude,'sessions',`${process.pid}.json`),JSON.stringify({pid:process.pid,sessionId}));
+ const env={...process.env,SHARED_SERVER:'off',CLAUDE_CODE_SESSION_ID:first,MEMHOLE_CLAUDE_PID:String(process.pid),CLAUDE_PROJECTS_DIR:join(claude,'projects')} as Record<string,string>;
+ delete env.CLAUDE_PROJECT_DIR;
+ show(first);
+ const client=new Client({name:'claude-clear',version:'1'},{capabilities:{}});
+ const reads=async()=>Boolean(JSON.parse(((await client.callTool({name:'memory_zoom',arguments:{id,before:0,after:0}})).content as {text:string}[])[0].text).turns);
+ try{
+  await client.connect(new StdioClientTransport({command:process.execPath,args:['--import','tsx',resolve('core/memory-mcp.ts')],cwd:resolve('.'),env,stderr:'pipe'}));
+  await client.callTool({name:'memory_private',arguments:{action:'start'}});
+  assert(await reads(),'the private chat reads private turns');
+  show(second);
+  assert(!await reads(),'the new chat after /clear starts public');
+  show(first);
+  assert(await reads(),'the private chat is private again when it is resumed');
+ }finally{await client.close()}
+}
 const {writeCodexContext}=await import('../core/codex-context.mjs');
 writeCodexContext({session_id:'inside',cwd:inside},home);
 writeCodexContext({session_id:'outside',cwd:home},home);

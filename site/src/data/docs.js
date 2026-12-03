@@ -227,7 +227,7 @@ export const TOOLS = [
   { n: 'memory_setup', d: `The ${skill('setup')} questions, for your agent.` },
   { n: 'memory_config', d: 'Reads and changes settings.' },
   { n: 'memory_private', d: 'Marks a chat private.' },
-  { n: 'memory_forget', d: 'Forgets the chat you are in, in Claude Code.' },
+  { n: 'memory_forget', d: 'Forgets the chat you are in, or one topic in it, in Claude Code.' },
   { n: 'memory_repeats', d: 'Lists what you keep asking across chats.' },
   { n: 'memory_repeats_mark', d: 'Saves your answer on one repeat: saved, dismissed or seen.' },
 ];

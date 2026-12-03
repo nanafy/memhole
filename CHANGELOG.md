@@ -3,6 +3,17 @@
 What changed in each release of memhole (mem before 1.7.0), newest first. Each release tag publishes
 its section here as the GitHub release notes.
 
+## 1.10.1 (2026-12-03)
+
+- **Delete one topic and keep the chat.** Ask Claude to forget everything about a topic in the chat you are in. It lists what it found, deletes those parts after your yes, and you go on in the same chat. (#509)
+- **"Forget the last 15 minutes" works the same way.** It counts from when you ask, and the chat no longer locks. (#510)
+- **A deleted message takes its copies with it.** Claude Code keeps the same text in other places, such as its list of typed prompts and the saved file of a large output. `memhole rm` now clears those too, and the live memory of a chat that is still open. (#507, #511)
+- **The text leaves a chat's file when the chat closes.** Before, it could stay until another chat started. (#506)
+- **Deleted text stays out of a new chat.** The summary at the start of a chat and the notes after a compaction no longer repeat it. (#508)
+- **A delete no longer makes private messages public.** Removing the message that marked a chat private showed the rest of it in normal searches, so `memhole rm` now keeps that mark. (#505)
+- **Private reading mode ends with the chat.** It stayed on after `/clear`, so the new chat could read private messages. (#510)
+- **A deleted message's number is never used again,** so an old list can no longer delete the wrong message. (#506)
+
 ## 1.10.0 (2026-12-03)
 
 - **memhole's source is public.** It is free for personal use, charities, schools, public research and government, and for a company under 100 people and $1M a year. A larger company needs a paid licence: email hello@memhole.dev. These terms hold from 1.10.0 on, whatever an older section below says. (#468)
