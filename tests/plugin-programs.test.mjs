@@ -38,7 +38,7 @@ try{
  const plugin=join(temp,'plugin');await entry(plugin);
  copyFileSync(join(repo,'claude/plugin/runtime.json'),join(plugin,'runtime.json'));
  const started=join(temp,'install-started');
- writeFileSync(join(plugin,'install.mjs'),`import {writeFileSync} from 'node:fs';writeFileSync(${JSON.stringify(started)},process.argv[2]);`);
+ writeFileSync(join(plugin,'install.mjs'),`import {appendFileSync} from 'node:fs';appendFileSync(${JSON.stringify(started)},process.argv[2]+'|');`);
  mkdirSync(join(plugin,'programs'));
  writeFileSync(join(plugin,'programs','checkpoint-gate.mjs'),`process.stdout.write('plain '+process.argv.slice(2).join(' '));`);
  const plain=run(plugin,['checkpoint-gate','a']);
@@ -47,8 +47,9 @@ try{
  assert.equal(hook.status,0,hook.stderr);assert.equal(hook.stdout,'','any other hook does nothing');
  const command=run(plugin,['memhole','--json','config']);
  assert.equal(command.status,INSTALLING_EXIT);assert.match(JSON.parse(command.stdout).error,/installing its runtime/);
- for(let i=0;i<40 && !existsSync(started);i++)await new Promise(r=>setTimeout(r,250));
- assert.equal(existsSync(started) && readFileSync(started,'utf8'),plugin,'entry.mjs starts the install, so the runtime arrives with the server off');
+ const all=`${plugin}|`.repeat(3),seen=()=>existsSync(started)?readFileSync(started,'utf8'):'';
+ for(let i=0;i<40 && seen().length<all.length;i++)await new Promise(r=>setTimeout(r,250));
+ assert.equal(seen(),all,'entry.mjs starts the install, so the runtime arrives with the server off');
  console.log('PASS plugin programs: every caller\'s name, a checkout without packages, a plugin before its runtime');
 }finally{
  rmSync(temp,{recursive:true,force:true,maxRetries:40,retryDelay:250});
