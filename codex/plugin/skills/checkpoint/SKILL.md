@@ -19,6 +19,10 @@ requirements below apply equally to Codex. Read the user's depth argument direct
 instead of relying on Claude's `$ARGUMENTS` variable. The dump path in the actual
 hook output takes precedence over the Claude-specific example directory below.
 
+In Antigravity (agy), the memhole plugin's start hook adds a system message that opens with
+"memhole, from earlier chats in this folder" and names its dump under `memhole-last-session/`.
+Treat it as the beam below.
+
 The SessionStart hook already beamed in the **raw chronology** (the user's asks in order) and wrote a full time-ordered dump to the file the beam names (under the OS temp dir, `claude-last-session/<project>.md`). That layer is deliberately dumb and faithful. This skill is the opposite: the *interpreted* handoff — what it all meant, what's actually open, what to do next. Interpretation is where checkpoints go wrong, so the whole skill is about not getting it wrong.
 
 ## Depth (arg)

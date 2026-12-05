@@ -18,7 +18,7 @@ function noise(seed: string, bytes: number): string {
 }
 const WRITES = ["outboxAccepted", "setSyncMeta", "queueRules", "queuePuts", "resendKept", "adoptMachine", "applyPulled", "purgeDocs", "writeRows", "recordRemoval", "purgeTombed"];
 const BAD_PORTS = new Set([1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080]);
-const ENV = ["MEMHOLE_HOME", "CLAUDE_HOME", "CODEX_HOME", "PI_CODING_AGENT_SESSION_DIR", "OPENCODE_DB", "EMBED_BACKEND", "MEMHOLE_SYNC_SERVER", "MEMHOLE_CONFIG", "MEMHOLE_DB", "MEMORY_SEARCH_HOME", "MEMORY_SYNC_SERVER", "MEMORY_SEARCH_CONFIG", "MEMORY_DB"];
+const ENV = ["MEMHOLE_HOME", "CLAUDE_HOME", "CODEX_HOME", "PI_CODING_AGENT_SESSION_DIR", "MEMHOLE_ANTIGRAVITY_HOME", "OPENCODE_DB", "EMBED_BACKEND", "MEMHOLE_SYNC_SERVER", "MEMHOLE_CONFIG", "MEMHOLE_DB", "MEMORY_SEARCH_HOME", "MEMORY_SYNC_SERVER", "MEMORY_SEARCH_CONFIG", "MEMORY_DB"];
 
 type Parked = { url: string; init: RequestInit | undefined; resolve: (r: Response) => void; reject: (e: unknown) => void };
 export type Sim = {
@@ -76,6 +76,7 @@ export class World {
     process.env.MEMHOLE_HOME = scratch;
     process.env.CLAUDE_HOME = join(w.root, "claude");
     process.env.CODEX_HOME = join(w.root, "codex");
+    process.env.MEMHOLE_ANTIGRAVITY_HOME = join(w.root, "agy");
     process.env.PI_CODING_AGENT_SESSION_DIR = join(w.root, "pi");
     process.env.OPENCODE_DB = join(w.root, "opencode.db");
     process.env.EMBED_BACKEND = "onnx";

@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 const home=mkdtempSync(join(tmpdir(),'mem-hook-input-'));
 const env={...process.env,MEMHOLE_HOME:home,MEMHOLE_CONFIG:join(home,'config.json'),
  MEMHOLE_DB:join(home,'memory.db'),CODEX_HOME:join(home,'codex'),
- CLAUDE_PROJECTS_DIR:join(home,'claude'),PI_CODING_AGENT_SESSION_DIR:join(home,'pi'),
+ CLAUDE_PROJECTS_DIR:join(home,'claude'),MEMHOLE_ANTIGRAVITY_HOME:join(home, 'agy'), PI_CODING_AGENT_SESSION_DIR:join(home, 'pi'),
  OPENCODE_DB:join(home,'opencode.db'),MEMORY_CODEX_HOOK_TEST:'1'};
 writeFileSync(env.MEMHOLE_CONFIG,JSON.stringify({index:{tools:[],gpu:'off'}}));
 

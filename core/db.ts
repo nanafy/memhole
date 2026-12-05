@@ -165,7 +165,7 @@ function init(db: Database_): void {
       -- chunked/embedded/BM25-indexed; anything else is ARCHIVED here and has no chunk, which is
       -- what makes it unreachable from search. See core/classify.ts for the rule and the numbers.
       kind       TEXT NOT NULL DEFAULT 'conversation',
-      agent      TEXT NOT NULL DEFAULT 'claude',   -- the reader that wrote the row: 'claude' | 'codex' | 'pi' | 'opencode' | 'notes'
+      agent      TEXT NOT NULL DEFAULT 'claude',   -- the reader that wrote the row: 'claude' | 'codex' | 'pi' | 'opencode' | 'antigravity' | 'notes'
       tool       TEXT                              -- the tool name on a tool-output row, else NULL
     );
     CREATE INDEX IF NOT EXISTS docs_hash ON docs(hash);

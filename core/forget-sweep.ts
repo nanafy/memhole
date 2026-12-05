@@ -222,6 +222,8 @@ export async function forgetStep(be: Backend, log: (s: string) => void): Promise
       for (const f of forgetMarks(done.hashes, (h) => be.idsOfHashes([h]).length > 0)) log(`\nforget: a removed turn led a repeats group saved to ${f}; that file is yours to delete\n`);
     }
     cleanForgotten(cfg.projectsDir, (sid) => jobDone(be, cfg.projectsDir, sid), log);
+    const { forgetAgyFiles } = await import("./agy-forget.ts");
+    forgetAgyFiles(cfg.antigravityHome, join(cfg.antigravityHome, "plugin_data", "memhole"), forgottenSessions(readUserConfigOrNull()), Date.now(), log);
   } catch (e) {
     log(`\nforget: waits for the next sweep: ${(e as Error).message}\n`);
   }

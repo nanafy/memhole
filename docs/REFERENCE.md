@@ -276,7 +276,7 @@ you trust an empty result.
 ### `memhole mcp`: the tools for any other agent
 
 `memhole mcp` is the same MCP server the plugin runs, with the same 12 tools, over standard input and
-output. `memory_forget` answers only in Claude Code. Any agent that can start an MCP server adds it as the command, with no arguments:
+output. `memory_forget` answers in Claude Code, and in Antigravity through the memhole plugin. Any agent that can start an MCP server adds it as the command, with no arguments:
 
 ```bash
 pi mcp add memhole --exposure direct -- memhole mcp   # pi: a server for every project
@@ -303,7 +303,7 @@ sweep reads what the plugin reads: Claude Code, Codex, pi and opencode chats, Cl
 folders. With [sync](#sync-across-machines) on, it also sends and pulls, so every machine searches the
 same index.
 
-### `memhole hooks`: index after every reply in pi and opencode
+### `memhole hooks`: index after every reply in pi, opencode and Antigravity
 
 `memhole mcp` indexes when it starts. To index and sync after every reply as well, the way the plugin does
 in Claude Code and Codex, add the add-on for the agent once:
@@ -311,6 +311,7 @@ in Claude Code and Codex, add the add-on for the agent once:
 ```bash
 memhole hooks add pi         # writes memhole.js into pi's extensions folder
 memhole hooks add opencode   # writes memhole.js into opencode's plugins folder
+memhole hooks add antigravity  # writes a memhole plugin into agy's plugins folder
 memhole hooks                # which add-ons are on
 memhole hooks remove pi      # deletes it again
 ```
@@ -319,12 +320,51 @@ memhole hooks remove pi      # deletes it again
 |---|---|---|
 | pi | `$PI_CODING_AGENT_DIR/extensions/memhole.js`, or `~/.pi/agent/extensions/memhole.js` | `agent_settled`, once pi has stopped for good, after its retries and follow-ups |
 | opencode | `$XDG_CONFIG_HOME/opencode/plugins/memhole.js`, or `~/.config/opencode/plugins/memhole.js` on every system | `session.idle`, when a session's run ends |
+| Antigravity CLI (agy) | the folder `~/.gemini/config/plugins/memhole/`, beside `antigravityHome` | `Stop`, when the agent stops |
 
 Each agent loads every file in that folder when it starts, so restart it after an add, or run `/reload` in
 pi. The add-on starts `memhole` by name, so the command must be on the agent's `PATH`. It starts with no
 window on Windows and outlives an agent that exits after one reply, such as `pi -p` or `opencode run`.
 `memhole hooks add` replaces its own older copy, and refuses to replace or delete a file of yours at the
 same path. Claude Code and Codex need none: the plugin's hooks do this for them.
+
+The agy plugin holds four files and memhole's skills: `plugin.json`, `mcp_config.json`, which starts
+`memhole mcp` as agy's tool server with `MEMHOLE_SAVE_FOR=antigravity`, so a repeat saved there lands where
+agy loads it (a skill in `~/.gemini/config/skills`, a rule in `~/.gemini/config/rules` with agy's
+`trigger: always_on` frontmatter, a project's in `.agents/skills` and `.agents/rules`), and the saved list and
+the repeats rules file follow those folders; `hooks.json`, `hook.mjs`, which the hooks run, `sidecars/pane/sidecar.json`,
+which starts `memhole pane` as a sidecar whose page agy shows in its side pane, and `skills/`, the same
+five skills the Claude Code plugin has, which agy names without the `memhole:` prefix. The pane is the repeats inbox
+of Claude Code's `/memhole repeats` (Drafts, Unsure, In use, Stash, with Save, View, No, Undo, Open, Edit, Off and
+Remove); agy gives a sidecar no model, so a repeat no sort has read gets only No there, and Edit copies a line to
+paste into the chat. The plugin's rule tells agy to offer the pane as the link `sidecar://memhole/pane/`, which the
+Antigravity app opens; on terminal agy, `memhole pane --port N` serves the same page for a browser. agy asks once to
+review a plugin's sidecars before it starts them (`/plugin enable`). agy names a plugin's server `memhole_memhole`, so
+an allow rule for its tools in agy's `settings.json` is `mcp(memhole_memhole/*)`; without one, agy asks
+before each call. As a chat starts, `SessionStart` runs `memhole recap` and passes what it prints to the
+model as a system message: the last chat in that folder, its last eight turns, and the git state, as
+Codex's start hook gives them. `memhole recap` reads the hook's JSON on standard input, takes the folder
+from `cwd` and the new chat's id from `conversationId` or `session_id`, and leaves private turns out.
+Before each model call, `PreInvocation` passes the prompt to `memhole handles`, which prints what each
+`@mem:123` or `@mem:"words"` in it points at, as the Claude Code plugin adds them; a prompt is resolved once
+and one with no handle starts no memhole. The same hook reads what the chat's `transcript_full.jsonl` gained
+since its last look; when agy has written a `CHECKPOINT` step there, which it does when it compacts the chat,
+the hook runs `memhole compacted` once and passes on its list: the memory searches between the last two
+compactions, with their hits, as the Claude Code plugin lists them after a compaction. agy gives plugins no
+compaction event, so the list arrives at the first model call after it. `rules/AGENTS.md` is the always-on
+reminder to search memory first.
+`memhole hooks remove antigravity` deletes the files, the skills and the folder.
+
+`memory_forget` works in agy for a whole chat. agy tells only its hooks which chat runs, so the hook notes
+in the plugin's data folder which chat has a turn running, and the tool forgets that one; with two chats
+mid-turn at once it forgets neither. The chat is hidden at once and sealed: the hook ends every later turn in
+it before the model is called. A sweep deletes its rows, and once agy has left it quiet for five minutes,
+its folder under `brain/` and its database under `conversations/`. The same step removes it from agy's
+shared files: its rows in agy's list of chats and that list's search table (with SQLite's `secure_delete`, so
+the bytes are blanked), its entry in the summary file, its folder in the last-chat cache and its lines in the
+typed-prompt history. A shared file in a shape memhole does not know is left whole and logged. agy's logs keep
+the chat's id, with none of its text. agy's own `agy conversations clean` does less: tested on 2026-12-05, it
+removed the database and one summary row, and left the `brain/` folder, the cache and the summary file.
 
 `memhole index` indexes new chats in the background, syncs when this machine is logged in, and returns at
 once. It goes through the same queue as Codex's hooks: a request made while a sweep runs is kept, and one
@@ -354,7 +394,7 @@ memhole folders                               # the notes folders, with how many
 memhole folders remove "~/notes/vault"        # stop indexing it; its files are not touched
 ```
 
-Flags: `--k N` (1 to 30), `--project P`, `--agent claude|codex|pi|opencode|notes`,
+Flags: `--k N` (1 to 30), `--project P`, `--agent claude|codex|pi|opencode|antigravity|notes`,
 `--source memory|transcript|history|tool|document`, `--since DATE`, `--until DATE` (a date such as `2026-09-01`, or a time
 such as `2026-09-01T12:00:00Z`; the window is applied before retrieval, so every hit comes from inside it),
 `--sort relevance|recent|oldest`, `--no-rerank` (for
@@ -633,7 +673,7 @@ the HTTPS certificate by itself. You need a server with Docker and its compose p
 points at it, and ports 80 and 443 open to the internet, which Caddy needs to get the certificate.
 
 ```bash
-git clone --depth 1 --branch v1.10.1 https://github.com/nanafy/memhole
+git clone --depth 1 --branch v1.11.0 https://github.com/nanafy/memhole
 cd memhole/deploy
 echo "DOMAIN=sync.example.com" > .env
 mkdir backups && sudo chown 1000:1000 backups    # the server runs as UID 1000
@@ -645,7 +685,7 @@ The image is public, so no login is needed to pull it. Each machine then runs `m
 
 - **Upgrade:** `git fetch --depth 1 origin tag v<new>`, `git checkout v<new>`, then
   `docker compose up -d --force-recreate`, which also makes Caddy read a changed `Caddyfile`. Each
-  release's `compose.yaml` names its own image tag (`:1.10.1`; `:1.10` follows the newest 1.10.x); there is
+  release's `compose.yaml` names its own image tag (`:1.11.0`; `:1.11` follows the newest 1.11.x); there is
   no `latest`. The accounts and vaults stay in the `mem-sync_mem-sync` volume, also across 1.7.0, where
   the image's name changes and the service and volume names do not.
 - **Back up:** `docker compose exec mem-sync memhole sync serve --backup /backups/2026-10-28` writes the
@@ -732,6 +772,14 @@ changed since the last one, and a reply opencode is still writing waits for the 
 names a connected app's tool `<server>_<tool>`, such as `memhole_memory_search`, so `["mcp__*"]` does not
 match it; add a pattern such as `github_*` to `tools` for a server named github. An opencode build on a channel other than latest,
 beta or prod names its file `opencode-<channel>.db`; point `opencodeDb` at it.
+
+Antigravity CLI (agy) writes every chat twice: binary steps in a SQLite file under `conversations/`, and a JSONL
+log of the same steps under `brain/<chat id>/`. memhole reads the log, because agy documents it and publishes no
+format for the binary steps. It leaves agy's split copies of the log (`chunks/`) and its tool output files
+(`steps/`) alone. agy names an MCP call `call_mcp_tool`; memhole stores it as `mcp__<server>__<tool>`, as Claude
+Code names one, so `["mcp__*"]` in `tools` matches it. agy's own system notes are stored as injected text that
+search leaves out, and the model's thinking is not stored. Set `antigravityHome` when agy's data folder is not
+`~/.gemini/antigravity-cli`.
 
 A notes folder works like Claude's memory notes. Every `.md`, `.markdown` and `.txt` file in it is one
 search entry, titled by its file name, with its front matter left out; text saved as UTF-16 (as

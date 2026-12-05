@@ -43,6 +43,13 @@ list below when the person asks to review older or less frequent repeats.
    the current file. **Undo** clears a dismissal with `"clear"` and `inbox: true`, then reloads
    the inbox. A repeat with no answer stays available for the next review.
 
+## The inbox in a browser
+
+When the person asks to see the inbox in a browser, or for the pane outside agy, start `memhole pane` in
+the background (it runs until stopped). It opens the inbox in the default browser, with Save, View, No,
+Why and the saved files, and a Save lands in this agent's folders. In agy the plugin shows the same page
+beside the chat.
+
 ## Broader review
 
 ### 1. Read the list

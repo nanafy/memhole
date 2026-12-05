@@ -13,6 +13,7 @@ process.env.MEMHOLE_HOME=home;
 process.env.MEMHOLE_DB=join(home,'memory.db');
 process.env.MEMHOLE_CONFIG=join(home,'config.json');
 process.env.CODEX_HOME=join(home,'codex');
+process.env.MEMHOLE_ANTIGRAVITY_HOME = join(home, 'agy');
 process.env.PI_CODING_AGENT_SESSION_DIR = join(home, 'pi');
 process.env.OPENCODE_DB = join(home, 'opencode.db');
 process.env.CLAUDE_PROJECTS_DIR=join(home,'empty');

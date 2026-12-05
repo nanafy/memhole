@@ -1,10 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { writeFileSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 
 const HOOK = fileURLToPath(new URL("../core/compact-hits.mjs", import.meta.url));
+const MEMHOLE = fileURLToPath(new URL("../bin/memhole.ts", import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), "compact-hits-"));
 const env = { ...process.env, MEMHOLE_HOME: dir, MEMHOLE_DB: join(dir, "none.db"), MEMHOLE_CONFIG: join(dir, "config.json") };
 let failed = 0;
@@ -47,6 +48,34 @@ check("survives a torn line", (() => {
 })());
 check("a missing transcript exits 0 with no output", execFileSync("node", [HOOK],
   { env, input: JSON.stringify({ source: "compact", transcript_path: join(dir, "none.jsonl") }) }).toString() === "");
+
+const agyHome = join(dir, "agy"), chat = "33333333-4444-4555-8666-777777777777";
+const step = (type, extra = {}) => ({ step_index: 0, type, created_at: "2026-12-05T13:28:58Z", ...extra });
+const search = (query) => ({ name: "call_mcp_tool", args: { ServerName: "memhole_memhole", ToolName: "memory_search", Arguments: { query } } });
+const output = (body) => step("GENERIC", { content: "Created At: 2026-12-05T01:28:49-05:00\nCompleted At: 2026-12-05T01:28:52-05:00\n" + JSON.stringify(body) });
+const checkpoint = step("CHECKPOINT", { source: "SYSTEM", content: "# Resuming from a compaction" });
+function agyRun(steps) {
+  const logs = join(agyHome, "brain", chat, ".system_generated", "logs");
+  mkdirSync(logs, { recursive: true });
+  writeFileSync(join(logs, "transcript_full.jsonl"), steps.map((r) => JSON.stringify(r)).join("\n") + "\n");
+  return execFileSync(process.execPath, ["--import", "tsx", MEMHOLE, "compacted"], { env: { ...env, MEMHOLE_ANTIGRAVITY_HOME: agyHome }, input: JSON.stringify({ conversationId: chat }) }).toString();
+}
+const agySteps = [
+  step("PLANNER_RESPONSE", { tool_calls: [search("before the first")] }), output([hit(11)]),
+  checkpoint,
+  step("PLANNER_RESPONSE", { tool_calls: [{ name: "read_file", args: { Path: "x" } }, search("agy deep")] }),
+  output("file text"), output({ depth: "deep", results: [hit(21), hit(22)] }),
+  step("PLANNER_RESPONSE", { tool_calls: [search("agy normal")] }), output([hit(31)]),
+  checkpoint,
+  step("PLANNER_RESPONSE", { tool_calls: [search("after the last")] }), output([hit(41)]),
+];
+const agyOut = agyRun(agySteps);
+check("agy: the first line names the command", agyOut.startsWith("memhole compacted\n"));
+check("agy: lists the searches between the last two compactions", agyOut.includes("id 21 ") && agyOut.includes("id 22 ") && agyOut.includes("id 31 "));
+check("agy: a tool output pairs with its own call", !agyOut.includes("file text"));
+check("agy: skips searches before the earlier compaction and after the last", !agyOut.includes("id 11 ") && !agyOut.includes("id 41 "));
+check("agy: newest search first", agyOut.indexOf("id 31 ") < agyOut.indexOf("id 21 "));
+check("agy: a chat with no compaction prints nothing", agyRun(agySteps.filter((r) => r.type !== "CHECKPOINT")) === "");
 
 rmSync(dir, { recursive: true, force: true });
 if (failed) { console.error(`${failed} failed`); process.exit(1); }

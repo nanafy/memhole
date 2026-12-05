@@ -13,6 +13,7 @@ mkdirSync(join(root, "claude", "projects"), { recursive: true });
 process.env.MEMHOLE_HOME = home;
 process.env.CLAUDE_HOME = join(root, "claude");
 process.env.CODEX_HOME = join(root, "codex");
+process.env.MEMHOLE_ANTIGRAVITY_HOME = join(root, "agy");
 process.env.PI_CODING_AGENT_SESSION_DIR = join(root, "pi");
 process.env.OPENCODE_DB = join(root, "opencode.db");
 delete process.env.MEMHOLE_CONFIG; delete process.env.MEMORY_SEARCH_CONFIG;

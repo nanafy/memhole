@@ -30,6 +30,20 @@ specific path already supplies it; otherwise present the complete draft and path
 for approval before writing. Codex files created by this skill are not plugin files
 and survive plugin upgrades.
 
+## Antigravity
+
+In Antigravity (agy), follow the same steps with the places agy loads
+(antigravity.google/docs/skills and docs/rules):
+
+- Personal skills: `~/.gemini/config/skills/<name>/SKILL.md`; repository skills:
+  `./.agents/skills/<name>/SKILL.md`. Never write into `~/.gemini/config/plugins/memhole/`:
+  `memhole hooks add antigravity` replaces that folder.
+- Personal standing instructions: `~/.gemini/config/AGENTS.md`, or one file in
+  `~/.gemini/config/rules/<name>.md` with `trigger: always_on` in its frontmatter; repository
+  instructions: `./AGENTS.md` or `./.agents/rules/<name>.md`. Preserve existing content.
+- For a hook, read antigravity.google/docs/hooks before you draft one; agy hooks return JSON on
+  standard output.
+
 The evidence is a repeats group or a search. A repeats group is one ask the person typed in three
 or more chats; `memory_repeats` with its id lists every time, with the ids to zoom. This skill turns
 what worked there into a file the agent finds by itself next time: a skill for a task the person

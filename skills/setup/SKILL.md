@@ -15,6 +15,9 @@ binding, not an indexing preference; never use the plugin installation directory
 If setup is already done and no preference change was requested, stop once context
 is available. MCP workspace roots are also supported.
 
+In Antigravity (agy), the memhole plugin's server is `memhole_memhole` and its tool is
+`memory_setup`; ask the open questions together in one message.
+
 Seven answers decide what memhole indexes. The `memory_setup` tool of the memhole MCP server reads
 and saves them. In Claude Code its full name is `mcp__plugin_memhole_memhole__memory_setup`.
 

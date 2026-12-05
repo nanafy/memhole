@@ -13,7 +13,7 @@ const root = mkdtempSync(join(tmpdir(), "ms-private-delete-"));
 const claudeHome = join(root, "claude"), projects = join(claudeHome, "projects"), config = join(root, "config.json"), temp = join(root, "tmp");
 for (const [k, v] of Object.entries({
   MEMHOLE_HOME: root, MEMHOLE_CONFIG: config, CLAUDE_PROJECTS_DIR: projects, CLAUDE_CONFIG_DIR: claudeHome, CLAUDE_HOME: claudeHome,
-  CODEX_HOME: join(root, "codex"), PI_CODING_AGENT_SESSION_DIR: join(root, "pi"), OPENCODE_DB: join(root, "opencode.db"),
+  CODEX_HOME: join(root, "codex"), MEMHOLE_ANTIGRAVITY_HOME: join(root, "agy"), PI_CODING_AGENT_SESSION_DIR: join(root, "pi"), OPENCODE_DB: join(root, "opencode.db"),
   MEMHOLE_DB: join(root, "index.db"), CLAUDE_PROJECT_DIR: join(root, "elsewhere"), TEMP: temp, TMP: temp, TMPDIR: temp,
 })) process.env[k] = v;
 writeFileSync(config, "{}");

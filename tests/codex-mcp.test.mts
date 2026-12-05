@@ -101,7 +101,7 @@ const onnx=join(home,'onnx');
 for(const f of [onnxWeightPath(onnx,EMBED.onnxId,EMBED.onnxDtype,EMBED.revision),onnxTokenizerPath(onnx,EMBED.onnxId,EMBED.revision),
  onnxWeightPath(onnx,RERANK.onnxId,'q8',RERANK.revision),onnxTokenizerPath(onnx,RERANK.onnxId,RERANK.revision)]){mkdirSync(resolve(f,'..'),{recursive:true});writeFileSync(f,'')}
 const routedEnv:Record<string,string>={...process.env as Record<string,string>,MEMHOLE_HOME:home,ONNX_CACHE_DIR:onnx,
- CODEX_HOME:join(home,'empty-codex'),PI_CODING_AGENT_SESSION_DIR:join(home,'empty-pi'),OPENCODE_DB:join(home,'empty-opencode.db'),CLAUDE_PROJECTS_DIR:join(home,'empty-claude'),SHARED_SERVER:'off'};
+ CODEX_HOME:join(home,'empty-codex'),MEMHOLE_ANTIGRAVITY_HOME:join(home, 'empty-agy'), PI_CODING_AGENT_SESSION_DIR:join(home, 'empty-pi'),OPENCODE_DB:join(home,'empty-opencode.db'),CLAUDE_PROJECTS_DIR:join(home,'empty-claude'),SHARED_SERVER:'off'};
 delete routedEnv.CLAUDE_PROJECT_DIR;
 const routedTransport=new StdioClientTransport({command:process.execPath,args:[resolve('scripts/launch-codex.mjs')],cwd:resolve('.'),env:routedEnv,stderr:'pipe'});
 routedTransport.stderr?.on('data',()=>{});

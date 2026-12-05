@@ -31,7 +31,7 @@ for (const [id, dtype, rev] of [[EMBED.onnxId, EMBED.onnxDtype, EMBED.revision],
   for (const f of [onnxWeightPath(cache, id, dtype, rev), onnxTokenizerPath(cache, id, rev)]) { mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, ""); }
 }
 
-const env: NodeJS.ProcessEnv = { ...process.env, MEMHOLE_HOME: home, CLAUDE_HOME: claude, CODEX_HOME: join(work, "codex"), PI_CODING_AGENT_SESSION_DIR: join(work, "pi"), OPENCODE_DB: join(work, "opencode.db"), EMBED_BACKEND: "onnx" };
+const env: NodeJS.ProcessEnv = { ...process.env, MEMHOLE_HOME: home, CLAUDE_HOME: claude, CODEX_HOME: join(work, "codex"), MEMHOLE_ANTIGRAVITY_HOME: join(work, "agy"), PI_CODING_AGENT_SESSION_DIR: join(work, "pi"), OPENCODE_DB: join(work, "opencode.db"), EMBED_BACKEND: "onnx" };
 for (const k of ["MEMHOLE_DB", "MEMORY_DB", "MEMHOLE_CONFIG", "MEMORY_SEARCH_CONFIG", "ONNX_CACHE_DIR", "CLAUDE_PROJECTS_DIR", "CLAUDE_HISTORY_FILE", "MEMHOLE_SYNC_SERVER", "MEMORY_SYNC_SERVER", "SHARED_SERVER", "MEMHOLE_SERVER", "MEMORY_SERVER", "CLAUDE_CODE_SESSION_ID"]) delete env[k];
 
 const gpu = spawnSync(process.execPath, [join(pkg, "dist", "embed-server.mjs"), "status"], { cwd: work, env, encoding: "utf8" });

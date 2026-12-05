@@ -27,7 +27,7 @@ async function until(test: () => boolean | Promise<boolean>, ms: number): Promis
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 
 function machineEnv(home: string): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...process.env, MEMHOLE_HOME: home, CLAUDE_PROJECTS_DIR: join(home, "projects"), CODEX_HOME: join(home, "codex"), PI_CODING_AGENT_SESSION_DIR: join(home, "pi"), OPENCODE_DB: join(home, "opencode.db") };
+  const env: NodeJS.ProcessEnv = { ...process.env, MEMHOLE_HOME: home, CLAUDE_PROJECTS_DIR: join(home, "projects"), CODEX_HOME: join(home, "codex"), MEMHOLE_ANTIGRAVITY_HOME: join(home, "agy"), PI_CODING_AGENT_SESSION_DIR: join(home, "pi"), OPENCODE_DB: join(home, "opencode.db") };
   delete env.MEMHOLE_DB; delete env.MEMORY_DB;
   delete env.MEMHOLE_CONFIG; delete env.MEMORY_SEARCH_CONFIG;
   delete env.ONNX_CACHE_DIR;

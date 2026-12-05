@@ -51,7 +51,7 @@ if (process.argv.includes("--child")) {
   const work = mkdtempSync(join(tmpdir(), "ms-cpu-diagnostic-"));
   const env = { ...process.env, MEMHOLE_HOME: work, MEMHOLE_DB: join(work, "memory.db"),
     MEMHOLE_CONFIG: join(work, "config.json"), CLAUDE_PROJECTS_DIR: join(work, "projects"),
-    CODEX_HOME: join(work, "codex"), PI_CODING_AGENT_SESSION_DIR: join(work, "pi"), OPENCODE_DB: join(work, "opencode.db"), ONNX_CACHE_DIR: join(work, "models"), EMBED_BACKEND: "onnx",
+    CODEX_HOME: join(work, "codex"), MEMHOLE_ANTIGRAVITY_HOME: join(work, "agy"), PI_CODING_AGENT_SESSION_DIR: join(work, "pi"), OPENCODE_DB: join(work, "opencode.db"), ONNX_CACHE_DIR: join(work, "models"), EMBED_BACKEND: "onnx",
     MEMHOLE_EMBED_MODEL: "embeddinggemma-300m", SHARED_SERVER: "off" };
   writeFileSync(env.MEMHOLE_CONFIG, JSON.stringify({ index: { agents: ["claude"], folders: [], gpu: "off" } }));
   const model = "onnx-community/embeddinggemma-300m-ONNX/5090578d9565bb06545b4552f76e6bc2c93e4a66";

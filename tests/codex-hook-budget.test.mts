@@ -26,7 +26,7 @@ setInterval(()=>{},1000);
 const config=join(home,'config.json');writeFileSync(config,JSON.stringify({index:{tools:[],gpu:'off'}}));
 const input={session_id:'budget-session',turn_id:'turn-1',cwd:home,transcript_path:join(home,'rollout.jsonl')};
 const env={...process.env,MEMHOLE_HOME:home,MEMHOLE_CONFIG:config,MEMHOLE_DB:join(home,'memory.db'),
- CODEX_HOME:join(home,'codex'),PI_CODING_AGENT_SESSION_DIR:join(home,'pi'),OPENCODE_DB:join(home,'opencode.db'),MEMORY_CODEX_HOOK_TEST:'1'};
+ CODEX_HOME:join(home,'codex'),MEMHOLE_ANTIGRAVITY_HOME:join(home, 'agy'), PI_CODING_AGENT_SESSION_DIR:join(home, 'pi'),OPENCODE_DB:join(home,'opencode.db'),MEMORY_CODEX_HOOK_TEST:'1'};
 let failedChild=false;
 const hook=(event:string,extra={})=>{
  const result=spawnSync(process.execPath,[join(plugin,'scripts/codex-hook.mjs')],{env,input:JSON.stringify({...input,hook_event_name:event,...extra}),encoding:'utf8',timeout:9000,windowsHide:true});

@@ -8,7 +8,7 @@ import { VERDICTS } from "./repeat-marks.ts";
 import { OFFER_KINDS } from "./repeat-answer.ts";
 import { MARKER_TOOL } from "./visibility.ts";
 import { GPU_ABOVE, GPU_MODES, MAX_KEEP_DAYS, getConfig, readIndexSettings } from "./config.ts";
-import { FORGET_TOOL, forgetThisChat, previewThisChat } from "./forget.ts";
+import { FORGET_TOOL, forgetThisChat, markForgotten, previewThisChat } from "./forget.ts";
 import { callingChat } from "./trail.ts";
 import { setupTool } from "./setup.ts";
 import { configTool } from "./config-cmd.ts";
@@ -80,12 +80,12 @@ server.addTool({
   name: "memory_search",
   annotations: READ_ONLY,
   description:
-    "Search the user's Claude Code, Codex, pi and opencode history — every indexed conversation (all projects, all sessions) " +
+    "Search the user's Claude Code, Codex, pi, opencode and Antigravity history — every indexed conversation (all projects, all sessions) " +
     "plus their hand-written memory notes and any notes folders they chose (an Obsidian vault), plus any prompts recovered from history.jsonl for days " +
     "whose transcripts were deleted before they were indexed — by meaning AND exact keywords combined. Use this to recall " +
     "what was discussed, decided, tried, or figured out in the past, across sessions, when the current " +
     "task would benefit from prior context. Codex workspace context comes from trusted hooks or saved session metadata; " +
-    "if unavailable, bind it with memory_setup workspacePath. Returns ranked hits with: source (memory|transcript), agent (claude|codex|pi|opencode|notes), " +
+    "if unavailable, bind it with memory_setup workspacePath. Returns ranked hits with: source (memory|transcript), agent (claude|codex|pi|opencode|antigravity|notes), " +
     "project, role (user|assistant), a text snippet, and the file path. A field every hit shares is written " +
     "once in `same_for_every_hit`, and each `path` then follows its `folder`. Hybrid retrieval " +
     "(embeddings + BM25 keyword, RRF-fused) with a cross-encoder rerank for precision. " +
@@ -149,7 +149,7 @@ server.addTool({
     ),
     project: z.string().optional().describe("Filter to one project (e.g. 'C--code-acme')."),
     agent: z.string().optional().describe(
-      "Filter to the source that wrote the row: 'claude' (Claude Code), 'codex' (Codex CLI), 'pi' (the pi coding agent), 'opencode' or 'notes' (the user's notes folders). " +
+      "Filter to the source that wrote the row: 'claude' (Claude Code), 'codex' (Codex CLI), 'pi' (the pi coding agent), 'opencode', 'antigravity' (Antigravity CLI, agy) or 'notes' (the user's notes folders). " +
       "Every hit names its agent; an agent with no rows returns the agents this index holds.",
     ),
     since: z.string().optional().describe(
@@ -352,8 +352,8 @@ server.addTool({
     "Every copy memhole finds of the forgotten text goes too: messages in other chats that repeat it, notes that hold " +
     "it and search answers that carried it. ALWAYS call it first with `preview: true`, which changes nothing and says " +
     "how much would go; tell the user that count and that it cannot be undone, and call it again without `preview` " +
-    "only after they say yes. Do not repeat, summarize or mention what was forgotten. It works in Claude Code only, " +
-    "acts on the chat this window shows even when a subagent calls it, and it cannot be undone.",
+    "only after they say yes. Do not repeat, summarize or mention what was forgotten. It works in Claude Code, and in " +
+    "Antigravity for a whole chat; it acts on the chat this window shows even when a subagent calls it, and it cannot be undone.",
   parameters: z.object({
     minutes: z.number().int().min(1).optional().describe("List the parts of this chat from the last this many minutes. Deletes nothing."),
     about: z.array(z.string()).optional().describe("List the parts of this chat that hold one of these words or phrases. Deletes nothing."),
@@ -363,6 +363,22 @@ server.addTool({
   execute: async (args, context) => {
     if (codexThreadId(context.requestId)) return "Nothing was forgotten: memory_forget works only in Claude Code.";
     const { projectsDir, dbPath } = getConfig();
+    const agy = process.env.MEMHOLE_CLAUDE_PID ? null : (await import("./agy-forget.ts")).agyChat();
+    if (agy) {
+      if ("error" in agy) return `Nothing was forgotten: ${agy.error}.`;
+      if (args.about || args.parts || args.minutes) return "Nothing was forgotten: in Antigravity memory_forget forgets a whole chat, never a part of one.";
+      if (args.preview) {
+        const { previewForget, cascadeSummary } = await import("./cascade.ts");
+        const { openBackend } = await import("./tool-run.ts");
+        const found = await previewForget(openBackend(), projectsDir, dirname(dbPath), agy.session, readIndexSettings().redactSecrets);
+        return `Nothing was forgotten yet. Forgetting this whole chat also deletes every copy memhole can find: ${cascadeSummary(found)}. ` +
+          "It cannot be undone. Tell the user this count and that it cannot be undone, and call memory_forget again without preview only after they say yes.";
+      }
+      const { agyData, sealAgy, FORGOTTEN } = await import("./agy-forget.ts");
+      markForgotten(agy);
+      sealAgy(agyData(), agy.session);
+      return FORGOTTEN;
+    }
     if (args.about || args.parts || args.minutes) {
       const opts = { projectsDir, dbPath, dataDir: dirname(dbPath), redactSecrets: readIndexSettings().redactSecrets };
       const { forgetParts, listParts } = await import("./forget-parts.ts");

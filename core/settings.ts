@@ -24,6 +24,8 @@ export const SETTINGS: readonly Setting[] = [
   { key: "piHome", env: "PI_CODING_AGENT_DIR", kind: "path", fileSettable: true, fallback: "~/.pi/agent", doc: "pi's home, holding sessions/" },
   { key: "piSessionsDir", env: "PI_CODING_AGENT_SESSION_DIR", kind: "path", fileSettable: true, fallback: "<piHome>/sessions", doc: "pi sessions to index; set it when pi's sessionDir setting moved them" },
   { key: "opencodeDb", env: "OPENCODE_DB", kind: "path", fileSettable: true, fallback: "$XDG_DATA_HOME/opencode/opencode.db, or ~/.local/share/opencode/opencode.db", doc: "opencode's database to index" },
+  { key: "antigravityHome", env: "MEMHOLE_ANTIGRAVITY_HOME", kind: "path", fileSettable: true, fallback: "~/.gemini/antigravity-cli", doc: "Antigravity CLI (agy) data folder, holding brain/ with each chat's log" },
+  { key: "saveFor", env: "MEMHOLE_SAVE_FOR", kind: "choice", choices: ["claude", "antigravity"], fileSettable: false, fallback: "claude", doc: "the agent whose skill and rule folders memhole saves into and lists" },
   { key: "historyFile", env: "CLAUDE_HISTORY_FILE", kind: "path", fileSettable: true, fallback: "<claudeHome>/history.jsonl", doc: "the prompt history file" },
   { key: "embedUrl", env: "EMBED_URL", kind: "text", fileSettable: true, fallback: "http://127.0.0.1:8090/v1/embeddings", doc: "where an embed server answers; its port is the one mem starts" },
   { key: "llamaServerBin", env: "LLAMA_SERVER_BIN", kind: "path", fileSettable: true, fallback: "(none, index.gpu downloads one)", doc: "llama-server for the GPU write path" },

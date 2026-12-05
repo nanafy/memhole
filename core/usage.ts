@@ -6,7 +6,7 @@ export const VERSION: string =
   typeof __MEMSEARCH_VERSION__ === "string" ? __MEMSEARCH_VERSION__ : "dev";
 
 export const USAGE = `usage:
-  memhole <query> [--k N] [--project P] [--agent claude|codex|pi|opencode|notes]
+  memhole <query> [--k N] [--project P] [--agent claude|codex|pi|opencode|antigravity|notes]
                   [--source memory|transcript|history|tool|document] [--since DATE] [--until DATE]
                   [--sort relevance|recent|oldest] [--no-rerank] [--deep] [--private] [--json]
   memhole zoom <id> [--before N] [--after N] [--private | --public] [--json]
@@ -37,10 +37,14 @@ export const USAGE = `usage:
   memhole sync add-user <name> [--reset] [--data DIR] [--json]
   memhole mcp
   memhole index
-  memhole hooks [add|remove pi|opencode] [--json]
+  memhole recap < hook.json
+  memhole handles < hook.json
+  memhole compacted < hook.json
+  memhole pane [--port N] [--project FOLDER] [--agent claude|antigravity]
+  memhole hooks [add|remove pi|opencode|antigravity] [--json]
   memhole --version
 
-Searches your Claude Code, Codex, pi and opencode history by meaning and keyword. A hit shows
+Searches your Claude Code, Codex, pi, opencode and Antigravity history by meaning and keyword. A hit shows
 a snippet; "memhole zoom <id>" prints the full turn with the turns around it. "memhole repeats"
 lists what you keep asking: the messages you typed, grouped by meaning, each group asked in
 three or more chats. With ids it prints those groups in full, and --after takes the value a
@@ -100,9 +104,13 @@ indexes new chats in the background, syncs when this machine is logged in, and r
 once; a request made while indexing runs is kept and runs next. "memhole hooks add pi" puts a
 small add-on in pi's extensions folder that runs memhole index after every reply, as the
 plugin does for Claude Code and Codex; "hooks add opencode" does the same for opencode,
-"hooks remove" takes one away, and alone it shows which are on. A query that starts with
-"zoom", "repeats", "saved", "setup", "folders", "config", "rm", "hide", "private", "sync", "mcp", "index"
-or "hooks" is a search unless it is one of the forms above; "--" also ends flag parsing.`;
+"hooks add antigravity" writes an agy plugin that also gives agy the tools and, as each
+chat starts, "memhole recap": the last chat in that folder, read from the hook JSON on
+standard input, "memhole handles": what each @mem handle in a prompt points at, and "memhole compacted": the
+memory searches the last agy compaction of the chat dropped. "memhole pane" serves the repeats inbox (Drafts,
+In use and Stash) as a web page on 127.0.0.1, which the agy plugin shows beside the chat; run by hand, it opens in the browser and saves for Claude Code unless --agent names antigravity. "hooks remove" takes one away, and alone it shows which are on. A query that starts with
+"zoom", "repeats", "saved", "setup", "folders", "config", "rm", "hide", "private", "sync", "mcp", "index", "recap",
+"handles", "compacted", "pane" or "hooks" is a search unless it is one of the forms above; "--" also ends flag parsing.`;
 
 export function earlyCommand(argv: string[]): "help" | "version" | null {
   let help = false;

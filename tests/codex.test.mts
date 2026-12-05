@@ -9,6 +9,7 @@ const root = mkdtempSync(join(tmpdir(), 'mem-codex-'));
 process.env.MEMHOLE_CONFIG = join(root, 'config.json');
 process.env.MEMHOLE_DB = join(root, 'index.db');
 process.env.CODEX_HOME = join(root, 'codex');
+process.env.MEMHOLE_ANTIGRAVITY_HOME = join(root, 'agy');
 process.env.PI_CODING_AGENT_SESSION_DIR = join(root, 'pi');
 process.env.OPENCODE_DB = join(root, 'opencode.db');
 process.env.CLAUDE_PROJECTS_DIR = join(root, 'empty');

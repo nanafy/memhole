@@ -14,7 +14,7 @@ assert(abi && abi!==process.versions.modules,`MEMHOLE_SECOND_NODE must have anot
 const root=mkdtempSync(join(tmpdir(),'two node ')),plugin=join(root,'plugin'),home=join(root,'data');
 const env={...process.env,MEMHOLE_HOME:home,MEMHOLE_DB:join(home,'memory.db'),MEMHOLE_CONFIG:join(home,'config.json'),
  CLAUDE_HOME:join(root,'claude'),CLAUDE_PROJECTS_DIR:join(root,'claude/projects'),CODEX_HOME:join(root,'codex'),
- PI_CODING_AGENT_SESSION_DIR:join(root,'pi'),OPENCODE_DB:join(root,'opencode.db'),MEMHOLE_EMBED_MODEL:'embeddinggemma-300m',MEMSEARCH_IDLE_MS:'500'};
+ MEMHOLE_ANTIGRAVITY_HOME:join(root, 'agy'), PI_CODING_AGENT_SESSION_DIR:join(root, 'pi'),OPENCODE_DB:join(root,'opencode.db'),MEMHOLE_EMBED_MODEL:'embeddinggemma-300m',MEMSEARCH_IDLE_MS:'500'};
 for(const name of Object.keys(env))if(name.startsWith('MEMORY_'))delete env[name];
 mkdirSync(home);writeFileSync(env.MEMHOLE_CONFIG,JSON.stringify({index:{agents:['claude'],tools:[],gpu:'off',folders:[]}}));
 process.env.MEMHOLE_HOME=home;

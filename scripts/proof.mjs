@@ -21,7 +21,7 @@ const projects = join(work, "projects");
 const prefix = join(work, "prefix");
 mkdirSync(home, { recursive: true });
 
-const env = { ...process.env, MEMHOLE_HOME: home, CLAUDE_PROJECTS_DIR: projects, CODEX_HOME: join(work, "codex"), PI_CODING_AGENT_SESSION_DIR: join(work, "pi"), OPENCODE_DB: join(work, "opencode.db"), EMBED_BACKEND: "onnx", ONNXRUNTIME_NODE_INSTALL: "skip" };
+const env = { ...process.env, MEMHOLE_HOME: home, CLAUDE_PROJECTS_DIR: projects, CODEX_HOME: join(work, "codex"), MEMHOLE_ANTIGRAVITY_HOME: join(work, "agy"), PI_CODING_AGENT_SESSION_DIR: join(work, "pi"), OPENCODE_DB: join(work, "opencode.db"), EMBED_BACKEND: "onnx", ONNXRUNTIME_NODE_INSTALL: "skip" };
 delete env.MEMHOLE_DB; delete env.MEMORY_DB;
 delete env.MEMHOLE_CONFIG; delete env.MEMORY_SEARCH_CONFIG;
 delete env.ONNX_CACHE_DIR;
@@ -164,7 +164,7 @@ if (nodeOk) {
   const inst = run("npm", ["install", "--prefix", inspDir, INSPECTOR], { stdio: "inherit" });
   check("install the Inspector", inst.status === 0);
   const inspector = join(inspDir, "node_modules", "@modelcontextprotocol", "inspector", "clients", "launcher", "build", "index.js");
-  const vars = ["MEMHOLE_HOME", "CLAUDE_PROJECTS_DIR", "CODEX_HOME", "PI_CODING_AGENT_SESSION_DIR", "OPENCODE_DB", "EMBED_BACKEND"].flatMap((k) => ["-e", `${k}=${env[k]}`]);
+  const vars = ["MEMHOLE_HOME", "CLAUDE_PROJECTS_DIR", "CODEX_HOME", "PI_CODING_AGENT_SESSION_DIR", "MEMHOLE_ANTIGRAVITY_HOME", "OPENCODE_DB", "EMBED_BACKEND"].flatMap((k) => ["-e", `${k}=${env[k]}`]);
   for (const [label, server] of [["plugin launcher", [process.execPath, join(root, "scripts", "launch-mcp.mjs")]], ["memhole mcp", [process.execPath, entry, "mcp"]]]) {
     const inspect = (...args) => {
       const r = run(process.execPath, [inspector, "--cli", ...server, ...vars, ...args, "--format", "json"], { timeout: 5 * 60 * 1000 });

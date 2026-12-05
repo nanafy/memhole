@@ -3,6 +3,17 @@
 What changed in each release of memhole (mem before 1.7.0), newest first. Each release tag publishes
 its section here as the GitHub release notes.
 
+## 1.11.0 (2026-12-05)
+
+- **memhole works in Antigravity CLI (agy).** It reads agy chats, and `memhole hooks add antigravity` gives agy a plugin: the search tools, the last chat in that folder as each chat starts, and indexing after every reply. (#515, #516)
+- **agy gets memhole's skills, `@mem` references and the reminder to search memory first.** (#517, #518)
+- **Forget works in agy.** It removes a whole chat, along with the title, first message and id that agy keeps in its own files. (#520, #522, #525)
+- **After agy shortens a long chat, the next reply gets back the memhole searches the summary dropped.** (#526)
+- **A repeat saved from agy lands in agy's own skill and rule folders.** (#529)
+- **agy has a repeats side pane.** It holds the drafts to save as a skill or a rule, and the skills and rules in use. In terminal agy, `memhole pane --agent antigravity` opens it in a browser. (#530, #532)
+- **The repeats inbox opens in a browser from Claude Code too.** Run `memhole pane`, or ask Claude to show the inbox in a browser. It opens in your default browser, and a Save lands in Claude Code's folders. (#539)
+- **memhole has a new icon.** (#513)
+
 ## 1.10.1 (2026-12-03)
 
 - **Delete one topic and keep the chat.** Ask Claude to forget everything about a topic in the chat you are in. It lists what it found, deletes those parts after your yes, and you go on in the same chat. (#509)

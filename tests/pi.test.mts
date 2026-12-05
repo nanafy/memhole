@@ -14,6 +14,7 @@ process.env.CLAUDE_PROJECTS_DIR = join(root, "projects");
 process.env.CODEX_HOME = join(root, "codex");
 process.env.PI_CODING_AGENT_DIR = join(root, "pi");
 delete process.env.PI_CODING_AGENT_SESSION_DIR;
+process.env.MEMHOLE_ANTIGRAVITY_HOME = join(root, "agy");
 process.env.MEMHOLE_DB = join(root, "index.db");
 cpSync(join(import.meta.dirname, "fixture", "pi", "sessions"), join(root, "pi", "sessions"), { recursive: true });
 

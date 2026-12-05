@@ -1,16 +1,12 @@
 import Database from 'better-sqlite3';
 import * as sqliteVec from 'sqlite-vec';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { spawnSync } from 'node:child_process';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { getConfig, readIndexSettings } from '../core/config.ts';
 import { SqliteBackend } from '../core/backend.ts';
 import { currentGate } from '../core/visibility.ts';
-import { projectKey } from '../core/harnesses.ts';
-import { resolveProjectKeys } from '../core/projects.ts';
-import { readUserConfigOrNull } from '../core/user-config.mjs';
+import { sessionRecap } from '../core/session-recap.ts';
 import { readCodexContext, isMemTool, codexPath } from '../core/codex-context.mjs';
 import { codexInput, codexOutput } from '../core/codex-tools.ts';
 import { redactSecrets } from '../core/redact.ts';
@@ -95,27 +91,7 @@ try {
    if(visible.size){console.log('Memory evidence retained across compaction (zoom before relying on it):');
      for(const id of ids)if(visible.has(id)){const r=be.getDoc(id);if(r)console.log(`@mem:${id} ${r.ts??''} ${r.text.slice(0,240).replace(/\s+/g,' ')}`);}}
  } else if(hook.hook_event_name==='SessionStart'){
-   const keys=resolveProjectKeys(be.distinctProjects(),projectKey(hook.cwd)).keys;
-   if(keys.length){
-     const previous=db.prepare(`SELECT session_id,MAX(ts) recent FROM docs WHERE project IN (${keys.map(()=>'?').join(',')}) AND session_id IS NOT NULL AND session_id<>? AND kind='conversation' GROUP BY session_id ORDER BY recent DESC LIMIT 1`).get(...keys,hook.session_id) as {session_id:string}|undefined;
-     if(previous){
-       const rows=db.prepare("SELECT id,role,ts,text FROM docs WHERE session_id=? AND kind='conversation' ORDER BY ts,id").all(previous.session_id) as {id:number;role:string;ts:string;text:string}[];
-       const allowed=gate.visible(rows.map(r=>r.id));const turns=rows.filter(r=>allowed.has(r.id));
-       if(turns.length){
-         let dump='';
-         try{
-           const dumpDir=join(tmpdir(),'codex-last-session');mkdirSync(dumpDir,{recursive:true});
-           dump=join(dumpDir,projectKey(hook.cwd)+'.md');
-           writeFileSync(dump,turns.map(r=>`## ${r.ts} ${r.role} @mem:${r.id}\n\n${r.text}\n`).join('\n'));
-         }catch{dump=''}
-         console.log(`Previous session ${previous.session_id}: ${turns.length} visible turns.`+(dump?` Full chronological dump: ${dump}`:''));
-         for(const r of turns.slice(-8))console.log(`@mem:${r.id} ${r.ts} ${r.role}: ${r.text.slice(0,240).replace(/\s+/g,' ')}`);
-       }
-     }
-   }
-   const git=spawnSync('git',['status','--short','--branch'],{cwd:hook.cwd,encoding:'utf8',timeout:1000,windowsHide:true});
-   if(git.status===0)console.log('Current git state:\n'+git.stdout.slice(0,1200));
-   if(!readUserConfigOrNull()?.index)console.log('memhole setup is not complete; use /memhole:setup to choose indexing preferences.');
+   for(const line of sessionRecap(db,be,gate,hook.cwd,hook.session_id,'codex'))console.log(line);
  }
 } finally {be.close()}
 process.exit(0);

@@ -1,13 +1,12 @@
 import { existsSync, mkdirSync, readdirSync, rmdirSync, rmSync } from "node:fs";
-import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { places } from "./agent-places.ts";
 import { expandHome } from "./config.ts";
 import { renameRetrying } from "./rename.mjs";
 import { beamPath } from "./repeat-beam.ts";
 import type { Kind } from "./repeat-drafts.ts";
 import type { RepeatMark } from "./repeat-marks.ts";
 import { asksSince, type Group, type RepeatsList } from "./repeats.ts";
-import { settingText } from "./settings.ts";
 import { WORKSPACE } from "./setup.ts";
 
 export type Place = { kind: Kind; scope: string; dir: string };
@@ -19,14 +18,14 @@ const ORDER: readonly Kind[] = ["workflow", "rule", "note"];
 export const samePath = (path: string) => (process.platform === "win32" ? resolve(path).toLowerCase() : resolve(path));
 
 export function savedPlaces(cwd: string): Place[] {
-  const claude = settingText("claudeHome") ?? join(homedir(), ".claude"), here = join(cwd, ".claude");
+  const p = places();
   const every: Place[] = [
-    { kind: "workflow", scope: EVERY, dir: join(claude, "skills") },
-    { kind: "rule", scope: EVERY, dir: join(claude, "rules") },
+    { kind: "workflow", scope: EVERY, dir: p.skills },
+    { kind: "rule", scope: EVERY, dir: p.rules },
     { kind: "note", scope: EVERY, dir: expandHome(WORKSPACE) },
   ];
-  if (samePath(here) === samePath(claude)) return every;
-  return [...every, { kind: "workflow", scope: resolve(cwd), dir: join(here, "skills") }, { kind: "rule", scope: resolve(cwd), dir: join(here, "rules") }];
+  if (samePath(p.projectSkills(cwd)) === samePath(p.skills)) return every;
+  return [...every, { kind: "workflow", scope: resolve(cwd), dir: p.projectSkills(cwd) }, { kind: "rule", scope: resolve(cwd), dir: p.projectRules(cwd) }];
 }
 
 export const OFF = "memhole-disabled";

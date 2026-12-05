@@ -16,6 +16,7 @@ export type MemoryConfig = {
   piHome: string;
   piSessionsDir: string;
   opencodeDb: string;
+  antigravityHome: string;
   historyFile: string;
   embedUrl: string;
   embedPort: number;
@@ -154,6 +155,7 @@ export function getConfig(): MemoryConfig {
     piHome,
     piSessionsDir: piDir("piSessionsDir") ?? join(piHome, "sessions"),
     opencodeDb: opencodeDbPath(settingText("opencodeDb")),
+    antigravityHome: settingText("antigravityHome") ?? join(homedir(), ".gemini", "antigravity-cli"),
     historyFile: settingText("historyFile") ?? join(claudeHome, "history.jsonl"),
     embedUrl,
     embedPort,

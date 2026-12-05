@@ -12,7 +12,7 @@ import {TOOL_NAMES} from '../core/names.mjs';
 const root=mkdtempSync(join(tmpdir(),'codex bundle ')),bundle=join(root,'codex/plugin'),claude=join(root,'claude/plugin'),home=join(root,'data');
 const env={...process.env,MEMHOLE_HOME:home,MEMHOLE_DB:join(home,'memory.db'),MEMHOLE_CONFIG:join(home,'config.json'),
  CLAUDE_HOME:join(root,'claude'),CLAUDE_PROJECTS_DIR:join(root,'claude/projects'),CODEX_HOME:join(root,'codex'),
- PI_CODING_AGENT_SESSION_DIR:join(root,'pi'),OPENCODE_DB:join(root,'opencode.db'),MEMHOLE_EMBED_MODEL:'embeddinggemma-300m',MEMSEARCH_IDLE_MS:'500'};
+ MEMHOLE_ANTIGRAVITY_HOME:join(root, 'agy'), PI_CODING_AGENT_SESSION_DIR:join(root, 'pi'),OPENCODE_DB:join(root,'opencode.db'),MEMHOLE_EMBED_MODEL:'embeddinggemma-300m',MEMSEARCH_IDLE_MS:'500'};
 mkdirSync(home);writeFileSync(env.MEMHOLE_CONFIG,JSON.stringify({index:{agents:['codex'],tools:[],gpu:'off',folders:[]}}));
 process.env.MEMHOLE_HOME=home;
 const {EMBED_MODELS,RERANK,onnxWeightPath,onnxTokenizerPath}=await import('../core/models.ts');

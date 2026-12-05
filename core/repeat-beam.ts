@@ -1,16 +1,15 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { AGY_RULE_HEAD, places, ruleText } from "./agent-places.ts";
 import { renameRetrying } from "./rename.mjs";
 import type { RepeatMark } from "./repeat-marks.ts";
 import { asksSince, cut, type Group } from "./repeats.ts";
-import { settingText } from "./settings.ts";
 
 export const BEAM_MARK = "<!-- memhole:repeats. memhole rewrites this file after each verdict on a repeats group, so edit the saved files and not this one. -->";
 export const BEAM_LINES = 10;
 const INTRO = "Each line is an ask that came back in three or more chats and was saved as a skill, a rule or a note. Use the saved file before the person has to ask again. Where a line says it was asked again, the saved file did not stop the ask. A file inside one project's folder applies in that project only.";
 
-export const beamPath = (claudeHome = settingText("claudeHome") ?? join(homedir(), ".claude")) => join(claudeHome, "rules", "repeats.md");
+export const beamPath = (rules = places().rules) => join(rules, "repeats.md");
 
 export function label(target: string): string {
   let text: string;
@@ -37,8 +36,9 @@ export function beamText(groups: Group[], marks: ReadonlyMap<string, RepeatMark>
 
 export function writeBeam(groups: Group[], marks: ReadonlyMap<string, RepeatMark>, path = beamPath()): string {
   if (!existsSync(dirname(dirname(path)))) return "";
-  const text = beamText(groups, marks), had = existsSync(path) ? readFileSync(path, "utf8") : null;
-  if (had !== null && !had.startsWith(BEAM_MARK)) return `${path} is not memhole's file, so it was left as it is.`;
+  const body = beamText(groups, marks), text = body === null ? null : ruleText(body);
+  const had = existsSync(path) ? readFileSync(path, "utf8") : null;
+  if (had !== null && !had.startsWith(BEAM_MARK) && !had.startsWith(AGY_RULE_HEAD + BEAM_MARK)) return `${path} is not memhole's file, so it was left as it is.`;
   if (text === null) {
     if (had !== null) rmSync(path);
     return had === null ? "" : `Removed ${path}: no saved repeat is left to list.`;
@@ -48,5 +48,5 @@ export function writeBeam(groups: Group[], marks: ReadonlyMap<string, RepeatMark
     writeFileSync(`${path}.${process.pid}.tmp`, text);
     renameRetrying(`${path}.${process.pid}.tmp`, path);
   }
-  return `${path} lists the saved repeats for every Claude Code session.`;
+  return `${path} lists the saved repeats for every ${places().agent === "antigravity" ? "agy chat" : "Claude Code session"}.`;
 }

@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  Search the saved text of your Claude Code, Codex, pi and opencode chats, with the original words and dates.<br>
+  Search the saved text of your Claude Code, Codex, pi, opencode and Antigravity chats, with the original words and dates.<br>
   On your own machine. No account, no API key.
 </p>
 
@@ -83,6 +83,7 @@ way it ships.
 | **Codex** | plugin, plus its hooks once you trust them | 11 of the 12 memory tools, the timeline, and six skills including checkpoint, save, repeats and search |
 | **pi** | `memhole mcp` and `memhole hooks add pi` | the same tools, indexed after every reply |
 | **opencode** | `memhole mcp` and `memhole hooks add opencode` | the same tools, indexed after every reply |
+| **Antigravity CLI (agy)** | `memhole hooks add antigravity` | the same tools, the last chat in that folder as each chat starts, five skills, `@mem` references and a repeats side pane |
 | **Cursor and anything that takes an MCP server** | `memhole mcp` | the same search tools |
 | **Your terminal** | `memhole "what did we decide about the cache"` | the same index, from a shell |
 
@@ -91,20 +92,20 @@ way it ships.
 All connected agents search the same local index, including supported agents' chats, notes and PDFs.
 Reading an agent's saved chats and adding features inside that agent are separate capabilities.
 
-| Feature | Claude Code | Codex | pi / opencode | Other MCP clients |
-|---|---|---|---|---|
-| The 12 memory tools | Yes | All but `memory_forget` | All but `memory_forget`, through MCP | Through MCP; client must expose the tools |
-| Reads this agent's saved chats | Yes | Yes | Yes, both readers | No reader for other agents |
-| Indexes after replies | Plugin; every reply on 2.1.287+ | Trusted hooks | Install the indexing add-on | At MCP startup or run `memhole index` |
-| Previous-session timeline | Yes | Trusted startup hook | No automatic injection | No automatic injection |
-| Restores memory references after compaction | Yes | Trusted hooks | No | No |
-| Numeric and quoted `@mem:` prompt references | 2.1.287+ | Trusted prompt hook; tool fallback on deadline | Use the memory tools | Use the memory tools |
-| Bundled setup, private, checkpoint, save, repeats and search skills | Yes | Yes | No bundled skills | No bundled skills |
-| Repeats tools and saved files through the CLI | Yes | Yes | Yes | Yes |
-| Repeats inbox | Pane with automatic drafting on 2.1.287+ | On-demand drafting and review in chat, reminders with trusted hooks | Shared MCP tools | Shared MCP tools |
-| Search pane and saved-files pane | 2.1.287+ | Results in chat | Results through tools | Results through tools |
-| Memory-usage indication | 2.1.287+ footer | Trusted Stop hook | No | No |
-| Removes a turn from its original chat file | Yes | Index-only deletion | Index-only deletion, with sync on | No reader |
+| Feature | Claude Code | Codex | Antigravity CLI | pi / opencode | Other MCP clients |
+|---|---|---|---|---|---|
+| The 12 memory tools | Yes | All but `memory_forget` | Yes; forget takes a whole chat | All but `memory_forget`, through MCP | Through MCP; client must expose the tools |
+| Reads this agent's saved chats | Yes | Yes | Yes | Yes, both readers | No reader for other agents |
+| Indexes after replies | Plugin; every reply on 2.1.287+ | Trusted hooks | Plugin | Install the indexing add-on | At MCP startup or run `memhole index` |
+| Previous-session timeline | Yes | Trusted startup hook | Plugin | No automatic injection | No automatic injection |
+| Restores memory references after compaction | Yes | Trusted hooks | Plugin | No | No |
+| Numeric and quoted `@mem:` prompt references | 2.1.287+ | Trusted prompt hook; tool fallback on deadline | Plugin | Use the memory tools | Use the memory tools |
+| Bundled setup, private, checkpoint, save, repeats and search skills | Yes | Yes | All but search | No bundled skills | No bundled skills |
+| Repeats tools and saved files through the CLI | Yes | Yes | Yes | Yes | Yes |
+| Repeats inbox | Pane with automatic drafting on 2.1.287+ | On-demand drafting and review in chat, reminders with trusted hooks | Side pane; new repeats are sorted by the repeats skill | Shared MCP tools | Shared MCP tools |
+| Search pane and saved-files pane | 2.1.287+ | Results in chat | Saved files in the side pane; results in chat | Results through tools | Results through tools |
+| Memory-usage indication | 2.1.287+ footer | Trusted Stop hook | No | No | No |
+| Removes a turn from its original chat file | Yes | Index-only deletion | Whole chats, with their traces in agy's own files | Index-only deletion, with sync on | No reader |
 
 **What has been tested:** Claude Code has plugin/mod tests and daily use. See [Codex status](#codex-status)
 for Windows checks of the installed plugin, the repeats inbox, and trusted lifecycle hooks.
@@ -185,7 +186,16 @@ for your agent once:
 ```bash
 memhole hooks add pi         # a pi extension, in ~/.pi/agent/extensions
 memhole hooks add opencode   # an opencode plugin, in ~/.config/opencode/plugins
+memhole hooks add antigravity  # an agy plugin, in ~/.gemini/config/plugins
 ```
+
+The agy plugin also adds `memhole mcp` as agy's tool server, and as each agy chat starts it gives the
+model the last chat in that folder and the git state, as Claude Code and Codex get them. It carries
+memhole's skills too: `setup`, `checkpoint`, `private`, `repeats` and `save`, the reminder to search memory
+first, and `@mem:123` and `@mem:"words"` in a prompt, as Claude Code has them. After agy shortens a long chat,
+the next reply gets the memhole searches the summary dropped. Its side pane, **memhole repeats**, holds what
+you keep asking as drafts to save as a skill or a rule, with the skills and rules in use; a save lands in
+agy's own skill and rule folders. In terminal agy, open it in a browser with `memhole pane --agent antigravity`.
 
 Restart the agent, or run `/reload` in pi. After each reply it runs `memhole index`, which indexes the new
 chat in the background and syncs when this machine is logged in. `memhole hooks` shows which are on, and

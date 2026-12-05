@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { ruleText } from "./agent-places.ts";
 import { draftsDir, dropDraft, keepDraft, readDraft, savePath, type Kind } from "./repeat-drafts.ts";
 import { dropUnclaimedDraft, editMarks, liveMarks, marksPath, readMarks } from "./repeat-marks.ts";
 import { configHome, withConfigLock } from "./user-config.mjs";
@@ -44,7 +45,7 @@ export function answerOffer(key: string, verb: AnswerVerb, home = configHome(), 
       }
       const to = savePath(draft.kind, draft.name);
       mkdirSync(dirname(to), { recursive: true });
-      try { writeFileSync(to, draft.text, { flag: "wx" }); } catch (e) {
+      try { writeFileSync(to, draft.kind === "rule" ? ruleText(draft.text) : draft.text, { flag: "wx" }); } catch (e) {
         throw new Error((e as NodeJS.ErrnoException).code === "EEXIST" ? `${to} already exists, and a save never writes over a file` : (e as Error).message);
       }
       f.marks[key] = { verdict: "saved", at, target: to, ...from(draft.kind) };

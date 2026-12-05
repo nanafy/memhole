@@ -10,6 +10,7 @@ process.env.MEMHOLE_HOME = root;
 process.env.MEMHOLE_CONFIG = cfgPath;
 process.env.CLAUDE_PROJECTS_DIR = join(root, "projects");
 process.env.CODEX_HOME = join(root, "codex");
+process.env.MEMHOLE_ANTIGRAVITY_HOME = join(root, "agy");
 process.env.PI_CODING_AGENT_SESSION_DIR = join(root, "pi");
 process.env.OPENCODE_DB = join(root, "opencode.db");
 mkdirSync(process.env.CLAUDE_PROJECTS_DIR, { recursive: true });

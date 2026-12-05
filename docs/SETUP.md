@@ -265,7 +265,9 @@ them to zoom into.
 beside them; `codex` reads `$CODEX_HOME/sessions` and `archived_sessions` (default `~/.codex`); `pi` reads
 `$PI_CODING_AGENT_SESSION_DIR`, else `$PI_CODING_AGENT_DIR/sessions` (default `~/.pi/agent/sessions`); `opencode`
 reads the database `$OPENCODE_DB` names, else `opencode.db` in `$XDG_DATA_HOME/opencode` (default
-`~/.local/share/opencode`). Every row carries `docs.agent`, and the vector index carries it too, so `agent=` filters
+`~/.local/share/opencode`); `antigravity` reads each chat's `brain/<chat id>/.system_generated/logs/transcript_full.jsonl`
+under `$MEMHOLE_ANTIGRAVITY_HOME` (default `~/.gemini/antigravity-cli`), the log agy's hooks docs name as the chat's
+transcript. Every row carries `docs.agent`, and the vector index carries it too, so `agent=` filters
 inside retrieval. A Codex fork copies its parent's turns into the new file, so Codex rows are hashed
 with the chain of messages before them and a copy is not indexed twice. A pi fork copies its parent's
 lines with their times, so a pi row is hashed with its line's time, role and tool call, and pi keeps every
@@ -274,7 +276,10 @@ it moves the sessions, set `piSessionsDir`. An opencode fork copies every messag
 and gives each part a new id, so an opencode row is hashed with its message's time, role and tool call.
 The opencode database is one file that holds every chat, so the reader lists its sessions (`units`) and
 each session has its own mark; a WAL write leaves the file's size and time unchanged, so a whole-file
-mark would miss it.
+mark would miss it. agy keeps no folder in its log, so an agy row's project is the chat's first workspace
+folder in agy's own `conversation_summaries.db`. A reply's tool outputs follow it in call order, so they pair
+with its calls by order. An agy row is hashed with its chat, step and type, so a rewound step that gets new
+text is kept beside the old one.
 
 **Tool output.** Every tool result is stored as a `kind='tool'` row. Only the tools picked in
 `config.json` `index.tools` are embedded, and they go into their own tables, `vec_tool` and

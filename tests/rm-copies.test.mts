@@ -10,7 +10,7 @@ const saved = join(proj, S, "tool-results");
 for (const d of [saved, join(root, "sessions"), join(root, "paste-cache")]) mkdirSync(d, { recursive: true });
 writeFileSync(join(root, "config.json"), "{}");
 Object.assign(process.env, { MEMHOLE_HOME: root, MEMHOLE_CONFIG: join(root, "config.json"), MEMHOLE_DB: join(root, "index.db"), CLAUDE_HOME: root, CLAUDE_PROJECTS_DIR: projects,
-  CODEX_HOME: join(root, "codex"), PI_CODING_AGENT_SESSION_DIR: join(root, "pi"), OPENCODE_DB: join(root, "opencode.db") });
+  CODEX_HOME: join(root, "codex"), MEMHOLE_ANTIGRAVITY_HOME: join(root, "agy"), PI_CODING_AGENT_SESSION_DIR: join(root, "pi"), OPENCODE_DB: join(root, "opencode.db") });
 (globalThis as any).fetch = async (_url: string, init: { body: string }) => {
   const inputs: string[] = JSON.parse(init.body).input;
   return { ok: true, status: 200, json: async () => ({ data: inputs.map((s) => ({ embedding: Array.from(fakeEmbed(s)) })) }) } as unknown as Response;

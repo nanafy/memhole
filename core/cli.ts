@@ -7,7 +7,7 @@ import { VERDICTS } from "./repeat-marks.ts";
 import { openFile } from "./repeat-drafts.ts";
 import { ANSWERS, OFFER_KINDS, answerOffer, draftOffer, isMarkKey, type AnswerVerb } from "./repeat-answer.ts";
 import { claimCheck } from "./repeat-due.ts";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { text as readAll } from "node:stream/consumers";
 import { GPU_MODES, MAX_KEEP_DAYS, getConfig, hasIndexSettings, isAbsoluteFolder, isGpuAbove, isGpuMode, isKeepDays, readIndexSettings, readRawFolders, sameFolder } from "./config.ts";
 import { projectKey } from "./harnesses.ts";
@@ -44,6 +44,10 @@ export type Cli =
   | { cmd: "sync"; verb: SyncVerb; arg: string; flags: Record<string, string | true>; json: boolean }
   | { cmd: "mcp" }
   | { cmd: "index" }
+  | { cmd: "recap" }
+  | { cmd: "handles" }
+  | { cmd: "compacted" }
+  | { cmd: "pane"; port?: number; project?: string; agent?: "claude" | "antigravity" }
   | { cmd: "hooks"; verb: "list" | "add" | "remove"; agent: AddonAgent | ""; json: boolean }
   | { cmd: "help" }
   | { cmd: "version" };
@@ -194,11 +198,21 @@ export function parseArgs(argv: string[]): Cli {
   }
   if (!literal && words.length === 1 && words[0] === "mcp" && flags.size === 0) return { cmd: "mcp" };
   if (!literal && words.length === 1 && words[0] === "index" && flags.size === 0) return { cmd: "index" };
+  if (!literal && words.length === 1 && words[0] === "recap" && flags.size === 0) return { cmd: "recap" };
+  if (!literal && words.length === 1 && words[0] === "handles" && flags.size === 0) return { cmd: "handles" };
+  if (!literal && words.length === 1 && words[0] === "compacted" && flags.size === 0) return { cmd: "compacted" };
+  if (!literal && words.length === 1 && words[0] === "pane" && [...flags.keys()].every((f) => ["port", "project", "agent"].includes(f))) {
+    const port = flags.has("port") ? Number(flags.get("port")) : undefined;
+    if (port !== undefined && !(Number.isInteger(port) && port >= 0 && port < 65536)) throw new Error("pane needs --port to be a port number, e.g. memhole pane --port 4777");
+    const project = flags.get("project"), agent = flags.get("agent");
+    if (agent !== undefined && agent !== "claude" && agent !== "antigravity") throw new Error("pane needs --agent to be claude or antigravity");
+    return { cmd: "pane", ...(port === undefined ? {} : { port }), ...(typeof project === "string" ? { project: resolve(project) } : {}), ...(agent ? { agent } : {}) };
+  }
   if (!literal && words[0] === "hooks" && words.length === 1) return { cmd: "hooks", verb: "list", agent: "", json };
   if (!literal && words[0] === "hooks" && (words[1] === "add" || words[1] === "remove")) {
     const agent = words[2] ?? "";
     if (words.length !== 3 || !isAddonAgent(agent)) {
-      throw new Error(`hooks ${words[1]} takes pi or opencode, e.g. memhole hooks ${words[1]} pi; Claude Code and Codex get theirs from the memhole plugin`);
+      throw new Error(`hooks ${words[1]} takes pi, opencode or antigravity, e.g. memhole hooks ${words[1]} pi; Claude Code and Codex get theirs from the memhole plugin`);
     }
     return { cmd: "hooks", verb: words[1] as "add" | "remove", agent, json };
   }
@@ -354,9 +368,93 @@ async function runFolders(cli: Extract<Cli, { cmd: "folders" }>): Promise<number
   return 0;
 }
 
+async function runRecap(): Promise<number> {
+  const { existsSync, readFileSync } = await import("node:fs");
+  let hook: any = null;
+  if (!process.stdin.isTTY) { try { hook = JSON.parse(readFileSync(0, "utf8")); } catch {} }
+  const cwd = typeof hook?.cwd === "string" ? hook.cwd : process.cwd();
+  const session = String(hook?.conversationId ?? hook?.session_id ?? "");
+  const { getConfig } = await import("./config.ts");
+  const { dbPath } = getConfig();
+  if (!existsSync(dbPath)) return 0;
+  const { default: Database } = await import("better-sqlite3");
+  const sqliteVec = await import("sqlite-vec");
+  const { SqliteBackend } = await import("./backend.ts");
+  const { currentGate } = await import("./visibility.ts");
+  const { sessionRecap } = await import("./session-recap.ts");
+  const db = new Database(dbPath, { readonly: true });
+  sqliteVec.load(db);
+  const be = new SqliteBackend(db);
+  try {
+    const gate = currentGate(be, false, cwd);
+    const lines = gate ? sessionRecap(db, be, gate, cwd, session, "memhole") : [];
+    if (lines.length) await emit(["memhole recap", ...lines].join("\n"));
+  } finally { be.close(); }
+  return 0;
+}
+
+async function runHandles(): Promise<number> {
+  const { readFileSync } = await import("node:fs");
+  const { spawnSync } = await import("node:child_process");
+  const { handles } = await import("./mem-handles.ts");
+  const { TRAIL_CHAT } = await import("./trail.ts");
+  let hook: any = null;
+  if (!process.stdin.isTTY) { try { hook = JSON.parse(readFileSync(0, "utf8")); } catch {} }
+  const found = handles(String(hook?.lastUserInput ?? hook?.prompt ?? ""));
+  if (!found.length) return 0;
+  const chat = String(hook?.conversationId ?? hook?.session_id ?? "");
+  const blocks = found.map((h) => {
+    const args = h.kind === "zoom" ? ["zoom", h.id] : ["--k", "5", "--", h.query];
+    const typed = h.kind === "zoom" ? `@mem:${h.id}` : `@mem:"${h.query}"`;
+    const r = spawnSync(process.execPath, [...process.execArgv, process.argv[1], ...args], {
+      encoding: "utf8", timeout: 25_000, windowsHide: true, env: { ...process.env, ...(chat ? { [TRAIL_CHAT]: chat } : {}) },
+    });
+    if (r.status === 0) return `mem: the person typed ${typed}; memhole returned:
+
+${r.stdout.trim()}`;
+    return `mem: ${typed} did not resolve: ${String(r.stderr ?? "").trim().split("\n").at(-1) || (r.error ? r.error.message : `exit ${r.status}`)}`;
+  });
+  await emit(["memhole handles", ...blocks].join("\n\n"));
+  return 0;
+}
+
+async function runCompacted(): Promise<number> {
+  const { readFileSync } = await import("node:fs");
+  const { getConfig } = await import("./config.ts");
+  const { agyDroppedSearches, render } = await import("./compact-list.mjs");
+  let hook: any = null;
+  if (!process.stdin.isTTY) { try { hook = JSON.parse(readFileSync(0, "utf8")); } catch {} }
+  const chat = String(hook?.conversationId ?? "");
+  if (!/^[0-9a-f-]{36}$/i.test(chat)) return 0;
+  let text = "";
+  try { text = readFileSync(join(getConfig().antigravityHome, "brain", chat, ".system_generated", "logs", "transcript_full.jsonl"), "utf8"); } catch { return 0; }
+  const rows: unknown[] = [];
+  for (const line of text.split("\n")) { try { rows.push(JSON.parse(line)); } catch {  } }
+  const context = render(agyDroppedSearches(rows));
+  if (context) await emit(["memhole compacted", context].join("\n"));
+  return 0;
+}
+
+async function runPane(cli: Extract<Cli, { cmd: "pane" }>): Promise<number> {
+  const { getConfig } = await import("./config.ts");
+  const [{ agyProject, startPane }, { randomUUID }, { openUrl }] = await Promise.all([import("./agy-pane.ts"), import("node:crypto"), import("./repeat-drafts.ts")]);
+  const env = process.env.ANTIGRAVITY_SIDECAR_WEB_PORT;
+  const agent = cli.agent ?? (env || process.env.MEMHOLE_SAVE_FOR === "antigravity" ? "antigravity" : "claude");
+  process.env.MEMHOLE_SAVE_FOR = agent;
+  const port = env ? Number(env) : cli.port ?? 0;
+  const project = cli.project ?? (agent === "antigravity" ? agyProject(getConfig().antigravityHome, process.env.ANTIGRAVITY_CONVERSATION_ID) : undefined) ?? process.cwd();
+  const server = await startPane({ port, project, agent, token: process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN ?? randomUUID() });
+  const at = server.address();
+  const url = `http://127.0.0.1:${typeof at === "object" && at ? at.port : port}/`;
+  await emit(`memhole pane: ${url} for ${project}`);
+  if (!env) openUrl(url);
+  await new Promise(() => {});
+  return 0;
+}
+
 async function runHooks(cli: Extract<Cli, { cmd: "hooks" }>): Promise<number> {
   const { ADDONS, addAddon, addonPath, addonState, removeAddon } = await import("./addons.ts");
-  const restart = (agent: AddonAgent) => (agent === "pi" ? "Restart pi, or run /reload in it" : "Restart opencode");
+  const restart = (agent: AddonAgent) => (agent === "pi" ? "Restart pi, or run /reload in it" : agent === "opencode" ? "Restart opencode" : "Start a new agy chat");
   if (cli.verb === "add") {
     const file = addAddon(cli.agent as AddonAgent);
     await emit(cli.json ? JSON.stringify({ agent: cli.agent, file, state: "on" })
@@ -546,6 +644,10 @@ export async function main(handlers: Handlers = {}): Promise<number | null> {
     await emit("indexing new chats in the background");
     return 0;
   }
+  if (cli.cmd === "recap") return runRecap();
+  if (cli.cmd === "handles") return runHandles();
+  if (cli.cmd === "compacted") return runCompacted();
+  if (cli.cmd === "pane") return runPane(cli);
   if (cli.cmd === "hooks") return runHooks(cli);
   if (cli.cmd === "sync") {
     if (handlers.sync) return handlers.sync(cli);

@@ -1,9 +1,8 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { places } from "./agent-places.ts";
 import { expandHome } from "./config.ts";
-import { settingText } from "./settings.ts";
 import { WORKSPACE } from "./setup.ts";
 import { configHome } from "./user-config.mjs";
 
@@ -16,9 +15,9 @@ const MAX_CHARS = 20_000;
 export const draftsDir = (home = configHome()) => join(home, "repeats-drafts");
 
 export function savePath(kind: Kind, name: string): string {
-  const claude = settingText("claudeHome") ?? join(homedir(), ".claude");
-  if (kind === "workflow") return join(claude, "skills", name, "SKILL.md");
-  return kind === "rule" ? join(claude, "rules", `${name}.md`) : join(expandHome(WORKSPACE), `${name}.md`);
+  const p = places();
+  if (kind === "workflow") return join(p.skills, name, "SKILL.md");
+  return kind === "rule" ? join(p.rules, `${name}.md`) : join(expandHome(WORKSPACE), `${name}.md`);
 }
 
 export function keepDraft(kind: string, name: string, text: string, home = configHome(), over?: string): string {
@@ -52,6 +51,14 @@ export function dropDraft(path: string, home = configHome()): void {
 
 export const opener = (path: string, platform = process.platform): string[] =>
   platform === "win32" ? ["notepad.exe", path] : platform === "darwin" ? ["open", "-t", path] : ["xdg-open", path];
+
+export const browser = (url: string, platform = process.platform): string[] =>
+  platform === "win32" ? ["rundll32.exe", "url.dll,FileProtocolHandler", url] : platform === "darwin" ? ["open", url] : ["xdg-open", url];
+
+export function openUrl(url: string): void {
+  const [cmd, ...args] = browser(url);
+  spawn(cmd, args, { detached: true, stdio: "ignore" }).on("error", () => undefined).unref();
+}
 
 export function openFile(path: string): void {
   const [cmd, ...args] = opener(path);
