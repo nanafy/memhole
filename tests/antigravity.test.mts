@@ -1,6 +1,7 @@
 import { appendFileSync, cpSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { pathToFileURL } from "node:url";
 import Database from "better-sqlite3";
 import * as sqliteVec from "sqlite-vec";
 import { fakeEmbed } from "./fixture/fake-encoder.mjs";
@@ -23,7 +24,8 @@ cpSync(log, join(root, "agy", "brain", CHAT, ".system_generated", "logs", "chunk
 cpSync(log, join(root, "agy", "brain", CHAT, ".system_generated", "logs", "transcript.jsonl"));
 const list = new Database(join(root, "agy", "conversation_summaries.db"));
 list.exec("CREATE TABLE conversation_summaries (conversation_id text PRIMARY KEY, workspace_uris text NOT NULL)");
-list.prepare("INSERT INTO conversation_summaries VALUES (?, ?)").run(CHAT, '["file:///C:/work/fruit"]');
+const WORKSPACE = join(root, "fruit");
+list.prepare("INSERT INTO conversation_summaries VALUES (?, ?)").run(CHAT, JSON.stringify([pathToFileURL(WORKSPACE).href]));
 list.close();
 
 (globalThis as any).fetch = async (_url: string, init: { body: string }) => {
@@ -49,7 +51,7 @@ await runIngest(quiet);
 const turns = docs("AND source='transcript'");
 const tools = docs("AND source='tool'");
 ok(turns.filter((t) => t.kind !== "injected").length === 4 && tools.length === 1, `4 turns and 1 tool row from one log, its copies left alone (${turns.length} turns, ${tools.length} tool rows)`);
-ok(turns.every((t) => t.session_id === CHAT && t.project === projectKey("C:\\work\\fruit")), "rows carry the chat id and the project of agy's first workspace folder");
+ok(turns.every((t) => t.session_id === CHAT && t.project === projectKey(WORKSPACE)), "rows carry the chat id and the project of agy's first workspace folder");
 ok(turns[0]?.role === "user" && turns[0].text === "Read notes.txt in this folder and tell me in one sentence what the capital of the fruit kingdom is.",
   "the user's turn is what they typed, without the time and settings agy wraps it in");
 ok(turns.some((t) => t.role === "assistant" && t.text === "Mango") && turns.some((t) => t.role === "user" && t.text.startsWith("Thanks. Now answer in one word")),

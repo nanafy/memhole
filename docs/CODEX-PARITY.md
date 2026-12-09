@@ -41,7 +41,7 @@ from the installed version; a journal entry alone is not proof of completion.
 
 ### Release verification on 2026-11-13
 
-This section is the record of the 1.9.1 checks. What works today is in [Codex status](../README.md#codex-status).
+This section is the record of the 1.9.1 checks. What works today is in [Codex status](REFERENCE.md#codex-status).
 
 The installed 1.9.1 compact bundle exposes all 11 tools and six skills. On November 12,
 all six trusted lifecycle events completed, including manual compaction and archive.

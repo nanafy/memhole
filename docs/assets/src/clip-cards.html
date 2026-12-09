@@ -1,0 +1,41 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700;800&family=Fragment+Mono&display=swap" rel="stylesheet" />
+<style>
+  :root { --hot: #FF8F3F; --night: #0B0C0F; --text: #EDE9E2; --dim: #8E8A83; --mono: 'Fragment Mono', ui-monospace, monospace; }
+  html, body { margin: 0; background: transparent; font-family: Sora, sans-serif; -webkit-font-smoothing: antialiased; }
+  .head { width: 880px; height: 78px; display: flex; align-items: center; justify-content: space-between; box-sizing: border-box; padding: 0 22px 0 20px; }
+  .head h1 { margin: 0; font-weight: 700; font-size: 35px; letter-spacing: -0.035em; color: var(--text); white-space: nowrap; }
+  .head h1 span, .card h1 span { background: var(--hot); color: #0E0D0C; padding: 0 0.12em; }
+  .head.fail h1 span { background: var(--text); }
+  .tag { font-family: var(--mono); font-size: 13px; letter-spacing: 0.16em; color: var(--hot); white-space: nowrap; }
+  .fail .tag { color: var(--dim); }
+  .badge { display: inline-block; font-family: var(--mono); font-size: 13px; letter-spacing: 0.08em; color: var(--hot); padding: 3px 8px; border: 1px solid rgba(255,143,63,0.6); background: var(--night); }
+  .card { width: 880px; height: 600px; background: var(--night); position: relative; overflow: hidden; }
+  .card .logo { position: absolute; left: 44px; top: 40px; display: flex; align-items: center; gap: 5px; font-weight: 700; font-size: 26px; letter-spacing: -0.04em; color: var(--text); }
+  .card .logo i { display: inline-block; width: 12px; height: 24px; background: var(--hot); }
+  .card .kick { position: absolute; left: 46px; font-family: var(--mono); font-size: 13px; letter-spacing: 0.16em; color: var(--dim); }
+  .card h1 { position: absolute; left: 44px; margin: 0; font-weight: 700; letter-spacing: -0.045em; line-height: 1.08; color: var(--text); }
+  .term { position: absolute; left: 44px; right: 44px; background: #0E0F12; border: 1px solid rgba(237,233,226,0.2); padding: 20px 24px; font-family: var(--mono); font-size: 22px; line-height: 1.75; color: var(--text); }
+  .term b { color: var(--hot); font-weight: 400; }
+  .foot { position: absolute; left: 46px; right: 46px; bottom: 34px; display: flex; justify-content: space-between; font-family: var(--mono); font-size: 13px; letter-spacing: 0.14em; color: var(--dim); }
+  .foot em { font-style: normal; color: var(--hot); }
+</style></head>
+<body>
+<div class="head fail" id="h1"><h1>Claude Code <span>forgets everything.</span></h1><div class="tag">WITHOUT MEMHOLE</div></div>
+<div class="head" id="h2"><h1>With memhole, <span>it remembers.</span></h1><div class="tag">WITH MEMHOLE</div></div>
+<div class="head" id="h3"><h1>Every reply, <span>auto-saved</span> to memhole.</h1><div class="tag">WITH MEMHOLE</div></div>
+<div class="head" id="h4"><h1>Tell Codex. <span>Claude Code knows.</span></h1><div class="tag">WITH MEMHOLE</div></div>
+<div id="x2" class="badge">x2</div>
+<div id="x3" class="badge">x3</div>
+<div class="card" id="turn">
+  <div class="kick" style="top: 196px">SAME QUESTION</div>
+  <h1 style="top: 228px; font-size: 76px">Now with<br><span>memhole.</span></h1>
+</div>
+<div class="card" id="end">
+  <div class="logo">memhole<i></i></div>
+  <h1 style="top: 124px; font-size: 66px">One memory.<br><span>Every coding agent.</span></h1>
+  <div class="term" style="top: 322px"><b>$</b> claude plugin marketplace add nanafy/memhole<br><b>$</b> claude plugin install memhole@nanafy</div>
+  <div class="foot"><span><em>MEMHOLE.DEV</em></span><span>ON YOUR MACHINE · NO ACCOUNT · NO API KEY</span></div>
+</div>
+</body></html>

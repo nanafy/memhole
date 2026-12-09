@@ -3,6 +3,27 @@
 The tools, the `memhole` command, every setting, and what each one decides. Moved here from the
 README, word for word.
 
+## Privacy
+
+- **It stays on your machine.** The index is one file in `~/.memhole`. It leaves only through sync, if you set sync up.
+- **No account, no API key, no usage data** sent anywhere.
+- **No AI rewrites your chats.** Search runs on your own CPU.
+- **A search result goes to the agent that asked**, and so to its model, like any file the agent reads.
+- **Once a week in Claude Code** (2.1.287 or newer), the asks you keep repeating go to your own Claude model, to draft a skill, a rule or a note. Private turns stay out of it.
+- **It goes online only to download:** its packages from npm (with the database engine's file from GitHub, and on Linux x64 GPU files from NuGet), its models from Hugging Face, and a llama.cpp build from GitHub to check for a GPU, unless you turn the GPU setting off. It also asks GitHub, through your own `gh`, when you look up a pull request.
+- **You decide what stays.** `memhole rm <id>` deletes a turn, `memhole hide <id>` keeps it out of search, and `memhole private ~/journal` keeps a whole folder's chats out of normal search.
+- **Sync runs on a server you host.** That server can read what it holds, so run it somewhere you trust.
+
+## What you get
+
+- **Search across every chat.** Vague questions and exact errors both land. Filter by project, agent or date.
+- **Your words, with dates.** Every hit is the exact turn and when it was said. No AI rewrites it.
+- **A head start on each session.** In Claude Code, Codex and Antigravity, a new session starts with a timeline of the last one.
+- **It notices what you keep asking.** Ask for the same thing in ten chats and it offers to save it as a skill, a rule or a note.
+- **Notes and PDFs too.** Point it at a folder (`memhole folders add "~/notes"`) or drop files in `~/mem`.
+- **Delete and hide.** `memhole rm <id>` removes a turn, `memhole hide <id>` keeps it out of search.
+- **Sync between your machines** through a server you run yourself.
+
 ## Tools
 
 - **`memory_search`** is a hybrid search (meaning and exact keyword) over the whole corpus. Filters:
@@ -78,6 +99,35 @@ A needle deep inside a long turn is scored on the passage that matched.
   GGUF file (set `llamaServerBin`). The same session then takes 5 seconds. The vectors from the two
   paths agree at cosine 0.988 on average (minimum 0.907 on a 1.8k-character passage). One index can
   hold vectors from both.
+
+## Features by agent
+
+All connected agents search the same local index, including supported agents' chats, notes and PDFs.
+Reading an agent's saved chats and adding features inside that agent are separate capabilities.
+
+| Feature | Claude Code | Codex | Antigravity CLI | pi / opencode | Other MCP clients |
+|---|---|---|---|---|---|
+| The 12 memory tools | Yes | All but `memory_forget` | Yes; forget takes a whole chat | All but `memory_forget`, through MCP | Through MCP; client must expose the tools |
+| Reads this agent's saved chats | Yes | Yes | Yes | Yes, both readers | No reader for other agents |
+| Indexes after replies | Plugin; every reply on 2.1.287+ | Trusted hooks | Plugin | Install the indexing add-on | At MCP startup or run `memhole index` |
+| Previous-session timeline | Yes | Trusted startup hook | Plugin | No automatic injection | No automatic injection |
+| Restores memory references after compaction | Yes | Trusted hooks | Plugin | No | No |
+| Numeric and quoted `@mem:` prompt references | 2.1.287+ | Trusted prompt hook; tool fallback on deadline | Plugin | Use the memory tools | Use the memory tools |
+| Bundled setup, private, checkpoint, save, repeats and search skills | Yes | Yes | All but search | No bundled skills | No bundled skills |
+| Repeats tools and saved files through the CLI | Yes | Yes | Yes | Yes | Yes |
+| Repeats inbox | Pane with automatic drafting on 2.1.287+ | On-demand drafting and review in chat, reminders with trusted hooks | Side pane; new repeats are sorted by the repeats skill | Shared MCP tools | Shared MCP tools |
+| Search pane and saved-files pane | 2.1.287+ | Results in chat | Saved files in the side pane; results in chat | Results through tools | Results through tools |
+| Memory-usage indication | 2.1.287+ footer | Trusted Stop hook | No | No | No |
+| Removes a turn from its original chat file | Yes | Index-only deletion | Whole chats, with their traces in agy's own files | Index-only deletion, with sync on | No reader |
+
+**What has been tested:** Claude Code has plugin/mod tests and daily use. See [Codex status](#codex-status)
+for Windows checks of the installed plugin, the repeats inbox, and trusted lifecycle hooks.
+For pi 1.4.0 and opencode 1.19.5, the October 31–November 1 runs exercised real programs on Windows
+and Linux (WSL): MCP search, saved-chat ingestion and the indexing add-ons. Those were short smoke
+chats with scripted model replies, not long working sessions. Their saved files also have repeatable
+[pi](../tests/pi.test.mts), [opencode](../tests/opencode.test.mts) and [add-on](../tests/addons.test.mts) tests.
+Other versions and native macOS pi/opencode runs have not been verified. Cursor and other MCP clients
+have connection examples, but no recorded native acceptance test here.
 
 ## The plugin in detail
 
@@ -188,6 +238,50 @@ it backs up the index once (`memory.db.pre-codex-rows.bak`), then embeds only th
 keeping their IDs, text and privacy rules. A failed repair costs the sweep one log line and is tried
 again at the next one. In a clone of the repo, `npm run migrate:codex-rows` counts what is left; add `-- --apply` to repair
 by hand. See [parity status](CODEX-PARITY.md) for test coverage and limits.
+
+### Codex status
+
+On Windows, the installed plugin smoke test with Codex CLI 0.171.0 loaded all six skills and
+11 MCP tools, read a synthetic index, and exercised staging, evidence, preview, save, dismiss, and
+undo in the repeats inbox. A separate packaged-hook fixture verified the repeats reminder after a
+completed sweep.
+
+Earlier Windows checks with Codex CLI 0.167.1 covered trusted lifecycle hooks, automatic indexing,
+private spans, prompt references, and manual compaction. See [Codex parity status](CODEX-PARITY.md)
+for the historical runs and what remains to verify.
+Codex marketplace installs use a compact plugin bundle. Dependencies and models are prepared
+outside it, so normal use leaves the approved bundle unchanged. New plugin versions still need
+the normal review in `/hooks`; installation does not grant hook trust.
+
+<details>
+<summary>The details: folders, session files, hooks and older versions</summary>
+
+Private folders need to know which folder a chat runs in, and the server itself runs from the plugin's
+folder. So it gets the folder from the trusted hooks or from the header Codex saves with each session,
+and a client can pass MCP roots too. For a throwaway chat with no roots and no trusted hooks, tell it
+with `memory_setup({workspacePath: "<absolute workspace path>"})`. If it can't tell, you get an error
+that says what to do, so it never quietly treats the plugin's folder as yours.
+
+Codex keeps normal chats in `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` and archived ones in
+`~/.codex/archived_sessions`. memhole reads both, and its own index lives at
+`~/.memhole/memory.db` (`~/.memory-search/memory.db` if you had memhole before 1.7.0). Compressed `.jsonl.zst` sessions get read when your Node has zstd built
+in (checked on Node 22.23.2). Older Node reports them as skipped.
+
+With trusted hooks, the prompt, Stop and SessionEnd hooks request background indexing, even while
+another writer is busy. A hook timeout or force-close can interrupt that request; the next server
+start catches up from the saved rollout.
+Codex caps SessionEnd at three seconds, so prompt and Stop hooks also request indexing during the chat.
+Indexing runs in the background, so new text can take a bit to show up.
+
+If you turn on app-output search, the trusted hooks also keep the nested MCP text that code mode leaves
+out of the rollout. That only starts once you turn it on, skips images and audio, and blanks secrets
+first if you asked for that. [Codex parity status](CODEX-PARITY.md) has how it's built and tested.
+
+Older versions stored some Codex assistant replies as harness text. The next sweep makes them
+searchable. It backs up the index once first (`memory.db.pre-codex-rows.bak`) and keeps their ids and
+text.
+
+</details>
 
 ### Upgrading
 
@@ -472,6 +566,15 @@ list of typed prompts (`history.jsonl`) with any text you pasted there. With syn
 mode means a session that runs inside a private folder, or `--private` on a search or a zoom. If
 `config.json` does not parse, search shows no results at all. An unread private list is not the same
 as an empty one.
+
+**Deleting a Codex, pi or opencode turn.** For Codex, pi and opencode, `rm` with sync enabled removes the turn from the index and syncs a
+tombstone. The original session file retains the text. Use `hide` to exclude a turn from search
+while keeping it in the index.
+
+To delete a Codex turn from this machine's index without sync, run
+`memhole rm <id> --codex-index-only`. It asks first (or pass `--yes`), doesn't touch the rollout,
+and keeps a tombstone so a later sweep can't bring the turn back. It refuses Claude ids. If sync is
+set up, the delete reaches your other machines too.
 
 Inside a chat, the `memory_private` tool marks it. `chat` marks the whole session. `start` marks
 everything from the message before the call until an `end`. Claude calls the tool by itself when a
