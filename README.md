@@ -22,12 +22,14 @@
 <p align="center">
   memhole saves every chat by itself, on your machine, and your agent checks it before it answers.
   Nothing to write, nothing to keep up.
-  <br>
+</p>
+
+<p align="center">
   <b>Four memory tools, the same 90 questions on real coding sessions: memhole got 80 right. The next best got 73.</b>
 </p>
 
 <p align="center">
-  <img alt="Real Claude Code, asked what database we picked for the order store. Without memhole it answers that it couldn't find a database decision and can't see past sessions. With memhole it searches and answers SQLite in WAL mode, decided on 2026-09-04, with the rule not to switch to Postgres without asking first. The footer goes from indexing to saved. Then, asked what we decided about refunds, Claude Code answers from a Codex session of the same day: 30 days, and every refund needs a reason code." src="docs/assets/memhole-in-claude-code.gif" width="880">
+  <img alt="Real Claude Code in a new chat, asked: we looked at some library for search ages ago and dropped it, what was it called and why? memhole answers: Trieline, a fuzzy-search library, tried on 2026-09-11 and dropped the same day, because its index was too heavy for one server." src="docs/assets/clips/forgot-the-name.gif" width="600">
 </p>
 
 ## Set it up
@@ -52,6 +54,34 @@ Then open `/hooks` and trust memhole's hooks, so it keeps indexing as you chat.
 
 </details>
 
+## See it work
+
+Real Claude Code on a demo chat history, sped up 1.5x. Each one is a brand-new chat.
+
+**The same bug is back.** It finds the day you hit it, the cause and the fix.
+
+<img alt="Asked whether we hit the payments webhook ECONNRESET before, it answers: yes, on 2026-09-19, with the cause and the fix." src="docs/assets/clips/same-bug-again.gif" width="600">
+
+**Fixed it in Codex, ask Claude Code.** Every agent searches the same memory.
+
+<img alt="First real Codex: image uploads over 1 MB failed with a 413, client_max_body_size 20m on /uploads fixed it, and Codex writes the commit message. Then a new Claude Code chat asks how we fixed the 413 and answers: you fixed it today in a Codex session, with the same fix." src="docs/assets/clips/fixed-in-codex.gif" width="600">
+
+**Not just code.** Anything you ever told your agent.
+
+<img alt="Asked how long the ramen broth cooked last time, it answers: 90 minutes on 22 November, and you said next time 100 minutes." src="docs/assets/clips/not-just-code.gif" width="600">
+
+**A new chat picks up where you left off.** Ask, and it already knows.
+
+<img alt="Asked where did we leave off, it recaps the last session and the next steps." src="docs/assets/clips/new-chat-picks-up.gif" width="600">
+
+**It learns your habits.** Ask for the same thing in every chat, and it offers to make it a rule.
+
+<img alt="The repeats command lists tests and lint before commit, asked in 11 chats, and offers to save it as a rule." src="docs/assets/clips/learns-your-habits.gif" width="600">
+
+**It saves itself.** After every reply the footer says it's indexing, then shows a tick. Nothing to write.
+
+<img alt="The footer of Claude Code changes from mem: indexing to mem with a tick and the time, right after the reply." src="docs/assets/clips/saves-itself.gif" width="600">
+
 ## Use it
 
 Just ask your agent, the way you'd ask a teammate. It searches every past chat and answers with the exact words
@@ -67,8 +97,6 @@ and the date.
 | You decided it in another agent | "What did we settle in Codex about refunds?" |
 | A long chat got compacted | "What did we decide earlier in this chat about the cache?" |
 | You changed your mind | "What's the latest we decided about the rate limits?" |
-
-The video above is real Claude Code on a demo chat history, first without memhole and then with it. The waits are sped up.
 
 ## What a plain search can't do
 
