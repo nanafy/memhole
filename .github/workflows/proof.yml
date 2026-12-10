@@ -22,7 +22,8 @@ jobs:
       matrix:
         # No cell for an unsupported platform: macOS on Intel (TODO item 28) and Windows on ARM,
         # for which sqlite-vec 0.1.9 ships no win32-arm64 build. Each one only ever failed.
-        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-latest]
+        # macos-latest left out on 2026-12-10: GitHub gave the 1.11.0 release no Mac machine in three tries. Put it back.
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
