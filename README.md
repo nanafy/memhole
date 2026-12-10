@@ -7,21 +7,21 @@
   </a>
 </p>
 
-<h3 align="center">Context that outlives the chat. One memory for every agent, every project and every PC.</h3>
+<h3 align="center">Your agent knows everything you ever did with it, with receipts. Stop writing handoff notes.</h3>
 
 <p align="center">
   <a href="https://github.com/nanafy/memhole/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/nanafy/memhole?style=flat&color=FF8F3F"></a>
   <a href="https://www.npmjs.com/package/memhole"><img alt="npm version" src="https://img.shields.io/npm/v/memhole?color=FF8F3F"></a>
-  <a href="#license"><img alt="Free for personal use" src="https://img.shields.io/badge/free-for%20personal%20use-FF8F3F"></a>
 </p>
 
 <p align="center">
-  Every new chat starts from zero. A long chat forgets its start when it gets compacted. What you told Codex,
-  Claude Code never heard.
+  Every new chat starts from zero, so you end each one writing a handoff note. A long chat forgets its start
+  when it gets compacted. What you told Codex, Claude Code never heard.
 </p>
 
 <p align="center">
-  memhole saves every chat by itself, on your machine, and lets every agent search all of it.
+  memhole saves every chat by itself, on your machine, and your agent checks it before it answers.
+  Nothing to write, nothing to keep up.
   <br>
   <b>Four memory tools, the same 90 questions on real coding sessions: memhole got 80 right. The next best got 73.</b>
 </p>
@@ -61,25 +61,41 @@ and the date.
 |---|---|
 | You're back after a week | "Where did we leave off on the checkout page?" |
 | The same bug is back | "How did we fix the webhook ECONNRESET last time?" |
-| You can't remember why | "Why did we pick SQLite over Postgres?" |
+| You can't remember why | "What did we try first, and why did we drop it?" |
+| You forgot what it was called | "What was that PDF library we looked at a while back?" |
+| You fixed it in another project | "Didn't we fix dropped connections like this in the other repo?" |
 | You decided it in another agent | "What did we settle in Codex about refunds?" |
 | A long chat got compacted | "What did we decide earlier in this chat about the cache?" |
+| You changed your mind | "What's the latest we decided about the rate limits?" |
 
 The video above is real Claude Code on a demo chat history, first without memhole and then with it. The waits are sped up.
 
-## What you get
+## What a plain search can't do
 
-- **Context that outlives the chat.** Every chat is saved by itself and stays one search away. When a long
-  Claude Code chat gets compacted, memhole hands back the searches the summary dropped, so you keep going on
-  a giant project.
-- **A new chat that already knows.** Start fresh and ask what you decided last week. It finds it, with the
-  date. Each new chat also opens with what you asked last time.
+Your code shows what you built. Why you picked it, and what you tried first and dropped, lives in your chats.
+Claude Code can grep its own chat files, but grep matches only the words you give it.
+
+1. **Finds it without the word.** Ask the way you remember it. It searches by meaning as well as by exact words.
+2. **Reaches every agent.** Claude Code's chat files hold only Claude Code. memhole searches Claude Code, Codex,
+   Antigravity, pi and opencode together. Decide it in Codex, ask in Claude Code. Any other agent that speaks MCP
+   can search it too. [Agents](docs/REFERENCE.md#features-by-agent)
+3. **Skips the noise.** Most of a chat file is tool calls and logs, and grep matches those too. memhole saves tool
+   output but keeps it out of search unless you turn it on.
+4. **Speaks first.** A new chat opens with a timeline of the last one. When a long chat gets compacted, memhole
+   hands back the searches the summary dropped.
+5. **Notices what you keep asking.** Ask for the same thing in ten chats and it offers to save it as a skill, a
+   rule or a note. [Repeats](docs/REFERENCE.md#repeats)
+
+## Also
+
+- **Never stale.** Every answer comes with its date, and your agent can ask for the newest first. Change your mind
+  on Tuesday and it goes with Tuesday.
+- **Decisions in order.** Ask how a project got where it is, and it sorts the chats oldest first, with dates.
+- **One file through every chat.** Give it a file, a line, a ticket or a pull request. It finds every chat that
+  discussed it, beside the git history.
+
 - **Nothing to maintain.** No memory file to write or keep up to date, and no AI model reading your chats to
   take notes. It saves them by itself.
-- **Tell one agent, they all know.** Claude Code, Codex, Antigravity, pi and opencode share one memory. Decide
-  it in Codex, ask in Claude Code. Any other agent that speaks MCP can search it too. [Agents](docs/REFERENCE.md#features-by-agent)
-- **It learns how you work.** It spots what you keep asking across chats and turns it into a skill, a rule or
-  a note, so you stop repeating yourself. [Repeats](docs/REFERENCE.md#repeats)
 - **Your notes too.** Point it at a notes folder or an Obsidian vault, and your agent searches it beside your
   chats. PDFs get a search of their own.
 - **Every PC you own.** Your chats follow you to every machine, through a sync server you run yourself. [Sync](docs/REFERENCE.md#sync-across-machines)
