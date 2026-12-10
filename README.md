@@ -56,7 +56,7 @@ Then open `/hooks` and trust memhole's hooks, so it keeps indexing as you chat.
 
 ## See it work
 
-Real Claude Code on a demo chat history, sped up 1.5x. Each one is a brand-new chat.
+Real Claude Code and Codex on a demo chat history, sped up. Each one is a brand-new chat.
 
 **The same bug is back.** It finds the day you hit it, the cause and the fix.
 
