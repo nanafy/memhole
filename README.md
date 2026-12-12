@@ -12,6 +12,7 @@
 <p align="center">
   <a href="https://github.com/nanafy/memhole/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/nanafy/memhole?style=flat&color=FF8F3F"></a>
   <a href="https://www.npmjs.com/package/memhole"><img alt="npm version" src="https://img.shields.io/npm/v/memhole?color=FF8F3F"></a>
+  <a href="https://glama.ai/mcp/servers/nanafy/memhole"><img alt="memhole MCP server on Glama" src="https://glama.ai/mcp/servers/nanafy/memhole/badges/score.svg"></a>
 </p>
 
 <p align="center">
@@ -128,6 +129,8 @@ Claude Code can grep its own chat files. But grep only finds the exact words you
   chats. PDFs get their own search.
 - **Every PC you own.** Your chats follow you to every machine, through a sync server you run yourself. [Sync](docs/REFERENCE.md#sync-across-machines)
 - **It's yours.** The index stays on your machine. No account. No API key. [Privacy](docs/REFERENCE.md#privacy)
+- **Look before you install.** memhole's [Glama page](https://glama.ai/mcp/servers/nanafy/memhole) lists its tools
+  and its quality score.
 
 ## How it works
 
