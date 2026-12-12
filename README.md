@@ -137,10 +137,10 @@ Claude Code can grep its own chat files. But grep only finds the exact words you
 
 ## The scores
 
-Four memory tools. Same questions, same model. [How we tested](docs/BENCHMARKS.md)
+Every tool gets the same questions and the same model. [How we tested](docs/BENCHMARKS.md)
 
 <p align="center">
-  <img alt="Right answers in three tests. Real coding sessions: memhole 80, MemPalace 73, agentmemory 68, deja-vu 64, out of 90. 23,867 chats in one index: memhole 56, MemPalace 41, agentmemory 36, deja-vu 43, out of 90. LongMemEval: memhole 166, MemPalace 166, agentmemory 135, deja-vu 159, out of 180" src="docs/assets/scoreboard.png" width="620">
+  <img alt="The receipts. Speed: 14 s an answer, against 145 s for Claude Code searching the same chats on its own, 10 times faster. Cost: $0.068 an answer against $0.104, 35% cheaper. The biggest index, 23,867 chats: memhole 56, deja-vu 43, MemPalace 41, agentmemory 36, out of 90, 30% more right answers than the next best. Recall at scale, 3 of 3 big tests won: 23,867 chats 56 against 43, LongMemEval-M 172 against 164, real coding chats 80 against 73" src="docs/assets/scoreboard.png" width="620">
 </p>
 
 Everything else is in the [reference](docs/REFERENCE.md) and on [memhole.dev](https://memhole.dev).

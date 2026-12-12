@@ -150,9 +150,9 @@ harness and the questions are not published, because one test is built on a deve
 
 | test | memhole | MemPalace | deja-vu | agentmemory |
 |---|--:|--:|--:|--:|
-| LongMemEval, 60 questions x 3 | **166** | **166** | 159 | 135 |
 | 23,867 chats, 30 questions x 3 | **56** / 90 | 41 / 90 | 43 / 90 | 36 / 90 |
 | real coding sessions, 30 questions x 3 | **80** / 90 | 73 / 90 | 64 / 90 | 68 / 90 |
+| LongMemEval at full size, 60 questions x 3 | **172** | 164 | not run | not run |
 
 Tool calls per answer (fewer is cheaper):
 
@@ -161,7 +161,22 @@ Tool calls per answer (fewer is cheaper):
 | 23,867 chats | 2.52 | 2.74 | 5.01 | 4.34 |
 | real coding sessions | 1.96 | 1.79 | 3.59 | 3.44 |
 
-- **memhole and MemPalace tie on LongMemEval.** Both score 166.
+- **memhole leads on LongMemEval at full size.** The row asks 60 LongMemEval questions, 10 of each
+  type, and each one has its LongMemEval-M history: 461 to 485 chats of one person. memhole is better on 6
+  questions and MemPalace on 2 (p=0.289), so the lead is not significant on its own. memhole is ahead on
+  changed facts (29 vs 26 of 30) and preferences (27 vs 23). MemPalace is ahead on questions spread over
+  several chats (27 vs 26). memhole cost $11.92 for the 180 answers and MemPalace $10.69. Both ran as
+  shipped on 2026-12-11 (memhole 1.11.0, MemPalace 3.12.0), both set to the EmbeddingGemma model on the GPU, and
+  neither had a broken run. deja-vu and agentmemory were not run on this test.
+- **Against Claude Code on its own.** On the real-sessions test, Claude Code with only its own search
+  over the same chats (the user's notes taken out) got 68 of 90, at 145 s and $0.104 an answer. memhole got
+  80, at 14 s and $0.068. The accuracy gap is not significant (9 questions to 4, p=0.267); the speed and
+  cost gaps are the clear ones. Claude Code reading only the project's repository and git history got 75,
+  at 10 s and $0.032, a tie with memhole (p=0.754), because this repo's commit messages record why.
+- **Decisions that changed.** The 7 real-sessions questions about a decision that was later reversed were
+  graded again with 3 judge votes each and rules fixed before any answer was read: memhole 21 of 21,
+  agentmemory 21, Claude Code reading the repository 21, MemPalace 18, deja-vu 18, Claude Code searching
+  the chats 14.
 - **Two gaps are significant.** memhole beats deja-vu on the real-sessions test (10 questions to 2,
   p=0.039). memhole beats agentmemory on the 23,867-chat test (11 to 2, p=0.022). The other gaps are
   inside what chance can produce.

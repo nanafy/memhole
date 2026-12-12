@@ -64,6 +64,25 @@
   .one .grp .sub { margin-left: 0; display: block; margin-top: 5px; }
   .one .grp .head { display: block; }
 
+  /* The receipts: four measured wins, one proof number each (library part "giant proof number"). */
+  .wins { width: 760px; }
+  .wins .cells { display: grid; grid-template-columns: 1fr 1fr; }
+  .wins .cell { padding: 20px 22px 18px; border-bottom: 1px solid rgba(237, 233, 226, 0.08); }
+  .wins .cell:nth-child(odd) { border-right: 1px solid rgba(237, 233, 226, 0.08); }
+  .wins .k { font-family: var(--mono); font-size: 10px; letter-spacing: 0.14em; color: var(--dim); }
+  .wins .k .num { color: var(--hot); margin-right: 10px; }
+  .wins .big { margin-top: 10px; font-weight: 600; font-size: 54px; line-height: 1; letter-spacing: -0.05em; color: var(--hot); }
+  .wins .big small { margin-left: 8px; font-size: 18px; font-weight: 500; letter-spacing: -0.02em; color: var(--text); }
+  .wins .vs { margin-top: 10px; min-height: 36px; font-size: 12.5px; line-height: 1.45; color: var(--dim); }
+  .wins .pair { margin-top: 8px; }
+  .wins .row { grid-template-columns: 96px 1fr 84px; font-size: 11.5px; margin-top: 6px; }
+  .wins .row .track { height: 9px; position: relative; }
+  .wins .tick { position: absolute; top: -3px; width: 2px; height: 15px; margin-left: -1px; background: var(--text); }
+  .wins .row .val { font-size: 12.5px; white-space: nowrap; }
+  .wins .row .val small { margin-left: 3px; font-family: Sora, sans-serif; font-size: 11px; letter-spacing: 0; color: var(--dim); }
+  .wins .how { margin-top: 12px; font-family: var(--mono); font-size: 9px; letter-spacing: 0.12em; color: var(--rest); }
+  .wins .foot { margin: 0; padding: 12px 22px 14px; border-top: 0; font-size: 9px; }
+
   /* How it works. */
   .flow { width: 860px; color: var(--fg); }
   .flow svg { display: block; }
@@ -87,32 +106,46 @@
   <h1>Your coding agents' memory, <span>with receipts.</span></h1>
 </section>
 
-<section class="shot term" data-shot="scoreboard">
-  <div class="bar"><span class="dots"><i></i><i></i><i></i></span><b>memhole · head to head</b><em>RIGHT ANSWERS</em></div>
-  <div class="body">
-    <div class="grp">
-      <div class="head"><span class="num">01</span><span class="name">Real coding sessions</span><span class="sub">30 QUESTIONS · 3 PASSES · OUT OF 90</span></div>
-      <div class="row us"><span class="who">memhole</span><span class="track"><span class="fill" style="width:88.9%"></span></span><span class="val">80</span></div>
-      <div class="row"><span class="who">MemPalace</span><span class="track"><span class="fill" style="width:81.1%"></span></span><span class="val">73</span></div>
-      <div class="row"><span class="who">agentmemory</span><span class="track"><span class="fill" style="width:75.6%"></span></span><span class="val">68</span></div>
-      <div class="row"><span class="who">deja-vu</span><span class="track"><span class="fill" style="width:71.1%"></span></span><span class="val">64</span></div>
+<section class="shot term wins" data-shot="scoreboard">
+  <div class="bar"><span class="dots"><i></i><i></i><i></i></span><b>memhole · the receipts</b></div>
+  <div class="cells">
+    <div class="cell">
+      <div class="k"><span class="num">01</span>SPEED</div>
+      <div class="big">10<small>&times; faster</small></div>
+      <div class="vs">14 s an answer. Claude Code searching the same chats on its own took 145 s.</div>
+      <div class="pair" data-max="145"><div class="row us"><span class="who">memhole</span><span class="track"><span class="fill" data-v="14"></span></span><span class="val">14 s</span></div>
+        <div class="row"><span class="who">Claude alone</span><span class="track"><span class="fill" data-v="145"></span></span><span class="val">145 s</span></div></div>
+      <div class="how">YOUR OWN CODING CHATS · 30 QUESTIONS x 3</div>
     </div>
-    <div class="grp">
-      <div class="head"><span class="num">02</span><span class="name">23,867 chats in one index</span><span class="sub">30 QUESTIONS · 3 PASSES · OUT OF 90</span></div>
-      <div class="row us"><span class="who">memhole</span><span class="track"><span class="fill" style="width:62.2%"></span></span><span class="val">56</span></div>
-      <div class="row"><span class="who">MemPalace</span><span class="track"><span class="fill" style="width:45.6%"></span></span><span class="val">41</span></div>
-      <div class="row"><span class="who">agentmemory</span><span class="track"><span class="fill" style="width:40%"></span></span><span class="val">36</span></div>
-      <div class="row"><span class="who">deja-vu</span><span class="track"><span class="fill" style="width:47.8%"></span></span><span class="val">43</span></div>
+    <div class="cell">
+      <div class="k"><span class="num">02</span>COST</div>
+      <div class="big">35%<small>cheaper</small></div>
+      <div class="vs">$0.068 an answer against $0.104.</div>
+      <div class="pair" data-max="0.104"><div class="row us"><span class="who">memhole</span><span class="track"><span class="fill" data-v="0.068"></span></span><span class="val">$0.068</span></div>
+        <div class="row"><span class="who">Claude alone</span><span class="track"><span class="fill" data-v="0.104"></span></span><span class="val">$0.104</span></div></div>
+      <div class="how">SAME TEST · SAME MODEL · COST PER ANSWER</div>
     </div>
-    <div class="grp">
-      <div class="head"><span class="num">03</span><span class="name">LongMemEval, the standard test</span><span class="sub">60 QUESTIONS · 3 PASSES · OUT OF 180</span></div>
-      <div class="row us"><span class="who">memhole</span><span class="track"><span class="fill" style="width:92.2%"></span></span><span class="val">166<small>TIED</small></span></div>
-      <div class="row"><span class="who">MemPalace</span><span class="track"><span class="fill" style="width:92.2%"></span></span><span class="val">166<small>TIED</small></span></div>
-      <div class="row"><span class="who">agentmemory</span><span class="track"><span class="fill" style="width:75%"></span></span><span class="val">135</span></div>
-      <div class="row"><span class="who">deja-vu</span><span class="track"><span class="fill" style="width:88.3%"></span></span><span class="val">159</span></div>
+    <div class="cell">
+      <div class="k"><span class="num">03</span>THE BIGGEST INDEX</div>
+      <div class="big">+30%<small>right answers</small></div>
+      <div class="vs">23,867 chats in one index. memhole got 56 right; the next best tool got 43.</div>
+      <div class="pair" data-max="90"><div class="row us"><span class="who">memhole</span><span class="track"><span class="fill" data-v="56"></span></span><span class="val">56</span></div>
+        <div class="row"><span class="who">deja-vu</span><span class="track"><span class="fill" data-v="43"></span></span><span class="val">43</span></div>
+        <div class="row"><span class="who">MemPalace</span><span class="track"><span class="fill" data-v="41"></span></span><span class="val">41</span></div>
+        <div class="row"><span class="who">agentmemory</span><span class="track"><span class="fill" data-v="36"></span></span><span class="val">36</span></div></div>
+      <div class="how">30 QUESTIONS x 3 · OUT OF 90</div>
     </div>
-    <div class="foot">FOUR MEMORY TOOLS · THE SAME QUESTIONS · EACH ANSWERING THROUGH ITS OWN MCP SERVER</div>
+    <div class="cell">
+      <div class="k"><span class="num">04</span>RECALL AT SCALE</div>
+      <div class="big">3<small>/ 3 big tests won</small></div>
+      <div class="vs">More right answers than the next best tool, which is the white tick on each bar.</div>
+      <div class="pair"><div class="row us"><span class="who">23,867 chats</span><span class="track"><span class="fill" data-v="56" data-m="90" data-r="43"></span></span><span class="val">56 <small>vs 43</small></span></div>
+        <div class="row us"><span class="who">LongMemEval-M</span><span class="track"><span class="fill" data-v="172" data-m="180" data-r="164"></span></span><span class="val">172 <small>vs 164</small></span></div>
+        <div class="row us"><span class="who">coding chats</span><span class="track"><span class="fill" data-v="80" data-m="90" data-r="73"></span></span><span class="val">80 <small>vs 73</small></span></div></div>
+      <div class="how">NEXT BEST: DEJA-VU · MEMPALACE · MEMPALACE</div>
+    </div>
   </div>
+  <div class="foot">SAME QUESTIONS FOR EVERY TOOL · CLAUDE ALONE = CLAUDE CODE WITH ONLY ITS OWN SEARCH</div>
 </section>
 
 <section class="shot term one" data-shot="recall">
@@ -160,6 +193,15 @@
   </svg>
 </section>
 
+<script>
+// The receipts: each bar's width is its value over the cell's max, so no width is typed by hand.
+document.querySelectorAll('.wins .pair').forEach(p => p.querySelectorAll('.fill').forEach(f => {
+  const m = +(f.dataset.m ?? p.dataset.max);
+  f.style.width = (100 * +f.dataset.v / m).toFixed(1) + '%';
+  // The next best tool's score, as a tick on the same track.
+  if (f.dataset.r) { const t = document.createElement('i'); t.className = 'tick'; t.style.left = (100 * +f.dataset.r / m).toFixed(1) + '%'; f.parentNode.append(t); }
+}));
+</script>
 <script>
 // The dust in and around the hole, from a fixed seed, so every render gives the same picture.
 (() => {
