@@ -7,7 +7,7 @@
   </a>
 </p>
 
-<h3 align="center">Fix it in Codex. Find it in Claude Code.</h3>
+<h3 align="center">Your agent knows everything you ever did with it. With receipts. Stop writing handoff notes.</h3>
 
 <p align="center">
   <a href="https://github.com/nanafy/memhole/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/nanafy/memhole?style=flat&color=FF8F3F"></a>
@@ -15,100 +15,148 @@
   <a href="https://glama.ai/mcp/servers/nanafy/memhole"><img alt="memhole MCP server on Glama" src="https://glama.ai/mcp/servers/nanafy/memhole/badges/score.svg"></a>
 </p>
 
-memhole makes your coding chats searchable across agents. It keeps the original messages on
-your machine so you can ask about a decision, open the source and see what changed.
-
-> **How did we fix that 413 last time?**
->
-> In Codex, we raised the nginx upload limit to `20m` for `/uploads` and tested a 15 MB file.
-> The rest of the site kept its 1 MB limit.
-
 <p align="center">
-  <a href="https://github.com/nanafy/memhole/releases/download/v1.13.0/memhole-1.13.mp4"><img alt="Demo history. A Codex session records the upload fix. Claude Code finds it in a new chat. Watch the launch video." src="docs/assets/clips/fixed-in-codex.gif" width="560"></a><br>
-  <a href="https://github.com/nanafy/memhole/releases/download/v1.13.0/memhole-1.13.mp4"><b>Watch the 26-second video</b></a> &nbsp; / &nbsp;
-  <a href="#set-it-up">Install</a> &nbsp; / &nbsp; <a href="docs/BENCHMARKS.md">Benchmarks</a>
+  Every new chat starts from zero. So you end every session writing a handoff note. Long chats get compacted
+  and forget how they started. And what you told Codex, Claude Code never heard.
 </p>
 
-## 99.11% of the evidence, one search per question
+<p align="center">
+  memhole saves every chat on its own, on your machine. Your agent just checks it before it answers.
+  Nothing to write. Nothing to keep up.
+</p>
 
-In one test, the clue to an age question was buried in a chat about changing careers.
-The user mentioned turning 32 in passing. **memhole 1.13** checks user messages that matched by meaning even when they
-missed the top 32. It uses the same local search and your existing index.
+<p align="center">
+  <b>memhole ranked #1 of four tools on our real coding sessions test. 80 correct answers in 90 runs. Next best got 73.</b>
+</p>
 
-On LongMemEval-S, memhole returned **888 of 896** messages marked as evidence.
-Sonnet answered **487 of 500** questions correctly, including all **70** about user facts
-and all **56** about earlier assistant replies.
-
-## 35.8% fewer reader tokens than MemPalace
-
-We tested each memory tool with Sonnet 5.5 in Claude Code. Across three tests, the reader
-used **11,228,685 fewer tokens** with memhole.
-
-| Test | memhole 1.13.0 | MemPalace 3.12.0 | Fewer reader tokens with memhole |
-|---|---:|---:|---:|
-| Short histories | 175/180 | 173/180 | 24.4% |
-| Long histories | 170/180 | 171/180 | 33.4% |
-| 23,867 chats in one archive | 68/90 | 61/90 | 48.2% |
-| **All attempts** | 413/450 | 405/450 | 35.8% |
-
-The 450 attempts cover 85 distinct questions. Each question ran three times per history.
-We compared fresh memhole runs with saved MemPalace runs using the same prompt and model.
-The accuracy differences on each test were inconclusive.
-
-[Results and downloads](docs/BENCHMARKS.md) /
-[Earlier four-tool comparison](docs/BENCHMARKS.md#four-tools-each-through-its-own-mcp-server)
+<p align="center">
+  <img alt="Real Claude Code in a new chat, asked: we looked at some library for search ages ago and dropped it, what was it called and why? memhole answers: Trieline, a fuzzy-search library, tried on 2026-09-11 and dropped the same day, because its index was too heavy for one server." src="docs/assets/clips/forgot-the-name.gif" width="600">
+</p>
 
 ## Set it up
-
-You'll need Node.js 22 or newer. Install the plugin in the agent you use.
-If you use both, install both. They share one local index.
-
-### Codex
-
-```bash
-codex plugin marketplace add nanafy/memhole
-codex plugin add memhole@nanafy
-```
-
-Open `/hooks` and trust memhole's hooks so it can keep up with new messages.
-
-### Claude Code
 
 ```bash
 claude plugin marketplace add nanafy/memhole
 claude plugin install memhole@nanafy
 ```
 
-The first start downloads the search models and indexes existing chats. Give it a few minutes.
+That's it. The first start takes a few minutes to grab its models. Then it indexes every chat you
+already had, and keeps up after every reply. Needs Node 22+.
 
-[Other agents and supported features](docs/REFERENCE.md#features-by-agent)
+<details>
+<summary>Codex</summary>
 
-## Try it in a new chat
+```bash
+codex plugin marketplace add nanafy/memhole
+codex plugin add memhole@nanafy
+```
 
-The first time, ask your agent to search with memhole. Try a question from another session.
+Then open `/hooks` and trust memhole's hooks so it keeps indexing while you chat.
 
-- **Pick up a project.** "Where did we leave off on checkout?"
-- **Recover a decision.** "What was that search library we dropped, and why?"
-- **Check a change.** "Show me the original rate limit and the message where we changed it."
+</details>
 
-memhole searches by meaning and exact words across Claude Code, Codex, Antigravity, pi and opencode.
-You can ask about an error code or describe the part you remember.
+## See it work
 
-To see whole messages, ask your agent to use `memory_search` with `depth: "whole"` to get
-complete messages and nearby context grouped by chat and date. The command line equivalent
-is `memhole --whole "what did you recommend for backups?"`. It works with your existing index.
+Real Claude Code and Codex on a demo chat history, sped up. Every one is a brand new chat.
 
-## Where your chats go
+**Same bug is back.** It finds the day you hit it, what caused it and how you fixed it.
 
-memhole keeps the index on your machine and runs searches locally. When an agent asks for
-results, its model sees the returned text. You can exclude private chats and choose whether
-tool output appears in searches.
+<img alt="Asked whether we hit the payments webhook ECONNRESET before, it answers: yes, on 2026-09-19, with the cause and the fix." src="docs/assets/clips/same-bug-again.gif" width="600">
 
-[Privacy](docs/REFERENCE.md#privacy) / [Commands and settings](docs/REFERENCE.md) / [Sync](docs/REFERENCE.md#sync-across-machines)
+**Fixed it in Codex, ask Claude Code.** They all search the same memory.
+
+<img alt="First real Codex: image uploads over 1 MB failed with a 413, client_max_body_size 20m on /uploads fixed it, and Codex writes the commit message. Then a new Claude Code chat asks how we fixed the 413 and answers: you fixed it today in a Codex session, with the same fix." src="docs/assets/clips/fixed-in-codex.gif" width="600">
+
+**Not just code.** Literally anything you ever told your agent.
+
+<img alt="Asked how long the ramen broth cooked last time, it answers: 90 minutes on 22 November, and you said next time 100 minutes." src="docs/assets/clips/not-just-code.gif" width="600">
+
+**New chat picks up where you left off.** Just ask. It already knows.
+
+<img alt="Asked where did we leave off, it recaps the last session and the next steps." src="docs/assets/clips/new-chat-picks-up.gif" width="600">
+
+**It learns your habits.** Ask for the same thing in every chat and it offers to make it a rule.
+
+<img alt="The repeats command lists tests and lint before commit, asked in 11 chats, and offers to save it as a rule." src="docs/assets/clips/learns-your-habits.gif" width="600">
+
+**It saves itself.** After every reply the footer says indexing, then a tick. You don't do anything.
+
+<img alt="The footer of Claude Code changes from mem: indexing to mem with a tick and the time, right after the reply." src="docs/assets/clips/saves-itself.gif" width="600">
+
+## Use it
+
+Just ask your agent like you'd ask a teammate. It searches every past chat and answers with the exact words
+and the date.
+
+| When | Ask your agent |
+|---|---|
+| You're back after a week | "Where did we leave off on the checkout page?" |
+| The same bug is back | "How did we fix the webhook ECONNRESET last time?" |
+| You can't remember why | "What did we try first, and why did we drop it?" |
+| You forgot what it was called | "What was that PDF library we looked at a while back?" |
+| You fixed it in another project | "Didn't we fix dropped connections like this in the other repo?" |
+| You fixed it in another agent | "How did we fix the 413 in Codex?" |
+| A long chat got compacted | "What did we decide earlier in this chat about the cache?" |
+| You changed your mind | "What's the latest we decided about the rate limits?" |
+
+## Why not just grep your chats
+
+Your code shows what you built. Why you picked it, and what you tried first and threw out, is in your chats.
+Claude Code can grep its own chat files. But grep only finds the exact words you give it.
+
+1. **Finds it without the word.** Ask it the way you remember it. It searches by meaning and by exact words.
+2. **Every agent.** Claude Code's chat files only have Claude Code in them. memhole searches Claude Code, Codex,
+   Antigravity, pi and opencode together. Fix it in Codex, ask in Claude Code. Anything that speaks MCP can
+   search it too. [Agents](docs/REFERENCE.md#features-by-agent)
+3. **Skips the noise.** Most of a chat file is tool calls and logs, and grep matches all of that too. memhole
+   saves tool output but keeps it out of search unless you turn it on.
+4. **Speaks first.** A new chat opens with a timeline of the last one. When a long chat gets compacted, memhole
+   hands back the searches the summary dropped.
+5. **Notices what you keep asking.** Ask for the same thing in ten chats and it offers to save it as a skill, a
+   rule or a note. [Repeats](docs/REFERENCE.md#repeats)
+
+## Also
+
+- **Never stale.** Every answer has its date, and your agent can pull the newest first. Change your mind on
+  Tuesday, it goes with Tuesday.
+- **Decisions in order.** Ask how a project got where it is and it lays the chats out oldest first, with dates.
+- **One file through every chat.** Give it a file, a line, a ticket or a PR. It finds every chat that talked
+  about it, next to the git history.
+
+- **Nothing to maintain.** No memory file to write or keep up to date. No AI model reading your chats to take
+  notes. It just saves them.
+- **Your notes too.** Point it at a notes folder or an Obsidian vault and your agent searches it next to your
+  chats. PDFs get their own search.
+- **Every PC you own.** Your chats follow you to every machine, through a sync server you run yourself. [Sync](docs/REFERENCE.md#sync-across-machines)
+- **It's yours.** The index stays on your machine. No account. No API key. [Privacy](docs/REFERENCE.md#privacy)
+- **Look before you install.** memhole's [Glama page](https://glama.ai/mcp/servers/nanafy/memhole) lists its tools
+  and its quality score.
+
+## How it works
+
+1. **You just work.** memhole saves every chat to one index on your machine.
+2. **Your agent searches it when it needs to.** By meaning and by exact words, across every chat and every agent.
+3. **It answers with receipts.** The exact words and the date, so you can check it.
+
+## The scores
+
+We asked 30 questions three times per tool on each of two chat tests. memhole scored highest
+on both. The leads over the runners-up were within statistical uncertainty.
+[Scores, costs and limits](docs/BENCHMARKS.md#four-tools-each-through-its-own-mcp-server)
+
+**Try whole messages in 1.12.** Run `memhole --whole "what did you recommend for backups?"`
+or ask your agent to use `memory_search` with `depth: "whole"`.
+[See the 500-question test](docs/BENCHMARKS.md#whole-messages-on-longmemeval-s).
+
+<p align="center">
+  <img alt="The receipts. Speed: 14 s an answer, against 145 s for Claude Code searching the same chats on its own, 10 times faster. Cost: $0.068 an answer against $0.104, 35% cheaper. The biggest index, 23,867 chats: memhole 56, deja-vu 43, MemPalace 41, agentmemory 36, out of 90, 30% more right answers than the next best. Recall at scale, 3 of 3 big tests won: 23,867 chats 56 against 43, LongMemEval-M 172 against 164, real coding chats 80 against 73" src="docs/assets/scoreboard.png" width="620">
+</p>
+
+Everything else is in the [reference](docs/REFERENCE.md) and on [memhole.dev](https://memhole.dev).
 
 ## License
 
 Free for people, small companies, schools and charities. A company with 100+ people or $1M+ revenue
-needs a paid license. Contact hello@memhole.dev. [Details](LICENSE)
+needs a paid license: hello@memhole.dev. [Details](LICENSE)
 
 Pull requests are welcome. Just tick the [contributor agreement](.github/CLA.md) box in yours.
