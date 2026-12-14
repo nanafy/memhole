@@ -154,7 +154,8 @@ every question about user facts (70/70) and earlier assistant replies (56/56).
 
 In November, we gave four memory tools the same 120 cases three times. memhole led on
 accuracy each time. It tied MemPalace on the LongMemEval-S sample and led on both chat
-tests. **deja-vu answered the most questions correctly per token and per dollar.**
+tests. **memhole also led on correct answers per token in both chat tests.** Across
+all three tests combined, deja-vu led per token and per dollar.
 
 | Tool | Correct / 360 | Accuracy | Right all 3 tries | Correct/min | Correct per million tokens | Correct/USD |
 |---|---:|---:|---:|---:|---:|---:|

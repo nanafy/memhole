@@ -359,6 +359,15 @@ For each rate we divided correct answers by the sum of all attempts' elapsed min
 reader tokens in millions or estimated model cost in USD. Times include the full
 reader session. Token counts include input, output, cache reads and cache writes.
 
+**memhole returned the most correct answers per million reader tokens on both chat tests.**
+deja-vu led on LongMemEval-S and overall. It also used the fewest tokens on every test.
+
+| Correct per million reader tokens | memhole | MemPalace | deja-vu | agentmemory |
+|---|---:|---:|---:|---:|
+| Mixed chats | **6.35** | 4.03 | 5.54 | 3.01 |
+| Coding sessions | **10.19** | 9.35 | 9.57 | 7.07 |
+| LongMemEval-S sample | 13.80 | 12.23 | **19.28** | 9.36 |
+
 The total counts one point per correct attempt across the three rows all four tools ran.
 LongMemEval-S accounts for half the total. We exclude the two-tool M test and count
 each coding answer once under its original grade.
