@@ -1,25 +1,26 @@
 # Benchmarks
 
-**436/450 for memhole. 405/450 for MemPalace.** Our best experimental run saved 11.36 million
-reader tokens. In the earlier [four-tool tests](#four-tools-each-through-its-own-mcp-server),
-memhole finished first with 302/360, ahead of MemPalace (280), deja-vu (266) and agentmemory (239).
+**99.11% evidence recall. 97.4% answer accuracy.** On [LongMemEval-S](#whole-messages-on-longmemeval-s),
+memhole 1.13 found 888 of 896 marked messages with one search per history.
+Sonnet 5.5 answered 487 of 500 questions correctly.
 
-![Best December experiment against archived MemPalace, followed by the November results for all four tools.](assets/four-tools.png)
+**[First of four on accuracy](#four-tools-each-through-its-own-mcp-server)** in November.
+Across 360 attempts per tool, memhole got 302 right, MemPalace 280, deja-vu 266 and
+agentmemory 239. In December we compared memhole and MemPalace on a different test.
 
 | What we tested | Highlight | Where to check |
 |---|---|---|
-| Agent answers with extra review | 436/450 vs. 405 for MemPalace | [Experimental reader](#memhole-vs-mempalace) |
+| Four tools on the same 120 cases | memhole led all three passes, deja-vu led on token efficiency | [November results](#four-tools-each-through-its-own-mcp-server) |
+| Latest experimental reader | 432/450 vs. 405 for MemPalace | [Experimental reader](#memhole-vs-mempalace) |
 | Finding the evidence in one search | 888 of 896 marked messages | [Full 500-question test](#whole-messages-on-longmemeval-s) |
 | Same space for both tools | 58/60 vs. 43 for MemPalace | [Long histories](#one-search-per-tool-on-short-and-long-histories) |
 | Remembering a change of mind | 21/21 vs. 14 for Claude Code searching chat files | [Real coding sessions](#four-tools-each-through-its-own-mcp-server) |
 
 ## memhole vs. MemPalace
 
-**Our best experimental run cut misses from 45 to 14 and saved 11.36 million reader tokens.**
-We ran three versions of our experimental reader from scratch. All three beat the saved
-MemPalace result on short histories, long histories and a single archive of 23,867 chats.
-
-![Best experimental memhole run, 96.9% correct against MemPalace at 90%. Each ray represents one attempt. The 14 grey rays are misses.](assets/head-to-head.png)
+**432/450 in the latest run, compared with 405/450 for the archived MemPalace system.**
+Across three versions of our experimental reader, scores ranged from 430 to 436.
+The checker runs outside the plugin. [Compare both plugins without it](#native-mcp-comparison).
 
 | Correct answers | Short / 180 | Long / 180 | Mixed / 90 | Total / 450 | Reader tokens |
 |---|---:|---:|---:|---:|---:|
@@ -30,9 +31,28 @@ MemPalace result on short histories, long histories and a single archive of 23,8
 
 [Download all three runs and the baseline (CSV)](reader-scores.csv).
 Each row covers one question in one history setting. Each system gets three attempts.
-Sum its correct counts and tokens to reproduce the totals. The graphic uses run 2 throughout.
+Sum its correct counts and tokens to reproduce the totals.
 
-### Where the lead came from
+### Correct answers per million reader tokens
+
+**All three runs delivered at least 65% more correct answers per million reader tokens**
+than the archived MemPalace run. Divide total correct answers by total reader tokens in
+millions, including tokens spent on misses. Each case pairs a question with one history.
+
+| System | Accuracy | Cases correct on all three tries | Correct per million tokens | Gain vs. MemPalace |
+|---|---:|---:|---:|---:|
+| MemPalace 3.12.0, archived | 90.00% | 132/150 | 12.93 | Baseline |
+| memhole, run 1 | 95.56% | 138/150 | 21.43 | 65.8% |
+| **memhole, run 2** | **96.89%** | **141/150** | **21.83** | **68.9%** |
+| memhole, run 3 | 96.00% | 139/150 | 21.48 | 66.2% |
+
+In run 3, memhole got **all three attempts right with fewer reader tokens** on
+**132 of 150 cases (88%)**. MemPalace did that on seven. Neither met both conditions
+on the other 11. We compared the sum of all three attempts' tokens for each case.
+
+### Inside run 2, the highest of three
+
+![Run 2 scored 436/450 against the archived 405/450. Each ray represents one attempt.](assets/head-to-head.png)
 
 ![Mixed archive, long and short histories. Run 2 saved 50.5%, 31.5% and 25.2% of reader tokens respectively against the archived MemPalace run.](assets/archive-scale.png)
 
@@ -322,6 +342,22 @@ At ten sessions the matched subset favored memhole on eight questions and MemPal
 It used MiniLM and memhole used EmbeddingGemma. This comparison covers those configurations.
 
 ### Four tools, each through its own MCP server
+
+**memhole ranked first for accuracy on each pass**, with 101, 102 and 99 correct answers
+out of 120. It also led on consistent answers and correct answers per minute.
+deja-vu led on correct answers per token and per dollar.
+
+| Accuracy rank | Correct / 360 | Accuracy | Right all three times | Correct/min | Correct per million tokens | Correct/USD |
+|---|---:|---:|---:|---:|---:|---:|
+| 1. memhole | **302** | **83.89%** | **93/120 (77.50%)** | **4.00** | 10.52 | 12.48 |
+| 2. MemPalace | 280 | 77.78% | 82/120 (68.33%) | 3.79 | 8.88 | 12.76 |
+| 3. deja-vu | 266 | 73.89% | 78/120 (65.00%) | 2.18 | **11.72** | **16.59** |
+| 4. agentmemory | 239 | 66.39% | 73/120 (60.83%) | 2.99 | 6.64 | 10.97 |
+
+[Download the November totals by test and pass (CSV)](four-tool-scores.csv).
+For each rate we divided correct answers by the sum of all attempts' elapsed minutes,
+reader tokens in millions or estimated model cost in USD. Times include the full
+reader session. Token counts include input, output, cache reads and cache writes.
 
 The total counts one point per correct attempt across the three rows all four tools ran.
 LongMemEval-S accounts for half the total. We exclude the two-tool M test and count

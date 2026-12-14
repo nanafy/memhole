@@ -1,0 +1,13 @@
+tool,test,cases,pass_1_correct,pass_2_correct,pass_3_correct,all_three_correct,reader_tokens,elapsed_seconds,estimated_usd
+Memhole,short,60,56,56,54,52,12024753,1711,10.691609
+Memhole,mixed,30,19,19,18,17,8819803,1525,7.410545
+Memhole,coding,30,26,27,27,24,7853133,1289,6.105049
+MemPalace,short,60,56,56,54,52,13570611,1728,9.129444
+MemPalace,mixed,30,16,13,12,10,10165713,1447,6.910456
+MemPalace,coding,30,24,23,26,20,7803465,1255,5.903393
+deja-vu,short,60,53,54,52,49,8248994,1242,6.060083
+deja-vu,mixed,30,15,14,14,10,7754993,2742,5.415105
+deja-vu,coding,30,21,22,21,19,6687568,3329,4.558781
+agentmemory,short,60,46,45,44,43,14424997,1466,9.06613
+agentmemory,mixed,30,13,11,12,11,11951548,1908,6.621288
+agentmemory,coding,30,19,25,24,19,9618058,1420,6.093033

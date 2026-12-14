@@ -25,11 +25,11 @@
 </p>
 
 <p align="center">
-  <a href="#the-scoreboard"><b>436/450 in our best experimental run. MemPalace got 405.</b></a>
+  <a href="#the-scoreboard"><b>99.11% of the evidence found. One search per question.</b></a>
   <br>
-  <a href="docs/BENCHMARKS.md#whole-messages-on-longmemeval-s">99.11% of marked messages found</a>
-  · <a href="docs/BENCHMARKS.md#four-tools-each-through-its-own-mcp-server">21/21 changed decisions</a>
-  · <a href="docs/BENCHMARKS.md#memhole-vs-mempalace">69% fewer misses</a>
+  <a href="docs/BENCHMARKS.md#whole-messages-on-longmemeval-s">97.4% answer accuracy on LongMemEval-S</a>
+  · <a href="docs/BENCHMARKS.md#four-tools-each-through-its-own-mcp-server">First of four on all three passes</a>
+  · <a href="docs/BENCHMARKS.md#memhole-vs-mempalace">432/450 in our latest experiment</a>
 </p>
 
 <p align="center">
@@ -144,50 +144,52 @@ Claude Code can grep its own chat files. But grep only finds the exact words you
 
 ## The scoreboard
 
-**436 correct answers. 31 more than MemPalace with 36% fewer reader tokens.** Our best
-experimental reader won on short histories, long histories and the mixed archive.
-It checks the agent's answers outside the plugin.
+**888 of 896 marked messages found.** On LongMemEval-S, memhole 1.13 searched each
+question's own history once. Sonnet 5.5 got **487 of 500 answers right**, including
+every question about user facts (70/70) and earlier assistant replies (56/56).
 
-[![Best experimental memhole 436/450 vs. archived MemPalace 405/450. Earlier four-tool test out of 360 attempts each, memhole 302, MemPalace 280, deja-vu 266, agentmemory 239.](docs/assets/four-tools.png)](docs/BENCHMARKS.md)
+[![On all 500 LongMemEval-S histories, memhole 1.13 found 888 of 896 marked messages. Sonnet answered 487 questions correctly, including 70 of 70 user facts and 56 of 56 earlier assistant replies.](docs/assets/one-search.png)](docs/BENCHMARKS.md#whole-messages-on-longmemeval-s)
 
-**First out of four in November.** Across 360 attempts, memhole got 22 more right than
-MemPalace, 36 more than deja-vu and 63 more than agentmemory.
+### First of four on all three passes
+
+In November, we gave four memory tools the same 120 cases three times. memhole led on
+accuracy each time. It tied MemPalace on the LongMemEval-S sample and led on both chat
+tests. **deja-vu answered the most questions correctly per token and per dollar.**
+
+| Tool | Correct / 360 | Accuracy | Right all 3 tries | Correct/min | Correct per million tokens | Correct/USD |
+|---|---:|---:|---:|---:|---:|---:|
+| **memhole** | **302** | **83.89%** | **93/120** | **4.00** | 10.52 | 12.48 |
+| MemPalace | 280 | 77.78% | 82/120 | 3.79 | 8.88 | 12.76 |
+| deja-vu | 266 | 73.89% | 78/120 | 2.18 | **11.72** | **16.59** |
+| agentmemory | 239 | 66.39% | 73/120 | 2.99 | 6.64 | 10.97 |
+
+[Results by test, grading details and data](docs/BENCHMARKS.md#four-tools-each-through-its-own-mcp-server)
 
 ### What happens when you change your mind?
 
-We asked about seven decisions we'd reversed, three times each. **memhole got all 21 right.**
-Across the full coding test it answered in 14.3 seconds on average. Claude Code searching
+We asked about seven decisions we'd reversed, three times each. **memhole and agentmemory
+both got 21/21.** MemPalace and deja-vu each got 18/21.
+Across the full coding test memhole answered in 14.3 seconds on average. Claude Code searching
 the chat files itself took 144.5 seconds.
 
 [![Coding answers and changed decisions. memhole 80/90 and 21/21, MemPalace 73 and 18, agentmemory 68 and 21, deja-vu 64 and 18. Claude Code got 68 and 14 searching chats, 75 and 21 reading the repo.](docs/assets/decisions.png)](docs/BENCHMARKS.md#four-tools-each-through-its-own-mcp-server)
 
-### How much can one search find?
+### December experiment with two tools
 
-[![On all 500 LongMemEval-S histories, memhole 1.13 found 888 of 896 marked messages. Sonnet answered 487 questions correctly, including 70 of 70 user facts and 56 of 56 earlier assistant replies.](docs/assets/one-search.png)](docs/BENCHMARKS.md#whole-messages-on-longmemeval-s)
+We tested a checker outside the plugin that reviews the agent's draft against the
+chats it found. The latest run got **432/450 right with 35.8% fewer reader tokens**
+than the archived MemPalace run. That's **66.2% more correct answers per million tokens**.
 
-Give each tool **20 KiB** to answer from hundreds of conversations. With the same reader,
-memhole got **58/60** and MemPalace got **43/60**. [Compare their answers and search times](docs/BENCHMARKS.md#one-search-per-tool-on-short-and-long-histories).
+| System | Correct / 450 | Accuracy | Reader tokens | Correct per million tokens |
+|---|---:|---:|---:|---:|
+| MemPalace 3.12.0, archived | 405 | 90.00% | 31.33M | 12.93 |
+| memhole 1.13, plugin alone | 413 | 91.78% | 20.10M | 20.54 |
+| memhole with checker, run 1 | 430 | 95.56% | 20.07M | 21.43 |
+| memhole with checker, run 2 | 436 | 96.89% | 19.97M | 21.83 |
+| **memhole with checker, run 3** | **432** | **96.00%** | **20.11M** | **21.48** |
 
-### The experimental reader vs. MemPalace
-
-**11.36 million reader tokens saved.** Our checker reviewed the agent's drafts against
-the chats it found. It fixed 22 answers and lost one, taking the score from 415 to 436.
-
-<a href="docs/BENCHMARKS.md#memhole-vs-mempalace">
-  <img src="docs/assets/head-to-head.png" width="860" alt="Best experimental run on a custom LongMemEval test. memhole answered 436 of 450 correctly with 19.97 million reader tokens. Archived MemPalace scored 405 with 31.33 million. That's 69% fewer misses and 36% fewer reader tokens.">
-</a>
-
-The biggest gap came when we put **23,867 chats in one index**. memhole got **79/90** right
-to MemPalace's **61/90**, using half the reader tokens. Across the full test our three fresh
-runs scored 430, 436 and 432 out of 450 against the same archived 405.
-
-| Run 2 highlights | memhole | MemPalace | Fewer reader tokens |
-|---|---:|---:|---:|
-| Long histories | **179/180** | 171/180 | 31.5% |
-| Updated facts | **71/72** | 57/72 | 27.6% |
-| Combining multiple chats | **81/84** | 69/84 | 54.8% |
-
-The last two rows group questions by topic across all histories. They overlap the first row.
+These 450 attempts repeat 85 questions. The latest accuracy gap was inconclusive.
+Only memhole and MemPalace ran this test.
 
 [All three runs and the score sheet](docs/BENCHMARKS.md#memhole-vs-mempalace) ·
 [Plugin results without the checker](docs/BENCHMARKS.md#native-mcp-comparison) ·
