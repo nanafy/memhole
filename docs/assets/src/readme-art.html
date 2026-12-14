@@ -151,6 +151,20 @@
   .flow .t2 { fill: #8E8A83; font-family: 'Fragment Mono', monospace; font-size: 10px; letter-spacing: 0.1em; }
   .flow .t3 { fill: #FF8F3F; font-family: 'Fragment Mono', monospace; font-size: 11px; letter-spacing: 0.14em; }
   .flow .cap { fill: var(--mut); font-family: 'Fragment Mono', monospace; font-size: 10.5px; letter-spacing: 0.12em; }
+  .podium { background: var(--hot); color: var(--night); padding-bottom: 30px; }
+  .podium .logo i { background: var(--night); }
+  .podium .mono { color: #48240c; }
+  .podium h3 { margin-bottom: 25px; font-size: 43px; }
+  .podium .rank { display: grid; grid-template-columns: 165px 1fr 58px 94px; gap: 12px;
+    align-items: center; padding: 12px 0; font-size: 21px; font-weight: 500; letter-spacing: -.045em;
+    font-variant-numeric: tabular-nums; border-top: 1px solid #b15a20; }
+  .podium .rank > :nth-child(n+3) { text-align: right; }
+  .podium .rank.mono { font-size: 12px; letter-spacing: .05em; padding: 0 0 10px; border: none; }
+  .podium .rank.best { margin: 0 -14px; padding: 15px 14px; background: var(--night); color: #fff; font-weight: 600; }
+  .podium .matrix { display: grid; grid-auto-flow: column; grid-template-rows: repeat(4, 4px); gap: 1px; }
+  .podium .matrix i { background: currentColor; }
+  .podium .matrix .miss { opacity: .17; }
+  .podium .highlights { margin-top: 16px; border-top: 2px solid var(--night); padding-top: 19px; }
 </style>
 </head>
 <body>
@@ -181,6 +195,31 @@
   </table>
   <footer class="mono"><span>Best of 3 experimental runs vs. archived MemPalace</span><span>85 distinct questions</span></footer>
 </section>
+
+<section class="shot duel podium" data-shot="accuracy">
+  <header><div class="logo">memhole<i></i></div><span class="mono">/ &nbsp; NOVEMBER 2026 &nbsp; / &nbsp; 120 CASES &times; 3 PASSES</span></header>
+  <h3>First in accuracy on all three passes.</h3>
+  <div class="rank mono"><span>TOOL</span><span>ONE SQUARE PER ATTEMPT</span><span>RIGHT</span><span>ACCURACY</span></div>
+  <div class="ranks"></div>
+  <div class="highlights">
+    <div><b>+22</b>Answers over runner-up</div>
+    <div><b>93 / 120</b>Cases right all three times</div>
+    <div><b>4.00</b>Correct answers per minute</div>
+  </div>
+</section>
+<script>
+  // Totals from docs/four-tool-scores.csv, grouped by tool across all three tests.
+  const attempts = 360;
+  const ranks = document.querySelector('.podium .ranks');
+  for (const [tool, right] of [['memhole', 302], ['MemPalace', 280], ['deja-vu', 266], ['agentmemory', 239]]) {
+    const row = document.createElement('div');
+    row.className = ranks.childElementCount ? 'rank' : 'rank best';
+    const cells = '<i></i>'.repeat(right) + '<i class="miss"></i>'.repeat(attempts - right);
+    row.innerHTML = `<span>${tool}</span><span class="matrix">${cells}</span>
+      <span>${right}</span><span>${(100 * right / attempts).toFixed(2)}%</span>`;
+    ranks.append(row);
+  }
+</script>
 
 <section class="shot duel paper orange" data-shot="four-tools">
   <header><div class="logo">memhole<i></i></div><span class="mono">/ &nbsp; THE SCOREBOARD &nbsp; / &nbsp; CORRECT ANSWERS</span></header>

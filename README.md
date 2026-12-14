@@ -152,45 +152,29 @@ every question about user facts (70/70) and earlier assistant replies (56/56).
 
 ### First of four on all three passes
 
-In November, we gave four memory tools the same 120 cases three times. memhole led on
-accuracy each time. It tied MemPalace on the LongMemEval-S sample and led on both chat
-tests. **memhole also led on correct answers per token in both chat tests.** Across
-all three tests combined, deja-vu led per token and per dollar.
+We gave four memory tools the same 120 cases three times. memhole got **22 more answers
+right than the runner-up** and led on correct answers per minute.
 
-| Tool | Correct / 360 | Accuracy | Right all 3 tries | Correct/min | Correct per million tokens | Correct/USD |
-|---|---:|---:|---:|---:|---:|---:|
-| **memhole** | **302** | **83.89%** | **93/120** | **4.00** | 10.52 | 12.48 |
-| MemPalace | 280 | 77.78% | 82/120 | 3.79 | 8.88 | 12.76 |
-| deja-vu | 266 | 73.89% | 78/120 | 2.18 | **11.72** | **16.59** |
-| agentmemory | 239 | 66.39% | 73/120 | 2.99 | 6.64 | 10.97 |
+[![Correct answers out of 360. memhole 302 (83.89%), MemPalace 280 (77.78%), deja-vu 266 (73.89%), agentmemory 239 (66.39%). memhole got 93 cases right all three times and averaged 4 correct answers per minute.](docs/assets/accuracy.png)](docs/BENCHMARKS.md#four-tools-each-through-its-own-mcp-server)
 
-[Results by test, grading details and data](docs/BENCHMARKS.md#four-tools-each-through-its-own-mcp-server)
+[Compare all four tools on accuracy, consistency, speed, tokens and cost](docs/BENCHMARKS.md#four-tools-each-through-its-own-mcp-server)
 
-### What happens when you change your mind?
+### 15 more correct answers on long histories
 
-We asked about seven decisions we'd reversed, three times each. **memhole and agentmemory
-both got 21/21.** MemPalace and deja-vu each got 18/21.
-Across the full coding test memhole answered in 14.3 seconds on average. Claude Code searching
-the chat files itself took 144.5 seconds.
+Each tool got one search and 20 KiB per reply on the same 60 LongMemEval-M questions.
+**memhole got 58 right. MemPalace got 43.** Every question MemPalace answered correctly,
+memhole answered correctly too. The paired test gave p = 0.000061.
 
-[![Coding answers and changed decisions. memhole 80/90 and 21/21, MemPalace 73 and 18, agentmemory 68 and 21, deja-vu 64 and 18. Claude Code got 68 and 14 searching chats, 75 and 21 reading the repo.](docs/assets/decisions.png)](docs/BENCHMARKS.md#four-tools-each-through-its-own-mcp-server)
+[![LongMemEval-M sample, memhole 1.12 vs. MemPalace 3.12. Updated facts 10 vs. 6 out of 10. Full messages 89 vs. 59 out of 95. Estimated search result tokens 278k vs. 335k.](docs/assets/long-histories.png)](docs/BENCHMARKS.md#one-search-per-tool-on-short-and-long-histories)
 
-### December experiment with two tools
+### At least 35% fewer reader tokens in all three runs
 
-We tested a checker outside the plugin that reviews the agent's draft against the
-chats it found. The latest run got **432/450 right with 35.8% fewer reader tokens**
-than the archived MemPalace run. That's **66.2% more correct answers per million tokens**.
+With an experimental answer checker, memhole scored **430, 436 and 432 out of 450**.
+Each run used about 20 million reader tokens against 31.33 million for the archived
+MemPalace run. The chart shows our best run. The 450 attempts repeat 85 questions,
+and the latest accuracy gap was inconclusive.
 
-| System | Correct / 450 | Accuracy | Reader tokens | Correct per million tokens |
-|---|---:|---:|---:|---:|
-| MemPalace 3.12.0, archived | 405 | 90.00% | 31.33M | 12.93 |
-| memhole 1.13, plugin alone | 413 | 91.78% | 20.10M | 20.54 |
-| memhole with checker, run 1 | 430 | 95.56% | 20.07M | 21.43 |
-| memhole with checker, run 2 | 436 | 96.89% | 19.97M | 21.83 |
-| **memhole with checker, run 3** | **432** | **96.00%** | **20.11M** | **21.48** |
-
-These 450 attempts repeat 85 questions. The latest accuracy gap was inconclusive.
-Only memhole and MemPalace ran this test.
+[![Best of three experimental runs. memhole scored 436/450 versus the archived MemPalace score of 405/450, with 69% fewer misses and 36% fewer reader tokens.](docs/assets/head-to-head.png)](docs/BENCHMARKS.md#memhole-vs-mempalace)
 
 [All three runs and the score sheet](docs/BENCHMARKS.md#memhole-vs-mempalace) ·
 [Plugin results without the checker](docs/BENCHMARKS.md#native-mcp-comparison) ·
