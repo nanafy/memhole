@@ -23,9 +23,11 @@
 </p>
 
 <p align="center">
-  <a href="#the-scoreboard"><b>99.11% evidence recall on LongMemEval-S (487/500 right in one search).</b></a>
+  <a href="#the-scoreboard"><b>96.7% vs 71.7% against MemPalace under the same 20 KiB budget (15-0 on disagreements, 100% vs 60% on updated facts).</b></a>
   <br>
-  <a href="docs/BENCHMARKS.md#native-mcp-comparison">35.8% fewer reader tokens than MemPalace in native MCP · Built solo, runs locally</a>
+  <a href="#the-scoreboard">99.1% recall and 97.4% accuracy on LongMemEval-S (beating MemPalace's headline 96.6% recall) · 35.8% fewer reader tokens (48.2% fewer on 23,867 chats) in native MCP</a>
+  <br>
+  <a href="https://memhole.dev/blog/raw-chats-vs-llm-memory/">Read the full engineering writeup</a> · Built solo, runs locally
 </p>
 
 <p align="center">
@@ -136,9 +138,9 @@ In deep search, memhole checks for later messages on the same topic after the to
 Your agent reads the original dated messages, sees who said what, and checks what
 actually changed. A newer question doesn't override an earlier decision.
 
-Across all 500 LongMemEval-S histories, one search from the shipped plugin got **77 of 78 updated-fact questions right**
+Across all 500 LongMemEval-S histories, one search from the shipped plugin got **98.7% of updated-fact questions right**
 ([full breakdown](docs/BENCHMARKS.md#whole-messages-on-longmemeval-s)).
-On long histories up to 485 chats with a 20 KiB reply limit, it got **10/10 compared to MemPalace's 6/10**
+On long histories up to 485 chats with a 20 KiB reply limit, it hit **100% compared to MemPalace's 60%**
 ([long-history test](docs/BENCHMARKS.md#one-search-per-tool-on-short-and-long-histories)).
 
 ## See it work
@@ -228,44 +230,38 @@ Claude Code can grep its own chat files, but grep only matches exact words.
 ## The scoreboard
 
 All of the numbers below come from the **shipped plugin** with no extra answer-checking wrapper.
-The full methods, caveats, and raw CSVs are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+The full methods, caveats, raw CSVs, and earlier four-tool tests are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
-### One search across all 500 LongMemEval-S histories
+[![Fair budget vs. unlimited tokens: memhole vs. MemPalace. Under the same 20 KiB budget on LongMemEval-M, memhole scored 96.7% vs 71.7% (15-0 on disagreements, 100% vs 60.0% on updated facts, 93.7% vs 62.1% full evidence returned). Uncapped across 450 native MCP runs, memhole still led 91.8% to 90.0% while using 35.8% fewer reader tokens, 48.2% fewer tokens on the 23,867-chat archive, and 27.1% fewer tool calls.](docs/assets/blowout-chart.png)](docs/BENCHMARKS.md)
 
-With one search per history, memhole found **99.11% of the marked evidence (888/896)** and answered
-**97.4% of the questions right (487/500)**. That includes **70/70** user facts, **56/56** past replies,
-and **77/78** updated facts. You can rerun the retrieval test with one command.
+Under the same 20 KiB reply budget on long histories (up to 485 chats), memhole beat MemPalace **96.7% to 71.7%**.
+It went **15-0** on every question where they disagreed (`p = 0.000061`).
+Local search itself took 278 ms median on memhole compared to 150 ms.
 
-[![On LongMemEval-S, memhole found 888 of 896 marked messages in one search per history and answered 487 of 500 correctly.](docs/assets/one-search.png)](docs/BENCHMARKS.md#whole-messages-on-longmemeval-s)
+Remove the cap and let both tools run over native MCP with follow-up calls.
+MemPalace closes the accuracy gap (91.8% vs 90.0%, within statistical noise), but it burns **56% more reader tokens** and **37% more tool calls** to get there.
+Overall, memhole used **35.8% fewer reader tokens**, came out cheaper in **94.7%** of cases, and cut tokens by **48.2%** across all 23,867 chats in one archive.
 
-### Native MCP: memhole 1.13 vs. MemPalace 3.12
+memhole also beats MemPalace at its own headline metric.
+MemPalace leads with **96.6% recall** on LongMemEval-S.
+In one search across all 500 LongMemEval-S histories, memhole hits **99.1% evidence recall** and **97.4% accuracy**, including **100%** on user facts, **100%** on past replies, and **98.7%** on updated facts.
+You can rerun the retrieval test with one command.
 
-Both tools ran through their own shipped MCP servers with the same reader model, the same prompt, and no extra
-checker across 450 attempts. memhole used **35.8% fewer reader tokens** (`20.1M` vs. `31.3M`), coming out cheaper
-in **142 of 150** comparisons and using **48.2% fewer tokens** on the 23,867-chat archive. It also made
-**27% fewer tool calls** (`577` vs. `791`) with zero failed calls, and scored **413/450** against **405/450**
-(the accuracy difference is within statistical noise).
+| Benchmark | memhole | MemPalace | Gap |
+|---|---:|---:|---:|
+| LongMemEval-M, same 20 KiB budget | **96.7%** | 71.7% | +25.0 pts (15-0 wins) |
+| LongMemEval-M updated facts, same 20 KiB budget | **100%** | 60.0% | +40.0 pts |
+| LongMemEval-M evidence recall, same 20 KiB budget | **93.7%** | 62.1% | +31.6 pts |
+| Uncapped native MCP accuracy (450 runs) | **91.8%** | 90.0% | +1.8 pts (within noise) |
+| Uncapped native MCP reader tokens | **20.1M** | 31.3M | -35.8% (cheaper in 94.7% of cases) |
+| Uncapped native MCP tokens (23,867-chat archive) | **5.7M** | 11.0M | -48.2% |
+| Uncapped native MCP tool calls | **577 (0 failed)** | 791 (4 failed) | -27.1% |
+| LongMemEval-S one-search recall (500 histories) | **99.1%** | 96.6% (headline) | +2.5 pts |
+| LongMemEval-S one-search accuracy (500 histories) | **97.4%** | Not reported | 100% user facts, 98.7% updates |
 
-[![Native MCP comparison. memhole 1.13 used 35.8% fewer reader tokens and 27% fewer tool calls than MemPalace 3.12 across 450 attempts, scoring 413 to 405.](docs/assets/native-mcp.png)](docs/BENCHMARKS.md#native-mcp-comparison)
-
-### One search on long histories (up to 485 chats)
-
-When both tools got one search and a 20 KiB reply limit on 60 LongMemEval-M questions, memhole got **58/60** right
-compared to MemPalace's **43/60** (`p = 0.000061`). Local search itself was slower on memhole at 278 ms median
-compared to 150 ms.
-
-[![LongMemEval-M sample. memhole got 58 of 60 right and MemPalace got 43.](docs/assets/long-histories.png)](docs/BENCHMARKS.md#one-search-per-tool-on-short-and-long-histories)
-
-### Four tools side by side (November 2026)
-
-Across 120 cases run three times each, memhole finished first on accuracy on all three passes (**302/360**, ahead
-of MemPalace at 280, deja-vu at 266, and agentmemory at 239). On token use and cost per correct answer, **deja-vu**
-beat everyone.
-
-[![November results across 360 attempts per tool. memhole 302, MemPalace 280, deja-vu 266 and agentmemory 239.](docs/assets/accuracy.png)](docs/BENCHMARKS.md#four-tools-each-through-its-own-mcp-server)
-
+[Full writeup](https://memhole.dev/blog/raw-chats-vs-llm-memory/) ·
 [Full benchmark report & CSVs](docs/BENCHMARKS.md) ·
-[Experimental answer-checker runs (436/450)](docs/BENCHMARKS.md#memhole-vs-mempalace) ·
+[Experimental answer-checker runs](docs/BENCHMARKS.md#memhole-vs-mempalace) ·
 [Reference](docs/REFERENCE.md) ·
 [memhole.dev](https://memhole.dev)
 
