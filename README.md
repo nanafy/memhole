@@ -31,6 +31,10 @@
 </p>
 
 <p align="center">
+  <a href="https://memhole.dev/blog/raw-chats-vs-llm-memory/"><img alt="Stop summarizing AI chats. memhole 96.7% vs MemPalace 71.7% under the same 20 KiB budget, 35.8% fewer reader tokens, 48.2% fewer on 23,867 chats, $0 write-time LLM cost, 99.1% recall on LongMemEval-S." src="docs/assets/cover.png" width="760"></a>
+</p>
+
+<p align="center">
   <img alt="Real Claude Code in a new chat, asked: we looked at some library for search ages ago and dropped it, what was it called and why? memhole answers: Trieline, a fuzzy-search library, tried on 2026-09-11 and dropped the same day, because its index was too heavy for one server." src="docs/assets/clips/forgot-the-name.gif" width="600">
 </p>
 
@@ -142,6 +146,8 @@ Across all 500 LongMemEval-S histories, one search from the shipped plugin got *
 ([full breakdown](docs/BENCHMARKS.md#whole-messages-on-longmemeval-s)).
 On long histories up to 485 chats with a 20 KiB reply limit, it hit **100% compared to MemPalace's 60%**
 ([long-history test](docs/BENCHMARKS.md#one-search-per-tool-on-short-and-long-histories)).
+
+[![What survives a rewrite? Write-time LLM memory (Mem0, Zep, Supermemory, Letta) turns chats into broken telephone at 7.5x-10x+ the cost of embedding, while memhole keeps a raw tokenless SQLite index at $0 local CPU and lets your agent read dated turns in order.](docs/assets/architecture.png)](https://memhole.dev/blog/raw-chats-vs-llm-memory/)
 
 ## See it work
 
