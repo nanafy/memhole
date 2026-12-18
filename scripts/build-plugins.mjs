@@ -55,7 +55,11 @@ async function codexPlugin(out) {
  manifest.skills=copySkills(manifest.skills,out);
  manifest.mcpServers['memhole-footer'].args=['./footer.mjs'];
  manifest.mcpServers.memhole={command:'node',args:['./mcp.mjs'],cwd:'.'};
+ cpSync(join(root,'.claude-plugin/icon.png'),join(out,'assets/icon.png'));
+ cpSync(join(root,'docs/assets/recall.png'),join(out,'assets/screenshot.png'));
+ manifest.interface={...manifest.interface,composerIcon:'./assets/icon.png',logo:'./assets/icon.png',screenshots:['./assets/screenshot.png']};
  write(join(out,'.codex-plugin/plugin.json'),manifest);
+ for(const doc of ['LICENSE','README.md','SECURITY.md','.codexignore']){cpSync(join(root,doc),join(out,doc));lf(join(out,doc));}
  const hooks=json(join(root,'hooks/codex.json'));
  for(const groups of Object.values(hooks.hooks))for(const group of groups)for(const hook of group.hooks)
   hook.command=hook.command.replace('/scripts/codex-hook.mjs','/hooks/codex-hook.mjs');
@@ -68,6 +72,7 @@ async function claudePlugin(out) {
  copySkills(readdirSync(join(root,'skills')).map(name=>'skills/'+name),out);
  write(join(out,'.claude-plugin/plugin.json'),json(join(root,'.claude-plugin/plugin.json')));
  cpSync(join(root,'.claude-plugin/icon.png'),join(out,'.claude-plugin/icon.png'));
+ for(const doc of ['LICENSE','SECURITY.md']){cpSync(join(root,doc),join(out,doc));lf(join(out,doc));}
  write(join(out,'mcp-servers.json'),{mcpServers:{memhole:{command:'node',args:['${CLAUDE_PLUGIN_ROOT}/server.mjs']}}});
  for(const name of readdirSync(join(root,'hooks')).filter(n=>n==='hooks.json' || (n.endsWith('.ts') && !n.endsWith('.test.ts')))){
   cpSync(join(root,'hooks',name),join(out,'hooks',name));lf(join(out,'hooks',name));

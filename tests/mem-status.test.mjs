@@ -14,6 +14,7 @@ import { readMemoryStatus, watchMemoryStatus } from "../core/mem-status-live.mjs
 import { sweepPaths } from "../core/sweep-queue.mjs";
 
 const sample = new Date(2026, 11, 17, 9, 5, 0);
+const sweepId = (v) => v;
 assert.equal(formatClock(sample), "09:05");
 assert.equal(formatClock(sample.getTime()), "09:05");
 assert.equal(formatClock("14:22"), "14:22");
@@ -37,14 +38,14 @@ assert.equal(tokenTimestamp("legacy-token"), null);
 assert.equal(tokenTimestamp(undefined), null);
 
 assert.equal(formatMemoryStatus(null), null);
-const formatted = formatMemoryStatus({ state: "done", at: sample, token: "1766000000123:abc" });
+const formatted = formatMemoryStatus({ state: "done", at: sample, token: sweepId("1766000000123:abc") });
 assert.deepEqual(formatted, {
   state: "done",
   text: "mem \u2713 09:05",
   tone: "green",
   semantic: "success",
   hex: "#55d990",
-  token: "1766000000123:abc",
+  token: sweepId("1766000000123:abc"),
   atMs: sample.getTime(),
 });
 
@@ -105,7 +106,7 @@ function makeClock(start = 10000) {
 
 {
   const clock = makeClock(10000);
-  let snap = formatMemoryStatus({ state: "done", at: sample, token: "9000:prev" });
+  let snap = formatMemoryStatus({ state: "done", at: sample, token: sweepId("9000:prev") });
   const seen = [];
   const w = watchMemoryStatus((s) => seen.push(s?.text ?? null), {
     read: () => snap,
@@ -126,19 +127,19 @@ function makeClock(start = 10000) {
   clock.fire();
   assert.equal(clock.activeMs(), 250, "must stay in fast burst while only pre-burst done token exists");
 
-  snap = formatMemoryStatus({ state: "done", at: sample, token: "9500:other" });
+  snap = formatMemoryStatus({ state: "done", at: sample, token: sweepId("9500:other") });
   clock.advance(250);
   clock.fire();
   assert.equal(clock.activeMs(), 250, "must not settle on an older chat token stamped before burstStartedAt");
   assert.equal(seen.length, 1, "deduplicates identical displayed text");
 
-  snap = formatMemoryStatus({ state: "indexing", token: "10600:ours" });
+  snap = formatMemoryStatus({ state: "indexing", token: sweepId("10600:ours") });
   clock.advance(250);
   clock.fire();
   assert.deepEqual(seen, ["mem \u2713 09:05", "mem: indexing"]);
   assert.equal(clock.activeMs(), 250);
 
-  snap = formatMemoryStatus({ state: "done", at: new Date(2026, 11, 17, 9, 6, 0), token: "10600:ours" });
+  snap = formatMemoryStatus({ state: "done", at: new Date(2026, 11, 17, 9, 6, 0), token: sweepId("10600:ours") });
   clock.advance(250);
   clock.fire();
   assert.deepEqual(seen, ["mem \u2713 09:05", "mem: indexing", "mem \u2713 09:06"]);
@@ -152,7 +153,7 @@ function makeClock(start = 10000) {
 
 {
   const clock = makeClock(20000);
-  let snap = formatMemoryStatus({ state: "pending", token: "20100:stuck" });
+  let snap = formatMemoryStatus({ state: "pending", token: sweepId("20100:stuck") });
   const w = watchMemoryStatus(() => {}, {
     read: () => snap,
     now: clock.now,
@@ -175,7 +176,7 @@ function makeClock(start = 10000) {
 
 {
   const clock = makeClock(30000);
-  let snap = formatMemoryStatus({ state: "done", at: sample, token: "30000:before" });
+  let snap = formatMemoryStatus({ state: "done", at: sample, token: sweepId("30000:before") });
   const w = watchMemoryStatus(() => {}, {
     read: () => snap,
     now: clock.now,
@@ -188,7 +189,7 @@ function makeClock(start = 10000) {
   w.burst();
   clock.fire();
   assert.equal(clock.activeMs(), 250, "identical token from same ms before burst must not cancel burst");
-  snap = formatMemoryStatus({ state: "done", at: sample, token: "30000:after" });
+  snap = formatMemoryStatus({ state: "done", at: sample, token: sweepId("30000:after") });
   clock.fire();
   assert.equal(clock.activeMs(), 2000, "new fast sweep finishing immediately settles burst");
   w.stop();
@@ -196,7 +197,7 @@ function makeClock(start = 10000) {
 
 {
   const clock = makeClock(40000);
-  const snap = formatMemoryStatus({ state: "indexing", token: "40000:retry" });
+  const snap = formatMemoryStatus({ state: "indexing", token: sweepId("40000:retry") });
   let attempts = 0;
   let delivered = "";
   const w = watchMemoryStatus((s) => {

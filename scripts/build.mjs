@@ -1,5 +1,5 @@
-import { rmSync, chmodSync, readFileSync, writeFileSync } from "node:fs";
-import { join, dirname } from "node:path";
+import { rmSync, chmodSync, readFileSync, writeFileSync, realpathSync } from "node:fs";
+import { join, dirname, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ENTRIES, PLUGIN_PROGRAMS } from "../core/entries.mjs";
 import { fingerprintsAt } from "../core/reader-fingerprint.mjs";
@@ -14,6 +14,10 @@ try {
 } catch {
   console.log("esbuild is not installed; skipping the bundle");
   process.exit(0);
+}
+const real = (path) => (process.platform === "win32" ? realpathSync.native(path).toLowerCase() : realpathSync.native(path));
+if (!real(fileURLToPath(import.meta.resolve("esbuild"))).startsWith(real(join(root, "node_modules")) + sep)) {
+  throw new Error(`esbuild resolves from outside ${root}, so the bundle would name packages by a path outside it: run npm ci in this checkout`);
 }
 
 let version;

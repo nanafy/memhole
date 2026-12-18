@@ -1,11 +1,12 @@
 {
   "name": "memhole",
-  "version": "1.20.0",
+  "version": "1.20.1",
   "description": "Search coding-agent history by meaning and keyword, locally. Shared memory tools; setup, private, checkpoint, save, repeats and search skills; Codex lifecycle hooks for continuity and indexing.",
   "author": {
     "name": "nanafy"
   },
   "repository": "https://github.com/nanafy/memhole",
+  "homepage": "https://memhole.dev",
   "license": "Apache-2.0",
   "keywords": ["memory", "search", "transcripts", "rag", "sqlite"],
   "skills": ["./skills/setup", "./skills/private", "./skills/checkpoint", "./skills/save", "./skills/repeats", "./codex/skills/search"],
@@ -19,6 +20,17 @@
     }
   },
   "interface": {
-    "displayName": "memhole"
+    "displayName": "memhole",
+    "shortDescription": "Local hybrid memory with receipts across coding agents.",
+    "longDescription": "Search every Claude Code, Codex, Antigravity, pi, and opencode chat locally with SQLite FTS5, embeddings, and cross-encoder reranking. No account, no API key, no write-time LLM.",
+    "developerName": "nanafy",
+    "category": "Productivity",
+    "capabilities": ["Interactive", "Read"],
+    "websiteURL": "https://memhole.dev",
+    "privacyPolicyURL": "https://github.com/nanafy/memhole/blob/master/SECURITY.md",
+    "termsOfServiceURL": "https://github.com/nanafy/memhole/blob/master/LICENSE",
+    "composerIcon": "./.claude-plugin/icon.png",
+    "logo": "./.claude-plugin/icon.png",
+    "screenshots": ["./docs/assets/recall.png"]
   }
 }

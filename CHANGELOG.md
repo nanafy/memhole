@@ -3,6 +3,10 @@
 What changed in each release of memhole (mem before 1.7.0), newest first. Each release tag publishes
 its section here as the GitHub release notes.
 
+## 1.20.1 (2026-12-18)
+
+- **Plugin directory & security hygiene.** Added `SECURITY.md`, `.codexignore`, Dependabot config, complete `.codex-plugin/plugin.json` metadata (`homepage` and `interface`), pinned third-party GitHub Actions to commit SHAs, included `SECURITY.md` and `LICENSE` in the packaged plugin folders, and cleaned up test fixture variable names that triggered automated secret scanners.
+
 ## 1.20.0 (2026-12-17)
 
 - **One shared memory status across all five harnesses.** Claude Code, Codex, Antigravity, pi, and OpenCode V2 now read the same formatting and status rules from `core/mem-status.mjs` and `core/mem-status-live.mjs` (`mem ✓ HH:MM`, `mem: indexing`, `mem: pending`, `mem: installing`, `mem: index failed`), with race-safe burst watching after each turn. (#610, #614)

@@ -66,12 +66,12 @@ recordReminder(1);
 assert.match(hook('Stop',reminderTurn).systemMessage,/Ask Codex to review your memhole repeats/);
 assert.deepEqual(hook('Stop',reminderTurn),{});
 assert(!reminderDue(),'one completed check suppresses more reminders for a week');
-const lastCheck=Date.now()-8*86_400_000, token='completed-reminder-sweep';
+const lastCheck=Date.now()-8*86_400_000, sweepId='completed-reminder-sweep';
 recordReminder(0,lastCheck);
 const marks=join(home,'repeats.json');
 writeFileSync(marks,JSON.stringify({v:1,marks:{fixture:{verdict:'dismissed',at:new Date().toISOString(),via:'offer'}}}));
-for (const suffix of ['.sweep-request','.sweep-done']) writeFileSync(process.env.MEMHOLE_DB+suffix,token+'\n');
-const deferred=spawnSync(process.execPath,['--import','tsx',join(pluginRoot,'scripts/codex-hook-index.mts'),'--repeats-reminder',token],
+for (const suffix of ['.sweep-request','.sweep-done']) writeFileSync(process.env.MEMHOLE_DB+suffix,sweepId+'\n');
+const deferred=spawnSync(process.execPath,['--import','tsx',join(pluginRoot,'scripts/codex-hook-index.mts'),'--repeats-reminder',sweepId],
  {env:process.env,encoding:'utf8',timeout:15000,windowsHide:true});
 assert.equal(deferred.status,0,deferred.stderr);
 assert.equal(reminderChecked(),lastCheck,'a deferred check keeps the old cutoff for new asks');
