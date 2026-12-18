@@ -9,6 +9,8 @@
 
 <h2 align="center">Stop writing handoff notes.</h2>
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-nanafy-memhole-042e6c19/badge.svg)](https://www.tensorblock.co/mcp/servers/github-nanafy-memhole-042e6c19)
+
 <p align="center">
   <a href="https://github.com/nanafy/memhole/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/nanafy/memhole?style=flat&color=FF8F3F"></a>
   <a href="https://www.npmjs.com/package/memhole"><img alt="npm version" src="https://img.shields.io/npm/v/memhole?color=FF8F3F"></a>
