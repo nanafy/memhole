@@ -33,7 +33,7 @@
   },
   "dependencies": {
     "@huggingface/transformers": "^4.2.0",
-    "better-sqlite3": "^12.11.1",
+    "better-sqlite3": "^13.2.0",
     "sqlite-vec": "^0.1.9",
     "unpdf": "1.8.1",
     "usearch": "^2.26.2"
