@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { mkdirSync, readFileSync, writeFileSync, unlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync } from "node:fs";
 import { configHome } from "./user-config.mjs";
 import { renameRetrying } from "./rename.mjs";
 
@@ -13,6 +13,10 @@ export function readClaudePrivate(session) {
     const saved = JSON.parse(readFileSync(pathFor(session), "utf8"));
     return saved.session === session && saved.private === true;
   } catch { return false; }
+}
+
+export function hasClaudePrivate(session) {
+  return valid(session) && existsSync(pathFor(session));
 }
 
 export function writeClaudePrivate(session, privateOn) {

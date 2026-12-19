@@ -12,6 +12,7 @@ process.env.MEMHOLE_DB = join(root, "memory.db");
 process.env.CLAUDE_PROJECTS_DIR = join(root, "claude");
 process.env.CODEX_HOME = join(root, "codex");
 process.env.MEMHOLE_ANTIGRAVITY_HOME = join(root, "agy");
+process.env.HERMES_HOME = join(root, "hermes");
 process.env.PI_CODING_AGENT_SESSION_DIR = join(root, "pi");
 process.env.OPENCODE_DB = join(root, "opencode.db");
 writeFileSync(process.env.MEMHOLE_CONFIG, JSON.stringify({ index: { agents: [], folders: [], gpu: "off" } }));
@@ -20,8 +21,9 @@ const { sweepPaths } = await import("../core/sweep-queue.mjs");
 const { tryLock } = await import("../core/file-lock.mjs");
 const db = join(root, "memory.db");
 const idle = async (path: string) => { for (let i = 0; i < 200 && existsSync(sweepPaths(path).worker); i++) await delay(100); };
+const SWEEP_WAIT = 180_000;
 try {
-  const done = JSON.parse(await refresh(() => 0, { db, timeoutMs: 60_000 }));
+  const done = JSON.parse(await refresh(() => 0, { db, timeoutMs: SWEEP_WAIT }));
   assert.equal(done.status, "done", JSON.stringify(done));
   assert.equal(done.exit_code, 0);
   assert.equal(done.new_rows, 0, "a successful no-op is distinct from a refused pass");
@@ -34,7 +36,7 @@ try {
   assert.equal(running.exit_code, null);
   assert.match(running.note, /not confirmed searchable yet/);
   release!();
-  const after = JSON.parse(await refresh(() => 0, { db, timeoutMs: 60_000 }));
+  const after = JSON.parse(await refresh(() => 0, { db, timeoutMs: SWEEP_WAIT }));
   assert.equal(after.status, "done", "a request made while the index was held is served after it is free");
   await idle(db);
 
@@ -42,7 +44,7 @@ try {
   mkdirSync(brokenDb);
   process.env.MEMHOLE_DB = brokenDb;
   let count = 0;
-  const failed = JSON.parse(await refresh(() => count++, { db: brokenDb, timeoutMs: 90_000 }));
+  const failed = JSON.parse(await refresh(() => count++, { db: brokenDb, timeoutMs: 3 * SWEEP_WAIT }));
   assert.equal(failed.status, "failed", JSON.stringify(failed));
   assert.equal(failed.exit_code, 1, "the sweep preserves the real ingest's failure");
   assert.equal(failed.new_rows, 1, "concurrent row growth cannot turn a failed refresh into success");

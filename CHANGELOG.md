@@ -3,6 +3,13 @@
 What changed in each release of memhole (mem before 1.7.0), newest first. Each release tag publishes
 its section here as the GitHub release notes.
 
+## 1.21.0 (2026-12-18)
+
+- **Hermes Agent support.** memhole reads Hermes's chats from its SQLite `state.db`, the root's and every profile's, and leaves out rewound turns. (#629)
+- **A Hermes memory provider plugin.** `hermes plugins install nanafy/memhole/integrations/hermes` gives Hermes every memhole tool but `memory_forget`, through memhole's own tool server, with private mode kept per Hermes chat, and indexes after every reply. It needs no API key and sends no turn text anywhere. (#630, #632)
+- Inside a Hermes profile (`hermes -p work`), indexing still reads the root and every other profile. (#630)
+- A Hermes chat marked private stays private when Hermes compresses it, branches it or hands part of it to a subagent, each of which starts a new session id, and marking a whole chat private after a compression hides the turns before it too. Tool calls from Hermes name their session, so memhole keeps private mode per Hermes chat, read from Hermes's own lineage so it holds after a restart. (#631, #633)
+
 ## 1.20.1 (2026-12-18)
 
 - **Plugin directory & security hygiene.** Added `SECURITY.md`, `.codexignore`, Dependabot config, complete `.codex-plugin/plugin.json` metadata (`homepage` and `interface`), pinned third-party GitHub Actions to commit SHAs, included `SECURITY.md` and `LICENSE` in the packaged plugin folders, and cleaned up test fixture variable names that triggered automated secret scanners.

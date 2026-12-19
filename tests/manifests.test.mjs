@@ -28,6 +28,12 @@ const server = json("server.json");
 const npmEntry = server.packages?.[0] ?? {};
 ok(server.name === pkg.mcpName && npmEntry.registryType === "npm" && npmEntry.identifier === pkg.name, `server.json lists the npm package ${pkg.name} as ${pkg.mcpName} (${server.name})`);
 ok(server.version === pkg.version && npmEntry.version === pkg.version, `server.json lists version ${pkg.version} (server ${server.version}, package ${npmEntry.version})`);
+const hermesVersion = /^version:\s*(\S+)/m.exec(readFileSync(join(root, "integrations", "hermes", "plugin.yaml"), "utf8"))?.[1];
+ok(hermesVersion === pkg.version, `integrations/hermes/plugin.yaml is version ${pkg.version} (${hermesVersion})`);
+const hermesTools = [...readFileSync(join(root, "integrations", "hermes", "plugin.yaml"), "utf8").matchAll(/^provides_tools:\r?\n((?:[ \t]+- \S+\r?\n)+)/gm)]
+  .flatMap((m) => m[1].trim().split(/\r?\n/).map((l) => l.replace(/^\s*-\s*/, "")));
+const { HERMES_TOOLS } = await import("./hermes-tools.mjs");
+ok(hermesTools.join() === HERMES_TOOLS.join(), `integrations/hermes/plugin.yaml declares the tools the Hermes provider offers (${hermesTools.length} of ${HERMES_TOOLS.length})`);
 ok(server.description.length <= 100, `server.json's description fits the registry's 100 characters (${server.description.length})`);
 ok((npmEntry.packageArguments ?? []).map((a) => a.value).join(" ") === "mcp", "server.json starts the package as memhole mcp");
 

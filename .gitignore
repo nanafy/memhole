@@ -57,6 +57,8 @@ session-recall-results.json
 
 # build output: the published bundle, rebuilt by the prepare/prepack hooks and by npm test
 dist/
+# Python bytecode from importing integrations/hermes; Hermes's catalog refuses a plugin that ships it
+__pycache__/
 
 # one worktree per unit of work in flight
 .claude/worktrees/

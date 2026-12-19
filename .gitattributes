@@ -23,6 +23,10 @@ codex/plugin/** -text
 # The Claude plugin copies the hooks and skills; -diff keeps those copies out of review diffs and the
 # size gate, and tests/plugin-distribution.test.mjs fails when a copy differs from its source.
 claude/plugin/** -text -diff
+# The Hermes plugin ships as these files, LF everywhere, as Hermes installs them from a clone.
+integrations/hermes/** text eol=lf
+# The provider's copy of the server's tool list, which tests/mcp-command.test.mts checks; -diff keeps it out of review.
+integrations/hermes/tools.json -diff
 # The shipped command (dist/memhole.mjs) carries a shebang, but no rule can guard it:
 # git never sees the file. esbuild writes it fresh into a gitignored dist/ and scripts/build.mjs
 # owns the banner, which is why the banner is written with an explicit \n.

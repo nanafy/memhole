@@ -2,7 +2,7 @@ export const TOOL_NAMES = /** @type {const} */ (["memory_search", "memory_timeli
 
 export const READ_TOOLS = /** @type {const} */ (["memory_search", "memory_timeline", "memory_zoom", "memory_about", "memory_rerank", "memory_repeats"]);
 
-export const INDEX_TOOLS = /** @type {const} */ ([...READ_TOOLS, "memory_repeats_mark", "memory_stats", "memory_refresh"]);
+export const INDEX_TOOLS = /** @type {const} */ ([...READ_TOOLS, "memory_repeats_mark", "memory_stats", "memory_refresh", "memhole_search", "memhole_zoom"]);
 
 export const SOURCES = /** @type {const} */ (["memory", "transcript", "history", "tool", "document"]);
 

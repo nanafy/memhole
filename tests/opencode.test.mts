@@ -14,6 +14,7 @@ process.env.MEMHOLE_CONFIG = config;
 process.env.CLAUDE_PROJECTS_DIR = join(root, "projects");
 process.env.CODEX_HOME = join(root, "codex");
 process.env.MEMHOLE_ANTIGRAVITY_HOME = join(root, "agy");
+process.env.HERMES_HOME = join(root, "hermes");
 process.env.PI_CODING_AGENT_SESSION_DIR = join(root, "pi");
 process.env.OPENCODE_DB = dbFile;
 process.env.MEMHOLE_DB = join(root, "index.db");

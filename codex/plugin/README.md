@@ -72,6 +72,19 @@ Restart `agy` after running this. It installs the MCP server, hooks, status line
 </details>
 
 <details>
+<summary>Hermes Agent</summary>
+
+```bash
+npm i -g memhole
+hermes plugins install nanafy/memhole/integrations/hermes
+hermes memory setup
+```
+
+Pick `memhole` in `hermes memory setup` and restart Hermes. It adds every memhole tool but `memory_forget`, the same set Codex gets, and indexes after every reply. See [integrations/hermes](integrations/hermes/README.md) for what it runs and reads.
+
+</details>
+
+<details>
 <summary>pi</summary>
 
 ```bash

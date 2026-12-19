@@ -16,15 +16,36 @@ import { settingFlag } from "./settings.ts";
 import { SharedUnavailable, callShared } from "./shared-client.ts";
 import { workspaceFolder } from "./workspace.ts";
 import { codexThreadId, readCodexContext, recordCodexPrivate } from "./codex-context.mjs";
-import { readClaudePrivate, writeClaudePrivate } from "./claude-mode.mjs";
+import { hasClaudePrivate, readClaudePrivate, writeClaudePrivate } from "./claude-mode.mjs";
 
 const claudeSession = () => callingChat(process.env.MEMHOLE_CLAUDE_PID) ?? process.env.CLAUDE_CODE_SESSION_ID;
+const HERMES_ID = /^[A-Za-z0-9._-]{1,128}$/;
+function hermesCall(requestId?: string): { session: string | null } | null {
+  if (typeof requestId !== "string" || !requestId.startsWith("mem-hermes:")) return null;
+  const session = requestId.slice("mem-hermes:".length);
+  return { session: HERMES_ID.test(session) ? session : null };
+}
+const hermesLooked = new Set<string>();
+async function privateKey(requestId?: string): Promise<string | undefined> {
+  const hermes = hermesCall(requestId);
+  if (!hermes) return codexThreadId(requestId) ? undefined : claudeSession();
+  if (!hermes.session) return undefined;
+  const key = `hermes:${hermes.session}`;
+  if (!hasClaudePrivate(key) && !hermesLooked.has(key)) {
+    const { hermesStartState } = await import("./readers/hermes.ts");
+    if (hasClaudePrivate(key) || hermesLooked.has(key)) return key;
+    const start = hermesStartState(getConfig().hermesHome, hermes.session);
+    if (start !== undefined) hermesLooked.add(key);
+    if (start) writeClaudePrivate(key, true);
+  }
+  return key;
+}
 type SessionMode = { private: boolean; workspacePath?: string };
 const sessionModes = new Map<string, SessionMode>();
-function modeFor(requestId?: string): SessionMode {
+async function modeFor(requestId?: string): Promise<SessionMode> {
   const thread = codexThreadId(requestId);
-  const session = thread ? undefined : claudeSession();
-  const key = thread ? `codex:${thread}` : session ? `claude:${session}` : "default";
+  const session = await privateKey(requestId);
+  const key = thread ? `codex:${thread}` : session ? `claude:${session}` : hermesCall(requestId) ? "hermes" : "default";
   let mode = sessionModes.get(key);
   if (!mode) { mode = {private:false}; sessionModes.set(key, mode); }
   if (session) mode.private = readClaudePrivate(session);
@@ -44,14 +65,14 @@ async function runIndexTool(tool: string, args: unknown, requestId?: string): Pr
   if (session?.clientCapabilities?.roots) {
     try { roots = (await session.server.listRoots({}, { timeout: 3000 })).roots; } catch {  }
   }
-  const state = modeFor(requestId);
+  const state = await modeFor(requestId);
   const thread = codexThreadId(requestId);
   const context = thread ? readCodexContext(thread) : null;
   if (thread && !context && !state.workspacePath && !roots.length && !process.env.CLAUDE_PROJECT_DIR &&
       (READ_TOOLS as readonly string[]).includes(tool) && !state.private)
     return JSON.stringify({error:"Codex workspace context is unavailable. Call memory_setup with workspacePath set to this chat's absolute workspace before reading memory."});
   const mode = { private: context?.private ?? state.private, folder: context?.cwd ?? state.workspacePath ?? workspaceFolder(roots) };
-  const chat = !thread && (READ_TOOLS as readonly string[]).includes(tool) ? callingChat(process.env.MEMHOLE_CLAUDE_PID) : undefined;
+  const chat = !thread && !hermesCall(requestId) && (READ_TOOLS as readonly string[]).includes(tool) ? callingChat(process.env.MEMHOLE_CLAUDE_PID) : undefined;
   if (shared) {
     try { return await callShared({ tool, args, ...mode, chat }); }
     catch (e) {
@@ -80,9 +101,9 @@ server.addTool({
   name: "memory_search",
   annotations: READ_ONLY,
   description:
-    "Hybrid search (embeddings + BM25, RRF-fused, cross-encoder reranked) over Claude Code, Codex, pi, opencode and Antigravity chats, hand-written notes/folders, and recovered history.jsonl prompts.\n" +
+    "Hybrid search (embeddings + BM25, RRF-fused, cross-encoder reranked) over Claude Code, Codex, pi, opencode, Antigravity and Hermes chats, hand-written notes/folders, and recovered history.jsonl prompts.\n" +
     "PICK THE RIGHT TOOL FIRST: use memory_timeline (3-" + ANGLES_MAX + " short queries, or numeric `chat`) for history, decisions, reversals, worries, or where work stands; use memory_about (`identifier` + `project`) for a file, `file.ts:123`, ticket, or PR; use memory_search here for one fact, exact wording, or broad candidate gathering. Snippets are cut — pass `id` or `ids` (up to " + ZOOM_MAX + ") to memory_zoom to read key hits in full instead of guessing from snippets.\n" +
-    "RETURNS: hits with source (memory|transcript|history|tool|document), agent (claude|codex|pi|opencode|antigravity|notes), project, role, text snippet, path, and `identifiers` (pass to memory_about). Shared fields sit once in `same_for_every_hit` (each `path` follows its `folder`). Deep relevance searches also return `since_top` (later turns on the topic, newest first) — read hits and `since_top` in date order to see what changed; newest is not automatically true. Set sort='recent'|'oldest' to order one search's hits by time. Codex workspace context comes from hooks/session metadata; if unavailable, bind with memory_setup workspacePath.\n\n" +
+    "RETURNS: hits with source (memory|transcript|history|tool|document), agent (claude|codex|pi|opencode|antigravity|hermes|notes), project, role, text snippet, path, and `identifiers` (pass to memory_about). Shared fields sit once in `same_for_every_hit` (each `path` follows its `folder`). Deep relevance searches also return `since_top` (later turns on the topic, newest first) — read hits and `since_top` in date order to see what changed; newest is not automatically true. Set sort='recent'|'oldest' to order one search's hits by time. Codex workspace context comes from hooks/session metadata; if unavailable, bind with memory_setup workspacePath.\n\n" +
     "SEPARATE LANES (never mixed into normal search):\n" +
     "  source='tool' — verbatim file reads, command output and app results. Search chats first, read handles, then branch into source='tool' (enabled via config.json index.tools / memory_setup).\n" +
     "  source='document' — PDF text in notes folders (datasheets, papers, manuals). Also search here when a question names a part, paper or manual.\n\n" +
@@ -108,7 +129,7 @@ server.addTool({
     ),
     project: z.string().optional().describe("Filter to one project (e.g. 'C--code-acme')."),
     agent: z.string().optional().describe(
-      "Filter to the source that wrote the row: 'claude' (Claude Code), 'codex' (Codex CLI), 'pi' (the pi coding agent), 'opencode', 'antigravity' (Antigravity CLI, agy) or 'notes' (the user's notes folders). " +
+      "Filter to the source that wrote the row: 'claude' (Claude Code), 'codex' (Codex CLI), 'pi' (the pi coding agent), 'opencode', 'antigravity' (Antigravity CLI, agy), 'hermes' (Hermes Agent) or 'notes' (the user's notes folders). " +
       "Every hit names its agent; an agent with no rows returns the agents this index holds.",
     ),
     since: z.string().optional().describe(
@@ -330,10 +351,12 @@ server.addTool({
     action: z.enum(["start", "end", "chat"]).describe("'start' from the last user message, 'end' to stop, 'chat' for the whole conversation."),
   }),
   execute: async (args, context) => {
-    const state=modeFor(context.requestId);
+    const state=await modeFor(context.requestId);
     const thread=codexThreadId(context.requestId);
+    const hermes=hermesCall(context.requestId);
+    if(hermes && !hermes.session)return "Nothing was marked private: this Hermes call named no session memhole can use.";
     if(thread)recordCodexPrivate(thread,args.action,state.workspacePath);
-    else writeClaudePrivate(claudeSession(),args.action !== "end");
+    else writeClaudePrivate(await privateKey(context.requestId),args.action !== "end");
     state.private = args.action !== "end";
     return args.action === "end"
       ? "Private reading mode ended and any open private span closed. A whole-chat mark, if set, still keeps every turn in this conversation private."
@@ -365,6 +388,7 @@ server.addTool({
   }),
   execute: async (args, context) => {
     if (codexThreadId(context.requestId)) return "Nothing was forgotten: memory_forget works only in Claude Code.";
+    if (hermesCall(context.requestId)) return "Nothing was forgotten: memory_forget works in Claude Code, and in Antigravity for a whole chat, not yet in Hermes.";
     const { projectsDir, dbPath } = getConfig();
     const agy = process.env.MEMHOLE_CLAUDE_PID ? null : (await import("./agy-forget.ts")).agyChat();
     if (agy) {
@@ -459,7 +483,7 @@ server.addTool({
     ),
   }),
   execute: async ({ workspacePath: folder, ...args }, context) => {
-    const state = modeFor(context.requestId);
+    const state = await modeFor(context.requestId);
     if (folder !== undefined) {
       const { isAbsolute } = await import("node:path");
       if (!isAbsolute(folder)) return JSON.stringify({error:"workspacePath must be an absolute path"});

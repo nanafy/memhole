@@ -478,7 +478,7 @@ async function readFiles(
       const [prev, note] = (marks.get(key) ?? "").split("\n");
       if (prev !== mark) {
         why = r.leaveOut?.(fp, st.size) ?? null;
-        if (!why) rows = await r.rows(fp, { redactSecrets: settings.redactSecrets, root, mtime: st.mtime, unit: unit?.id });
+        if (!why) rows = await r.rows(fp, { redactSecrets: settings.redactSecrets, root, mtime: st.mtime, unit: unit?.id, mark: unit?.mark });
       } else if (note?.startsWith("out:")) why = note.slice(4);
       else if (note?.startsWith("gave up:")) throw new GaveUp(note.slice(8));
     } catch (e) {

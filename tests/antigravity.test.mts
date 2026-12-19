@@ -15,6 +15,7 @@ process.env.CODEX_HOME = join(root, "codex");
 process.env.PI_CODING_AGENT_SESSION_DIR = join(root, "pi");
 process.env.OPENCODE_DB = join(root, "opencode.db");
 process.env.MEMHOLE_ANTIGRAVITY_HOME = join(root, "agy");
+process.env.HERMES_HOME = join(root, "hermes");
 process.env.MEMHOLE_DB = join(root, "index.db");
 cpSync(join(import.meta.dirname, "fixture", "antigravity"), join(root, "agy"), { recursive: true });
 const CHAT = "0fc4d2a9-3e3d-4008-8b21-3ba788599ef9";

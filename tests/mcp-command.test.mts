@@ -1,12 +1,15 @@
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { createInterface } from "node:readline";
+import Database from "better-sqlite3";
 import { EMBED, RERANK, onnxTokenizerPath, onnxWeightPath } from "../core/models.ts";
 import { ENTRIES } from "../core/entries.mjs";
 import { TOOL_NAMES } from "../core/names.mjs";
+import { HERMES_TOOLS } from "./hermes-tools.mjs";
 
 let failed = 0;
 const ok = (cond: boolean, msg: string) => { console.log(`${cond ? "ok  " : "FAIL"}  ${msg}`); if (!cond) failed++; };
@@ -31,7 +34,7 @@ for (const [id, dtype, rev] of [[EMBED.onnxId, EMBED.onnxDtype, EMBED.revision],
   for (const f of [onnxWeightPath(cache, id, dtype, rev), onnxTokenizerPath(cache, id, rev)]) { mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, ""); }
 }
 
-const env: NodeJS.ProcessEnv = { ...process.env, MEMHOLE_HOME: home, CLAUDE_HOME: claude, CODEX_HOME: join(work, "codex"), MEMHOLE_ANTIGRAVITY_HOME: join(work, "agy"), PI_CODING_AGENT_SESSION_DIR: join(work, "pi"), OPENCODE_DB: join(work, "opencode.db"), EMBED_BACKEND: "onnx" };
+const env: NodeJS.ProcessEnv = { ...process.env, MEMHOLE_HOME: home, CLAUDE_HOME: claude, CODEX_HOME: join(work, "codex"), MEMHOLE_ANTIGRAVITY_HOME: join(work, "agy"), HERMES_HOME: join(work, "hermes"), PI_CODING_AGENT_SESSION_DIR: join(work, "pi"), OPENCODE_DB: join(work, "opencode.db"), EMBED_BACKEND: "onnx" };
 for (const k of ["MEMHOLE_DB", "MEMORY_DB", "MEMHOLE_CONFIG", "MEMORY_SEARCH_CONFIG", "ONNX_CACHE_DIR", "CLAUDE_PROJECTS_DIR", "CLAUDE_HISTORY_FILE", "MEMHOLE_SYNC_SERVER", "MEMORY_SYNC_SERVER", "SHARED_SERVER", "MEMHOLE_SERVER", "MEMORY_SERVER", "CLAUDE_CODE_SESSION_ID"]) delete env[k];
 
 const gpu = spawnSync(process.execPath, [join(pkg, "dist", "embed-server.mjs"), "status"], { cwd: work, env, encoding: "utf8" });
@@ -72,6 +75,14 @@ server.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initi
 const listedTools: Array<{ name: string; description?: string }> = (await request("tools/list", {}))?.result?.tools ?? [];
 const names = listedTools.map((t) => t.name);
 ok([...names].sort().join() === [...TOOL_NAMES].sort().join(), `tools/list is exactly the list in core/names.mjs (${names.join(", ")})`);
+const hermesFile = join(root, "integrations", "hermes", "tools.json");
+const hermesTools = JSON.stringify(listedTools.filter((t) => (HERMES_TOOLS as readonly string[]).includes(t.name)).map((t: any) => {
+  const { $schema: _, ...parameters } = t.inputSchema ?? {};
+  return { name: t.name, description: t.description ?? "", parameters };
+}), null, 1) + "\n";
+if (process.argv.includes("--write-hermes-tools")) writeFileSync(hermesFile, hermesTools);
+ok(existsSync(hermesFile) && readFileSync(hermesFile, "utf8") === hermesTools,
+  "integrations/hermes/tools.json is the Hermes tools as this server gives them (npx tsx tests/mcp-command.test.mts --write-hermes-tools)");
 const searchDesc = listedTools.find((t) => t.name === "memory_search")?.description ?? "";
 const searchHead = searchDesc.slice(0, 2048);
 ok(searchDesc.length > 0 && searchDesc.length <= 4096, `memory_search description fits Claude Code's 4096-char upfront cap (${searchDesc.length} chars)`);
@@ -88,6 +99,43 @@ const audit = JSON.parse(checked.result.content[0].text);
 ok(audit.not_found === 1 && audit.calendar?.rejected[0]?.why === "missing source",
   "the packaged server rejects a day whose source is absent from the isolated index");
 ok(stats?.total === 0 && stats?.models === "cached", `memory_stats reads this temp index (${JSON.stringify({ total: stats?.total, models: stats?.models })})`);
+
+const asHermes = async (name: string, args: object, requestId: string) => {
+  const r = await request("tools/call", { name, arguments: args, _meta: { requestId } });
+  return String(r?.result?.content?.[0]?.text ?? r?.error?.message ?? "");
+};
+const record = (key: string) => {
+  try { return JSON.parse(readFileSync(join(home, "claude-private", createHash("sha256").update(key).digest("hex") + ".json"), "utf8")).private; }
+  catch { return undefined; }
+};
+await asHermes("memory_private", { action: "chat" }, "mem-hermes:hs_a");
+ok(record("hermes:hs_a") === true, "memory_private in a Hermes chat keeps private mode for that Hermes session");
+const hermesDb = new Database((mkdirSync(join(work, "hermes"), { recursive: true }), join(work, "hermes", "state.db")));
+hermesDb.exec(`CREATE TABLE sessions (id TEXT PRIMARY KEY, source TEXT, started_at REAL, parent_session_id TEXT, end_reason TEXT, model_config TEXT, session_key TEXT);
+  CREATE TABLE messages (id INTEGER PRIMARY KEY, session_id TEXT, role TEXT, content TEXT, tool_calls TEXT, timestamp REAL, active INTEGER DEFAULT 1);`);
+hermesDb.prepare("INSERT INTO sessions VALUES ('hs_p', 'cli', 100, NULL, 'compression', NULL, NULL), ('hs_c', 'cli', 200, 'hs_p', NULL, NULL, NULL), ('hs_n', 'cli', 300, 'hs_c', NULL, '{\"_reset_from\":\"hs_c\"}', NULL)").run();
+hermesDb.prepare("INSERT INTO messages (session_id, role, content, tool_calls, timestamp) VALUES ('hs_p', 'assistant', NULL, ?, 110)")
+  .run(JSON.stringify([{ id: "c1", function: { name: "memory_private", arguments: '{"action":"chat"}' } }]));
+hermesDb.close();
+await asHermes("memory_stats", {}, "mem-hermes:hs_c");
+ok(record("hermes:hs_c") === true, "a Hermes session that compression started from a private chat starts private, read from Hermes's state.db");
+await asHermes("memory_stats", {}, "mem-hermes:hs_n");
+ok(record("hermes:hs_n") === undefined, "a /new after it starts public");
+const later = new Database(join(work, "hermes", "state.db"));
+const privateCall = JSON.stringify([{ id: "c2", function: { name: "memory_private", arguments: '{"action":"chat"}' } }]);
+await asHermes("memory_stats", {}, "mem-hermes:hs_late");
+later.prepare("INSERT INTO sessions VALUES ('hs_q', 'cli', 400, NULL, NULL, NULL, NULL), ('hs_f', 'cli', 450, 'hs_q', NULL, '{\"_branched_from\":\"hs_q\"}', NULL), ('hs_late', 'cli', 500, 'hs_c', NULL, NULL, NULL)").run();
+await asHermes("memory_stats", {}, "mem-hermes:hs_f");
+later.prepare("INSERT INTO messages (session_id, role, content, tool_calls, timestamp) VALUES ('hs_q', 'assistant', NULL, ?, 440)").run(privateCall);
+later.close();
+await asHermes("memory_stats", {}, "mem-hermes:hs_f");
+await asHermes("memory_stats", {}, "mem-hermes:hs_late");
+ok(record("hermes:hs_f") === undefined && record("hermes:hs_late") === true,
+  "a Hermes session is looked up once state.db holds it, and again while it does not");
+const nameless = await asHermes("memory_private", { action: "chat" }, "mem-hermes:");
+ok(/named no session/.test(nameless), `a Hermes call with no session id marks nothing and never falls back to another agent's chat (${nameless})`);
+const forgot = await asHermes("memory_forget", { preview: true }, "mem-hermes:hs_a");
+ok(/not yet in Hermes/.test(forgot), `memory_forget in Hermes says it forgot nothing (${forgot.slice(0, 80)})`);
 
 const refresh: any = await callTool("memory_refresh", 160_000);
 ok(refresh?.status === "done" && refresh?.exit_code === 0, `memory_refresh waits for the packaged sweep to the end (${JSON.stringify({ status: refresh?.status, exit_code: refresh?.exit_code, tail: refresh?.sweep_output_tail?.slice(-300) })})`);

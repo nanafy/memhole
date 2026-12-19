@@ -8,7 +8,7 @@ export type Row = {
   key?: string | null;
 };
 
-export type ReadOpts = { redactSecrets: boolean; root?: string; mtime?: Date; unit?: string };
+export type ReadOpts = { redactSecrets: boolean; root?: string; mtime?: Date; unit?: string; mark?: string };
 
 export type Unit = { id: string; mark: string };
 

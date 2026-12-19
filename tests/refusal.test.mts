@@ -17,6 +17,7 @@ process.env.MEMHOLE_DB = join(root, "index.db");
 process.env.CLAUDE_PROJECTS_DIR = projects;
 process.env.CODEX_HOME = join(root, "empty-codex");
 process.env.MEMHOLE_ANTIGRAVITY_HOME = join(root, "empty-agy");
+process.env.HERMES_HOME = join(root, "empty-hermes");
 process.env.PI_CODING_AGENT_SESSION_DIR = join(root, "empty-pi");
 process.env.OPENCODE_DB = join(root, "empty-opencode.db");
 process.env.EMBED_BACKEND = "onnx";

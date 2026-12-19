@@ -6,7 +6,7 @@ export const VERSION: string =
   typeof __MEMSEARCH_VERSION__ === "string" ? __MEMSEARCH_VERSION__ : "dev";
 
 export const USAGE = `usage:
-  memhole <query> [--k N] [--project P] [--agent claude|codex|pi|opencode|antigravity|notes]
+  memhole <query> [--k N] [--project P] [--agent claude|codex|pi|opencode|antigravity|hermes|notes]
                   [--source memory|transcript|history|tool|document] [--since DATE] [--until DATE]
                   [--sort relevance|recent|oldest] [--no-rerank] [--deep|--whole] [--private] [--json]
   memhole zoom <id> [--before N] [--after N] [--private | --public] [--json]
@@ -44,7 +44,7 @@ export const USAGE = `usage:
   memhole hooks [add|remove pi|opencode|antigravity | sync] [--json]
   memhole --version
 
-Searches your Claude Code, Codex, pi, opencode and Antigravity history by meaning and keyword. A hit shows
+Searches your Claude Code, Codex, pi, opencode, Antigravity and Hermes history by meaning and keyword. A hit shows
 a snippet; "memhole zoom <id>" prints the full turn with the turns around it. "memhole repeats"
 lists what you keep asking: the messages you typed, grouped by meaning, each group asked in
 three or more chats. With ids it prints those groups in full, and --after takes the value a

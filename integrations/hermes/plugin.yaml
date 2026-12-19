@@ -1,0 +1,27 @@
+name: memhole
+version: 1.21.0
+description: "Local search over every coding-agent chat on this machine (Hermes, Claude Code, Codex, pi, opencode, Antigravity). No API key, no cloud."
+requires_hermes: ">=0.21.6"
+license: Apache-2.0
+homepage: https://github.com/nanafy/memhole
+tags: [memory, search, local, sqlite]
+provides_tools:
+  - memory_search
+  - memory_timeline
+  - memory_about
+  - memory_zoom
+  - memory_rerank
+  - memory_repeats
+  - memory_repeats_mark
+  - memory_private
+  - memory_stats
+  - memory_setup
+  - memory_refresh
+  - memory_config
+provides_hooks: []
+provides_middleware: []
+requires_env: []
+hooks:
+  - sync_turn
+  - on_session_end
+  - on_session_switch

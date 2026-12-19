@@ -170,6 +170,17 @@ Reading an agent's saved chats and adding features inside that agent are separat
 | Memory-usage indication | 2.1.287+ footer | [Optional CLI footer](#codex-footer) and trusted Stop hook | Status line tick (`mem ✓ HH:MM` / `mem: indexing`); no per-reply search count | Live footer tick (`mem ✓ HH:MM` / `mem: indexing`) via `pi` `ctx.ui.setStatus` and OpenCode V2 `prompt.footer` / `home.footer.status` slots (OpenCode V1 has no session footer slot) | No |
 | Removes a turn from its original chat file | Yes | Index-only deletion | Whole chats, with their traces in agy's own files | Index-only deletion, with sync on | No reader |
 
+**Hermes Agent** gets a memory provider plugin (`integrations/hermes`). It runs one `memhole mcp` per Hermes
+process and passes through every tool but `memory_forget`, which is left out because the forget list takes only UUID
+chat ids, with a short memory-first note in the system prompt. It needs memhole 1.21.0. Each call names the Hermes
+session (`_meta.requestId` `mem-hermes:<session>`), and memhole reads the session's lineage from Hermes's `state.db`,
+so private mode is kept per chat and survives compression, `/branch` and delegated tasks. After every primary reply
+and at session end it runs `memhole index`. memhole reads Hermes's chats from `state.db` in the Hermes home and every
+profile under it. In a messaging-gateway session it offers no tools, because the index holds the owner's private
+chats. Hermes has no previous-session timeline, compaction restore, `@mem:` references, skills or panes. The plugin's
+tests run it under Python against a stub Hermes base class and a fake server, and it was run against the real
+`memhole mcp` on a temp index. It has not been run inside a live Hermes.
+
 **What has been tested:** Claude Code has plugin/mod tests and daily use. See [Codex status](#codex-status)
 for Windows checks of the installed plugin, the repeats inbox, and trusted lifecycle hooks.
 For pi 1.4.0 and opencode 1.19.5, the October 31–November 1 runs exercised real programs on Windows
@@ -872,7 +883,7 @@ the HTTPS certificate by itself. You need a server with Docker and its compose p
 points at it, and ports 80 and 443 open to the internet, which Caddy needs to get the certificate.
 
 ```bash
-git clone --depth 1 --branch v1.20.1 https://github.com/nanafy/memhole
+git clone --depth 1 --branch v1.21.0 https://github.com/nanafy/memhole
 cd memhole/deploy
 echo "DOMAIN=sync.example.com" > .env
 mkdir backups && sudo chown 1000:1000 backups    # the server runs as UID 1000
