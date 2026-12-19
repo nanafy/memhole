@@ -219,6 +219,12 @@ function init(db: Database_): void {
     CREATE TABLE IF NOT EXISTS sync_scrub (key TEXT NOT NULL, file TEXT NOT NULL, PRIMARY KEY (key, file)) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS sync_backlog (id INTEGER PRIMARY KEY);
   `);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS forgotten (session TEXT PRIMARY KEY, agent TEXT) WITHOUT ROWID;
+    CREATE TRIGGER IF NOT EXISTS docs_forgotten BEFORE INSERT ON docs
+      WHEN NEW.session_id IS NOT NULL AND EXISTS (SELECT 1 FROM forgotten WHERE session = NEW.session_id)
+      BEGIN SELECT RAISE(ABORT, 'memhole: this chat is forgotten; update memhole to 1.22 or newer'); END;
+  `);
   db.transaction(() => {
     if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'sync_out_put'").get()) return;
     db.exec(`

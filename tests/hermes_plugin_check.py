@@ -68,9 +68,13 @@ def wait_for(cond, seconds=10):
 class Ctx:
     def __init__(self):
         self.providers = []
+        self.hooks = []
 
     def register_memory_provider(self, provider):
         self.providers.append(provider)
+
+    def register_hook(self, name, callback, **kwargs):
+        self.hooks.append((name, callback))
 
 
 ctx = Ctx()
@@ -78,6 +82,8 @@ plugin.register(ctx)
 plugin.register(ctx)
 a, b = ctx.providers
 ok(a is not b and a.name == "memhole", "register() hands every load a new memhole provider")
+ok([(n, cb.__self__) for n, cb in ctx.hooks] == [("pre_llm_call", a), ("pre_llm_call", b)],
+   "each provider seals its forgotten chats with a pre_llm_call hook")
 shipped = json.loads((plugin_dir / "tools.json").read_text(encoding="utf-8"))
 ok([s["name"] for s in a.get_tool_schemas()] == [t["name"] for t in shipped] == tool_names and not kind("spawn"),
    "before initialize(), as Hermes's validator asks, the tools come from the shipped list and no server starts")
@@ -90,7 +96,7 @@ sub.initialize("s1-sub", hermes_home=stub_dir, platform="cli", agent_context="su
 
 schemas = a.get_tool_schemas()
 ok([s["name"] for s in schemas] == tool_names,
-   f"every Hermes tool the server lists reaches Hermes, across both pages, and memory_forget does not ({len(schemas)} of {len(tool_names)})")
+   f"every tool the server lists reaches Hermes, across both pages ({len(schemas)} of {len(tool_names)})")
 ok(all("$schema" not in s["parameters"] and s["parameters"]["properties"] == {"query": {"type": "string"}}
        and s["description"] == "fake " + s["name"] for s in schemas),
    "each tool keeps memhole's own description and input schema, minus the $schema key")
@@ -136,8 +142,10 @@ ok(json.loads(a.handle_tool_call("memory_search", {"query": "bad"})) == {"error"
    "a tool error comes back as an error")
 
 reset()
-out = json.loads(a.handle_tool_call("memory_forget", {"preview": True}))
-ok("no tool named memory_forget" in out.get("error", "") and not calls(), "memory_forget is not offered in Hermes, and a call to it reaches nothing")
+a.handle_tool_call("memory_forget", {"preview": True})
+ok([(c["call"], c["meta"]) for c in calls()] == [("memory_forget", {"requestId": "mem-hermes:s1-new"})],
+   "memory_forget reaches memhole naming the session Hermes switched to")
+reset()
 out = json.loads(a.handle_tool_call("memhole_search", {"query": "x"}))
 ok("no tool named memhole_search" in out.get("error", "") and not calls(), "a name memhole does not list is refused without a call")
 
@@ -210,6 +218,20 @@ a.sync_turn("again", "ok", session_id="s1")
 wait_index(a)
 ok([e["argv"] for e in kind("argv")] == [["index"]], f"the setup check runs once per provider ({kind('argv')})")
 
+# The seal reads the forget list from the file memhole's config names, on every turn, and asks memhole nothing more.
+forget_file = Path(json.loads(os.environ["FAKE_MEMHOLE_CONFIG"])["file"])
+reset()
+ok(a.seal(session_id="s1", user_message="hi") is None, "a chat memhole never forgot keeps its turns")
+forget_file.write_text(json.dumps({"forget": [{"session": "s1", "agent": "hermes", "scope": "index"}]}), encoding="utf-8")
+ok(a.seal(session_id="s1", user_message="hi") == {"action": "block", "message": plugin.SEALED} and a.seal(session_id="s2") is None,
+   "a prompt in a forgotten chat is blocked, and another chat's is not")
+detached = plugin.MemholeMemoryProvider()
+ok(detached.seal(session_id="s1") == {"action": "block", "message": plugin.SEALED},
+   "a hook registered by general discovery before provider initialization seals the chat")
+reset()
+forget_file.write_text("{ not json", encoding="utf-8")
+ok(a.seal(session_id="s1") is None and not kind("argv"), "a config file that does not parse lets the turn through, and no seal starts memhole")
+
 reset()
 sub.sync_turn("hi", "hello")
 sub.on_session_end([])
@@ -228,6 +250,16 @@ ok(fork.get_tool_schemas() == [], "a fork of a gateway chat, which carries only 
 local = plugin.MemholeMemoryProvider()
 local.initialize("l1", hermes_home=stub_dir, platform="tui")
 ok(len(local.get_tool_schemas()) == len(tool_names) and not kind("spawn"), "a local surface (tui) gets every tool from the running server")
+# Hermes 1.0.7's own CLI: hermes -z, the TUI and ACP run through its local gateway, which passes the gateway's
+# identity keys with platform cli (seen in a live Hermes on 2026-12-18).
+own = plugin.MemholeMemoryProvider()
+own.initialize("local-6b05e6a7", hermes_home=stub_dir, platform="cli", user_id="sid:S-1-5-21-1-1004",
+               chat_id="local-6b05e6a7", chat_type="dm", gateway_session_key="agent:main:local:dm:local-6b05e6a7")
+ok(len(own.get_tool_schemas()) == len(tool_names) and "messaging-gateway" not in own.handle_tool_call("memory_stats", {}),
+   "Hermes's own CLI, run through its local gateway, gets every tool")
+bare = plugin.MemholeMemoryProvider()
+bare.initialize("b1", hermes_home=stub_dir, gateway_session_key="tg:42", user_id="42")
+ok(bare.get_tool_schemas() == [], "a session that names no platform but carries a gateway's identity gets no tools")
 
 # An older memhole on PATH, found when the server starts again: every call is refused with the way to update.
 os.environ["FAKE_MEMHOLE_VERSION"] = "1.20.1"
@@ -252,7 +284,7 @@ ok(len(n) == 1 and "Point HERMES_HOME" in n[0] and "memhole config" not in n[0],
    f"a HERMES_HOME naming another root asks for the variable to change, since it beats the saved setting ({n})")
 
 reset()
-for p in (gw, fork, local, sub):
+for p in (gw, fork, local, own, bare, sub):
     p.shutdown()
 ok(not kind("exit"), "the server keeps running while one provider still uses it")
 a.shutdown()

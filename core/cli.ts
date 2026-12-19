@@ -21,6 +21,7 @@ import type { AddonAgent } from "./addons.ts";
 import { settingKeys } from "./settings.ts";
 import { USAGE, VERSION, SWITCHES, VALUED } from "./usage.ts";
 import { K_MAX, SOURCES } from "./names.mjs";
+import { isChatId, isSessionId } from "./forget-list.mjs";
 
 export { USAGE, VERSION };
 
@@ -40,6 +41,7 @@ export type Cli =
   | { cmd: "config"; words: string[]; json: boolean }
   | { cmd: "folders"; verb: "list" | "add" | "remove"; folder: string; json: boolean }
   | { cmd: "rm"; ids: number[]; yes: boolean; json: boolean; codexIndexOnly?: boolean }
+  | { cmd: "forget"; agent: "pi" | "opencode"; chat: string; selection?: boolean; yes: boolean; json: boolean }
   | { cmd: "mark"; mark: Mark; json: boolean }
   | { cmd: "sync"; verb: SyncVerb; arg: string; flags: Record<string, string | true>; json: boolean }
   | { cmd: "mcp" }
@@ -230,6 +232,11 @@ export function parseArgs(argv: string[]): Cli {
     if (!folder) throw new Error(`folders ${words[1]} needs a folder, e.g. memhole folders ${words[1]} "~/Documents/Obsidian Vault"`);
     return { cmd: "folders", verb: words[1] as "add" | "remove", folder, json };
   }
+  if (!literal && words[0] === "forget" && words.length === 3 && (words[1] === "pi" || words[1] === "opencode") &&
+    [...flags.keys()].every((f) => f === "yes" || f === "json" || f === "selection")) {
+    if (!(words[1] === "pi" ? isSessionId : isChatId)(words[2])) throw new Error(`forget needs the ${words[1]} chat's id, e.g. memhole forget ${words[1]} ${words[1] === "pi" ? "01a28bed-633e-75b8-9b62-99cc138aa84d" : "ses_d740aca3bffe6mZ1lV0g8dJ2kQ"}; to search for these words, put -- before them`);
+    return { cmd: "forget", agent: words[1], chat: words[2], ...(flags.has("selection") ? { selection: true } : {}), yes: flags.get("yes") === true, json };
+  }
   if (!literal && words[0] === "rm" && words.length > 1 && words.slice(1).every((w) => /^\d+$/.test(w))) {
     return { cmd: "rm", ids: [...new Set(words.slice(1).map(Number))], yes: flags.get("yes") === true, json,
       ...(flags.get("codex-index-only") === true ? {codexIndexOnly:true} : {}) };
@@ -326,12 +333,17 @@ const dropInState = (w: SetupStatus["workspace"]) =>
   w.listed ? (w.state === "missing" ? "indexed, but the folder is missing; --workspace yes makes it again" : "indexed")
     : w.state === "holds" ? `not indexed; it already holds ${w.items} item(s)` : w.state === "blocked" ? "not indexed; it is a file, or a folder that cannot be read" : "not indexed";
 
+const footerHint = "Look for mem ✓ in your footer after each reply. When you see it, you're safe to /clear or close the terminal."
+const openCodeNote = " OpenCode shows the footer in V2."
+
 export function renderSetup(s: SetupStatus, saved = false): string {
+  const selected = s.agents.chosen === "all" ? s.agents.found : s.agents.chosen
+  const hasFooter = selected.some(agent => agent === "claude" || agent === "codex" || isAddonAgent(agent))
   const agents = s.agents.chosen === "all" ? `all (${s.agents.known.join(", ")})` : s.agents.chosen.join(", ");
   return [
     "# memhole setup",
     "",
-    ...(saved ? ["Saved. It kicks in the next time memhole indexes, when your session ends.", ""] : []),
+    ...(saved ? ["Saved. Your settings apply the next time memhole indexes." + (selected.includes("opencode") ? openCodeNote : ""), ""] : []),
     `setup: ${s.done ? "done" : "not done yet"} (${s.config})`,
     `agents indexed: ${agents}; sessions found for: ${s.agents.found.join(", ") || "none"}`,
     `tool output searchable: ${s.tools}${s.tools === "custom" ? ` (${s.tool_patterns.join(", ")})` : ""}`,
@@ -341,6 +353,7 @@ export function renderSetup(s: SetupStatus, saved = false): string {
     `drop-in folder: ${s.workspace.folder} (${dropInState(s.workspace)}); change it with \`memhole setup --workspace yes|no\``,
     `notes folders indexed: ${s.folders === null ? "unreadable (index.folders in config.json is not a list of folder paths)" : s.folders.map((f) => (f.found ? f.path : `${f.path} (missing)`)).join("; ") || "none"}; change them with \`memhole folders add|remove <folder>\``,
     ...(s.done ? [] : ["", "Answer in a terminal with `memhole setup`, or pass --agents, --tools, --redact-secrets, --keep-tool-days, --gpu, --gpu-above and --workspace."]),
+    ...(saved && hasFooter ? [footerHint] : []),
   ].join("\n");
 }
 
@@ -506,8 +519,13 @@ async function runHooks(cli: Extract<Cli, { cmd: "hooks" }>): Promise<number> {
           : statusLine === "unwritable"
             ? `\nStatus line: could not write agy settings.json. Run /statusline ${cmd} inside agy to enable it.`
             : "";
+    const hasFooter = cli.agent !== "antigravity" || statusLine === "wired" || statusLine === "updated" || statusLine === "unchanged"
     await emit(cli.json ? JSON.stringify({ agent: cli.agent, file, state: "on", ...(statusLine ? { statusLine } : {}) })
-      : `${cli.agent} now indexes and syncs after every reply. ${restart(cli.agent as AddonAgent)} to load it.\n${file}${statusNote}`);
+      : [
+          `${cli.agent} now indexes and syncs after every reply. ${restart(cli.agent as AddonAgent)} to load it.` + (cli.agent === "opencode" ? openCodeNote : ""),
+          file + statusNote,
+          ...(hasFooter ? [footerHint] : []),
+        ].join("\n"))
     return 0;
   }
   if (cli.verb === "remove") {
@@ -712,6 +730,19 @@ export async function main(handlers: Handlers = {}): Promise<number | null> {
     return 0;
   }
   if (cli.cmd === "rm") return runRemove(cli);
+  if (cli.cmd === "forget") {
+    const { forgetForCaller } = await import("./forget-agent.ts");
+    let parts = {};
+    if (cli.selection) {
+      const { selection } = await import("./forget-selection.ts");
+      if (process.stdin.isTTY) throw new Error("--selection needs a JSON selection on stdin");
+      parts = selection.parse(JSON.parse(await readAll(process.stdin)));
+      if (!Object.keys(parts).length) throw new Error("--selection needs about, minutes or parts");
+    }
+    const text = await forgetForCaller({ agent: cli.agent, chat: cli.chat, root: cli.chat }, { ...parts, preview: !cli.yes }, { tool: "memhole_forget" });
+    await emit(cli.json ? JSON.stringify({ text }, null, 2) : text);
+    return text.startsWith("Nothing was forgotten:") ? 1 : 0;
+  }
   if (cli.cmd === "folders") return runFolders(cli);
   if (cli.cmd === "mark") {
     const [{ applyMark, renderMark }, { makeBackend }] = await Promise.all([import("./mark.ts"), import("./backend.ts")]);

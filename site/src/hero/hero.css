@@ -14,6 +14,23 @@ a:hover { color: var(--acc, #B8480D); }
 @keyframes nudge { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(6px); } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
 
+.mem-footer {
+  display: grid;
+  justify-items: end;
+  margin: 8px -14px -8px;
+  padding: 5px 14px 0;
+  border-top: 1px solid rgba(237, 233, 226, 0.12);
+  font-size: 11.5px
+}
+.mem-footer span { grid-area: 1 / 1 }
+.mem-footer span:first-child { visibility: hidden }
+@media (prefers-reduced-motion: no-preference) {
+  [data-w]:not([data-saved]) .mem-footer span:first-child { visibility: inherit }
+  [data-w]:not([data-saved]) .mem-footer span:last-child { visibility: hidden }
+  /* Match the final line's fade before showing the check. */
+  [data-saved] .mem-footer span { transition: visibility 0s .35s }
+}
+
 /* Hover states of the prototype's style-hover attributes. Inline borders need !important to lose. */
 .hv-cli:hover { border-color: rgba(255, 143, 63, 0.85) !important; }
 .hv-card:hover { border-color: #FF8F3F !important; }

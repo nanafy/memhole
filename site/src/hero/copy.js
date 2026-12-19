@@ -6,8 +6,9 @@ export const UI = {
     kicker: "SEARCH FOR CLAUDE CODE, CODEX, ANTIGRAVITY, PI AND OPENCODE",
     titleA: "Every Claude Code chat, ",
     titleB: "searchable.",
-    body: "memhole indexes the sessions already on your disk. Ask in plain words. Get back exactly what was said, and when.",
-    note: "Runs on your machine.",
+    body: "memhole indexes the chats already on your computer. Ask in plain words and get the original conversation back.",
+    mark: "mem ✓",
+    note: "in your footer means the reply is saved.",
     scrollIn: "SCROLL TO FALL IN",
   },
   install: INSTALL_COMMANDS,
@@ -35,7 +36,7 @@ export const Q1 = "the database we agreed on", Q2 = "the move";
 export const Q3 = "what do we owe the Berlin customer?";
 
 export const CAPTIONS = [
-  { num: "01", title: "Your sessions are already on your disk.", body: "Claude Code saves each one as a file. memhole indexes them all, and keeps up after every reply.", a: 0.245, b: 0.33 },
+  { num: "01", title: "Watch your footer after each reply.", body: "When you see mem ✓, the reply is saved. You can close the tab, run /clear, or switch agents.", a: 0.245, b: 0.33 },
   { num: "02", title: "Ask in plain words.", body: "A plain search finds only the exact word. memhole searches by meaning, and word for word for error codes and names.", a: 0.335, b: 0.52 },
   { num: "03", title: "Exact words, with the date they were said.", body: "It never summarises or rewrites them. Click any card to read the session.", a: 0.575, b: 0.82 },
   { num: "04", title: "Catch the bug you already fixed.", body: "Error codes and names match word for word, so the old fix turns up when the error comes back.", a: 0.468, b: 0.58, abs: true },

@@ -9,7 +9,7 @@ import { useFirstText } from '../core/use-first.mjs';
 const source=process.env.MEMORY_CODEX_TEST_ROOT??resolve('.');
 const home=mkdtempSync(join(tmpdir(),'mem-hook-budget-'));
 const plugin=join(home,'plugin');
-for(const file of ['scripts/codex-hook.mjs','scripts/sweep-queue.mjs','core/sweep-queue.mjs','core/entries.mjs','core/codex-context.mjs','core/codex-common.mjs','core/user-config.mjs','core/file-lock.mjs','core/hook-input.mjs','core/whole-turns.mjs','core/names.mjs','core/repeat-reminder.mjs','core/runtime.mjs','core/runtime-lease.mjs','core/use-first.mjs']){
+for(const file of ['scripts/codex-hook.mjs','scripts/sweep-queue.mjs','core/sweep-queue.mjs','core/entries.mjs','core/codex-context.mjs','core/codex-common.mjs','core/user-config.mjs','core/file-lock.mjs','core/hook-input.mjs','core/forget-list.mjs','core/whole-turns.mjs','core/names.mjs','core/repeat-reminder.mjs','core/runtime.mjs','core/runtime-lease.mjs','core/use-first.mjs']){
  mkdirSync(dirname(join(plugin,file)),{recursive:true});cpSync(join(source,file),join(plugin,file));
 }
 symlinkSync(join(source,'node_modules'),join(plugin,'node_modules'),process.platform==='win32'?'junction':'dir');

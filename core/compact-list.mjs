@@ -1,6 +1,6 @@
 import { wholeTurns } from "./whole-turns.mjs";
 import { readIndex } from "./checkpoint-facts.mjs";
-import { forgetCuts, forgottenSessions, inCut } from "./forget-list.mjs";
+import { forgetCuts, forgottenSessions, inCut, partCuts } from "./forget-list.mjs";
 import { readUserConfigOrNull } from "./user-config.mjs";
 import { resolve } from "node:path";
 
@@ -64,11 +64,11 @@ const day = (ts) => String(ts ?? "").slice(0, 10);
 function stillShown(hits) {
   const config = readUserConfigOrNull();
   if (config === null) return null;
-  const hidden = new Set(config.hidden ?? []), forgotten = new Set(forgottenSessions(config)), cuts = forgetCuts(config);
+  const hidden = new Set(config.hidden ?? []), forgotten = new Set(forgottenSessions(config)), cuts = forgetCuts(config), parts = partCuts(config);
   return readIndex((db) => {
     const shy = maybePrivate(config, db);
     const rows = new Map(db.prepare("SELECT id, hash, session_id, ts, project, text FROM docs WHERE id IN (SELECT value FROM json_each(?))").all(JSON.stringify(hits.map((h) => h.id)))
-      .filter((r) => !hidden.has(r.hash) && !forgotten.has(r.session_id) && !inCut(cuts, r.session_id, r.ts))
+      .filter((r) => !hidden.has(r.hash) && !forgotten.has(r.session_id) && !parts.get(r.session_id)?.has(r.hash) && !inCut(cuts, r.session_id, r.ts))
       .map((r) => [r.id, { day: day(r.ts), text: shy(r) ? "" : r.text }]));
     return (h) => { const row = rows.get(h.id); return row && (!h.ts || row.day === day(h.ts)) ? row.text : undefined; };
   });

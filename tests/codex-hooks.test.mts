@@ -149,4 +149,10 @@ recallBe.close();
 writeFileSync(process.env.MEMHOLE_CONFIG,JSON.stringify({...config,recall:true}));
 appendFileSync(journalPath('test-session',home),JSON.stringify({event:'UserPromptSubmit',turn:'recall-previous',at:new Date(now-1000).toISOString()})+'\n'+JSON.stringify({event:'Stop',turn:'recall-previous',at:new Date(now).toISOString()})+'\n');
 assert.equal(hook('UserPromptSubmit',{turn_id:'recall-next',prompt:'continue working'})?.hookSpecificOutput?.additionalContext,undefined,'an old recall key adds nothing to a prompt');
+const sealedId='019b3a1c-2b6f-7d40-9c1e-0a1b2c3d4e5f';
+writeFileSync(process.env.MEMHOLE_CONFIG,JSON.stringify({...config,forget:[{session:sealedId,agent:'codex',scope:'index',at:new Date().toISOString()}]}));
+assert.deepEqual(hook('UserPromptSubmit',{session_id:sealedId,turn_id:'sealed-1',prompt:'what did we say'}),
+ {decision:'block',reason:'This chat is forgotten and sealed. Start a new chat to keep working.'},'a prompt in a forgotten Codex chat is refused');
+assert.notEqual(hook('UserPromptSubmit',{turn_id:'open-1',prompt:'continue working'})?.decision,'block','a prompt in another chat goes on');
+writeFileSync(process.env.MEMHOLE_CONFIG,JSON.stringify(config));
 console.log('PASS Codex hooks: workspace context, private-safe chronology, compaction restoration, usage counts, code-mode private markers, transport framing');

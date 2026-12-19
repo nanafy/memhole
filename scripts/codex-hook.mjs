@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { startDetachedNode, entryArgs, ENTRY_ROOT } from '../core/entries.mjs';
 import { envValue, readUserConfigOrNull } from '../core/user-config.mjs';
-import { codexContextHome, isContextInput, writeCodexContext, isMemTool } from '../core/codex-context.mjs';
+import { recordCodexClose, canJournal, codexContextHome, isContextInput, writeCodexContext, isMemTool } from '../core/codex-context.mjs';
 import { requestSweep } from '../core/sweep-queue.mjs';
 import { wholeTurns } from '../core/whole-turns.mjs';
 import { askedCount } from '../core/names.mjs';
@@ -13,6 +13,7 @@ import { readHookInput } from '../core/hook-input.mjs';
 import {verifiedRuntime} from '../core/runtime.mjs';
 import {reminderDue, takeReminder} from '../core/repeat-reminder.mjs';
 import { codexSessionContext } from '../core/use-first.mjs';
+import { sealedSessions } from '../core/forget-list.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const packaged=existsSync(join(root,'runtime.json'));
@@ -39,9 +40,15 @@ function sweep(runtime, deadline) {
 const indexWorker = runtime => runtime ? [join(runtime,'dist/codex-hook-index.mjs')] :
   !packaged && existsSync(join(root,'node_modules/tsx')) ? entryArgs('codex-hook-index') : null;
 
+const SEALED = 'This chat is forgotten and sealed. Start a new chat to keep working.';
+
 export function handleHook(hook, { deadline: suppliedDeadline } = {}) {
   if (!isContextInput(hook)) return;
   const event = hook.hook_event_name;
+  if (event === 'UserPromptSubmit') {
+    const config = readUserConfigOrNull();
+    if (config !== null && sealedSessions(config).includes(hook.session_id)) return {decision:'block',reason:SEALED};
+  }
   const deadline = suppliedDeadline ?? Date.now() + (event === 'SessionEnd' ? 2000 : 8000);
   const file = journalPath(hook.session_id);
   const entry = {event,session:hook.session_id,turn:hook.turn_id ?? null,at:new Date().toISOString(),
@@ -63,17 +70,23 @@ export function handleHook(hook, { deadline: suppliedDeadline } = {}) {
     entry.asked = askedCount(hook.tool_input);
     if (!entry.error && isMemTool(entry.tool) && /memory_private$/.test(entry.tool) && ['start','end','chat'].includes(hook.tool_input?.action)) entry.action = hook.tool_input.action;
   }
-  mkdirSync(dirname(file),{recursive:true});
-  appendFileSync(file,JSON.stringify(entry)+'\n');
   const config = readUserConfigOrNull();
+  const forgotten = !canJournal(hook.session_id, hook.transcript_path, config);
+  if (!forgotten) {
+    mkdirSync(dirname(file),{recursive:true});
+    appendFileSync(file,JSON.stringify(entry)+'\n');
+  }
+  const closing = event === 'SessionEnd' && recordCodexClose(hook, config);
   const serverOn = !!config && !['off','false','0','no'].includes(String(envValue('MEMHOLE_SERVER') ?? config.server ?? 'on').toLowerCase());
-  const runtime=packaged && serverOn ? verifiedRuntime(root) : null;
-  const sweepRequest = serverOn && ['UserPromptSubmit','Stop','SessionEnd'].includes(event) ? sweep(runtime,deadline) : undefined;
-  try { writeCodexContext(hook, undefined, { renameTimeoutMs: Math.max(0, Math.min(500, deadline - Date.now() - 500)) }); }
-  catch {  }
+  const runtime=packaged && (serverOn || closing) ? verifiedRuntime(root) : null;
+  const sweepRequest = (closing || (serverOn && ['UserPromptSubmit','Stop','SessionEnd'].includes(event))) ? sweep(runtime,deadline) : undefined;
+  if (!forgotten) {
+    try { writeCodexContext(hook, undefined, { renameTimeoutMs: Math.max(0, Math.min(500, deadline - Date.now() - 500)) }); }
+    catch {  }
+  }
   if (!serverOn) return;
   if(event==='Stop'){
-    const records=readFileSync(file,'utf8').trim().split('\n').flatMap(line=>{try{return [JSON.parse(line)]}catch{return []}});
+    const records=forgotten?[]:readFileSync(file,'utf8').trim().split('\n').flatMap(line=>{try{return [JSON.parse(line)]}catch{return []}});
     const turn=records.filter(r=>r.turn===hook.turn_id);
     const request=turn.findLast(r=>r.event==='UserPromptSubmit');
     const group=request?.checkpointGroup;
@@ -100,7 +113,7 @@ export function handleHook(hook, { deadline: suppliedDeadline } = {}) {
     const lines = [message, reminder].filter(Boolean);
     return lines.length ? {systemMessage:lines.join('\n')} : {};
   }
-  const capture=event==='PostToolUse' && entry.tool.startsWith('mcp__') && !isMemTool(entry.tool) &&
+  const capture=!forgotten && event==='PostToolUse' && entry.tool.startsWith('mcp__') && !isMemTool(entry.tool) &&
     typeof hook.transcript_path==='string' && typeof hook.tool_use_id==='string' &&
     (!Array.isArray(config.index?.agents) || config.index.agents.includes('codex')) &&
     Array.isArray(config.index?.tools) && config.index.tools.length>0;

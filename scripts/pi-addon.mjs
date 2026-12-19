@@ -1,6 +1,16 @@
 import { spawn, spawnSync } from "node:child_process";
 import { watchMemoryStatus } from "../core/mem-status-live.mjs";
 import { useFirstText } from "../core/use-first.mjs";
+import { FORGET_DESCRIPTION, FORGET_TOOL, PREVIEW_DESCRIPTION, SEALED, forgetChat, forgotten } from "../core/addon-forget.mjs";
+import { readUserConfigOrNull } from "../core/user-config.mjs";
+import { sealedSessions } from "../core/forget-list.mjs";
+
+const sealed = (id) => {
+  try {
+    const config = readUserConfigOrNull();
+    return config !== null && typeof id === "string" && sealedSessions(config).includes(id);
+  } catch { return false; }
+};
 
 const USE_FIRST = useFirstText({ whenAvailable: true });
 
@@ -26,6 +36,30 @@ function paint(theme, snap) {
 
 export default function (pi) {
   let watcher = null;
+
+  if (typeof pi.registerTool === "function") {
+    pi.registerTool({
+      name: FORGET_TOOL,
+      label: "Forget this chat",
+      description: FORGET_DESCRIPTION,
+      parameters: { type: "object", properties: {
+        preview: { type: "boolean", description: PREVIEW_DESCRIPTION },
+        about: { type: "array", items: { type: "string" } }, minutes: { type: "integer", minimum: 1 },
+        parts: { type: "array", minItems: 1, items: { type: "string" } },
+      } },
+      async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+        const preview = params?.preview === true;
+        const text = await forgetChat(spawn, "pi", ctx?.sessionManager?.getSessionId?.(), preview, signal, params);
+        return { content: [{ type: "text", text }], details: {}, ...(!preview && forgotten(text) ? { terminate: true } : {}) };
+      },
+    });
+  }
+
+  pi.on("input", (_event, ctx) => {
+    if (!sealed(ctx?.sessionManager?.getSessionId?.())) return undefined;
+    try { ctx.ui?.notify?.(SEALED, "warning"); } catch {}
+    return { action: "handled" };
+  });
 
   const stopWatcher = () => {
     if (watcher) {

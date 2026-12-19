@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, uti
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import Database from "better-sqlite3";
-import { agyChat, forgetAgyFiles, OPEN_MS, sealAgy } from "../core/agy-forget.ts";
+import { forgetAgyFiles, sealAgy } from "../core/agy-forget.ts";
 import { dropSummaries } from "../core/agy-scrub.ts";
 
 let failed = 0;
@@ -14,18 +14,7 @@ const A = "11111111-2222-4333-8444-555555555555", B = "66666666-7777-4888-9999-0
 const now = Date.now();
 const turn = (sid: string, open: boolean, at = now) => { mkdirSync(join(data, "turns"), { recursive: true }); writeFileSync(join(data, "turns", sid), JSON.stringify({ open, at: new Date(at).toISOString() })); };
 
-ok(agyChat("") === null, "outside agy there is no agy chat");
-ok("error" in (agyChat(data, now) as object), "with no turn seen it names no chat");
 turn(A, true);
-ok(JSON.stringify(agyChat(data, now)) === JSON.stringify({ session: A }), "the one chat with a turn running is the one that asked");
-turn(B, true);
-ok(/2 agy chats/.test((agyChat(data, now) as { error: string }).error), "two chats with turns running name neither");
-turn(B, false);
-ok(JSON.stringify(agyChat(data, now)) === JSON.stringify({ session: A }), "a chat whose turn stopped does not count");
-turn(B, true, now - OPEN_MS - 1000);
-ok(JSON.stringify(agyChat(data, now)) === JSON.stringify({ session: A }), "a turn that never stopped stops counting after half an hour");
-mkdirSync(join(data, "turns", "not-an-id"), { recursive: true });
-ok(JSON.stringify(agyChat(data, now)) === JSON.stringify({ session: A }), "a name that is no chat id is left alone");
 
 sealAgy(data, A);
 ok(existsSync(join(data, "sealed", A)), "sealing writes the chat's mark");

@@ -114,5 +114,45 @@ edge("--C--work-edge--", "2025-12-01T10-00-00-000Z_v1-session.jsonl", V1.map((l,
 const r3 = await runIngest(quiet);
 ok(r3.written === 0, `pi's upgrade of a version-1 file stores none of its turns again (${r3.written} written)`);
 
+const { forgetForCaller } = await import("../core/forget-agent.ts");
+const { readUserConfig, writeUserConfig } = await import("../core/user-config.mjs");
+const sid = "019b3a1c-0000-7d40-9c1e-0a1b2c3d4e5f", fork = "019b3a1c-0001-7d40-9c1e-0a1b2c3d4e5f";
+const caller = { agent: "pi", root: sid, chat: sid } as const;
+const line = (s: number, message: object) => ({ type: "message", timestamp: at(4, s), message });
+const parent = [{ type: "session", id: sid }, line(1, say("user", "first")), line(2, say("user", "shared")),
+  line(3, say("assistant", "orchard")), line(4, { role: "bashExecution", command: "sample", output: "ghp_" + "a".repeat(36) }),
+  line(5, say("user", "last"))];
+edge("cuts", "a.jsonl", parent);
+edge("cuts", "b.jsonl", [{ type: "session", id: fork }, ...parent.slice(1, 3)]);
+await runIngest(quiet);
+const select = async (about: string[]) => (await forgetForCaller(caller, { about })).match(/^- ([0-9a-f]+)/gm)?.map((s) => s.slice(2)) ?? [];
+const parts = await select(["ORCHARD", "sample"]);
+const cli = (selection: object) => spawnSync(process.execPath, ["dist/memhole.mjs", "forget", "pi", sid, "--selection", "--yes"],
+  { encoding: "utf8", input: JSON.stringify(selection) });
+ok(cli({ about: ["orchard"] }).stdout.includes(parts[0]) && cli({}).status !== 0 && !readUserConfig().forget, "the packaged CLI reads the selection and rejects an empty one even with --yes");
+const kept = () => q("SELECT text FROM docs WHERE session_id='" + sid + "' ORDER BY ts").map((r) => r.text);
+ok(parts.length === 2 && (await select([])).length === 4, "topic selection returns only matching parts, including a match in the reply");
+ok(/No part/.test(await forgetForCaller(caller, { minutes: 1 })), "a time filter excludes old parts");
+ok(/no part/.test(await forgetForCaller(caller, { parts: [...parts, "unknown"] })) && kept().length === 6, "an unknown part refuses the entire selection");
+ok(/2 part.*keeps its own copy/.test(await forgetForCaller(caller, { parts, preview: true })) && kept().length === 6, "preview states the scope and changes nothing");
+const result = await forgetForCaller(caller, { parts });
+ok(/chat stays open/.test(result) && kept().join() === "first,last" && q("SELECT 1 FROM docs WHERE session_id='" + fork + "' AND text='shared'").length === 1,
+  "only the chosen messages go and their shared question moves to the fork");
+writeUserConfig({ index: { ...readUserConfig().index, redactSecrets: true } });
+edge("cuts", "a.jsonl", [...parent, line(6, say("user", "future"))]);
+await runIngest(quiet);
+ok(kept().join() === "first,last,future" && !readUserConfig().forget?.some((e: any) => e.session === sid), "a re-read after changing redaction skips the cut and stores the next turn");
+
+const rebuild = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
+  import { runIngest } from "./core/ingest.ts";
+  import { fakeEncoder } from "./tests/fixture/fake-encoder.mjs";
+  import { makeBackend } from "./core/backend.ts";
+  await runIngest({ encoder: fakeEncoder, log: () => {} });
+  const be = makeBackend();
+  console.log(be.sessionDocs("${sid}").map((r) => r.text).sort().join());
+  be.close();
+`], { encoding: "utf8", env: { ...process.env, EMBED_BACKEND: "onnx", MEMHOLE_DB: join(root, "rebuilt.db") } });
+if (rebuild.status || rebuild.stdout.trim() !== "first,future,last") console.error(rebuild.stderr, rebuild.stdout);
+ok(rebuild.status === 0 && rebuild.stdout.trim() === "first,future,last", "the exact cut survives a fresh index without tombstones");
 console.log(failed ? `\n${failed} FAILED` : "\nall pi reader tests passed");
 process.exit(failed ? 1 : 0);

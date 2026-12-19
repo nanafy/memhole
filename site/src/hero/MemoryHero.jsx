@@ -457,7 +457,11 @@ export default class MemoryHero extends React.Component {
     el._lines.forEach(l => {
       const h = l.querySelector("[data-h]"), r = l.querySelector("[data-r]"), tx = l.dataset.tx, typed = l.dataset.ty === "1" && !this.reduced && this.tier < 2 && !(this.phone && this.typers >= 2), start = at;
       at += (typed ? tx.length * 22 : 0) + 320;
-      const show = () => { l.style.opacity = "1"; l.style.transform = "none"; };
+      const show = () => {
+        l.style.opacity = "1"
+        l.style.transform = "none"
+        if (l === el._lines.at(-1)) el.toggleAttribute("data-saved", true)
+      }
       const done = () => { h.textContent = tx; r.textContent = ""; };
       if (this.reduced) { show(); done(); return; }
       setTimeout(() => {
@@ -473,6 +477,7 @@ export default class MemoryHero extends React.Component {
     const bs = el._bs;
     el._lines.forEach((l, k) => {
       const on = u >= w.at[k]; if (on === !!bs[k]) return; bs[k] = on;
+      if (k === el._lines.length - 1) el.toggleAttribute("data-saved", on)
       clearInterval(l._ti);
       const h = l.querySelector("[data-h]"), r = l.querySelector("[data-r]"), tx = l.dataset.tx;
       if (!on) { l.style.opacity = "0"; l.style.transform = "translateY(6px)"; h.textContent = ""; r.textContent = tx; r.style.visibility = "hidden"; return; }
@@ -1122,6 +1127,8 @@ export default class MemoryHero extends React.Component {
       title: w.title || "claude · ~/" + w.p, date: w.date, dateColor: w.dc || (w.hit ? EMBER : "#8E8A83"),
       fs: k === "center" ? "14px" : "12.5px", caret: k === "center" || k === "corr" ? 1 : 0,
       lines: sk === "cli" ? w.lines.map(toLine) : [],
+      showFooter: sk === "cli" && !w.hasTag && w.lines.some(([role]) => role === "c") &&
+        ["c", "t"].includes(w.lines.at(-1)[0]),
       q, qfs: q.length < 36 ? "29px" : q.length < 58 ? "24px" : "21px", proj: w.p, time: w.time || "", sha: w.sha || "", msg: w.msg || "", num: w.num || "", t: w.t || "", st: w.st || "", diff: w.diff || "", wd: w.wd, day: w.day, mon: w.mon, ev: w.ev || "", reply: w.reply || "", hasReply: !!w.reply,
       months: sk === "wall" ? WALL : [], wallDir: phone ? "column" : "row", wallGap: phone ? "26px" : "40px",
       open: noOpen ? undefined : () => this.setState({ open: i }),
@@ -1176,7 +1183,9 @@ export default class MemoryHero extends React.Component {
                 <p data-pull="1" style={S("margin:24px 0 0;max-width:30em;font-size:clamp(16px,1.3vw,19px);line-height:1.55;font-weight:400;color:#5F5B55;text-wrap:pretty")}>{UI.hero.body}</p>
                 <div ref={this.ibWrapRef} style={S("margin-top:30px;display:flex;flex-direction:column;gap:12px;align-items:flex-start;transform-origin:50% 50%")}>
                   {installBox(this.ibRef, this.ibCanvasRef, this.ibCellRef, this.state.ibHov, ibHover(0, true), ibHover(0, false), "")}
-                  <div data-pull="1" style={S(mono + "font-size:12px;color:#5F5B55")}>{UI.hero.note}</div>
+                  <div data-pull="1" style={S(mono + "font-size:12px;color:#5F5B55")}>
+                    <span style={{ color: "#167447" }}>{UI.hero.mark}</span> {UI.hero.note}
+                  </div>
                 </div>
                 <div ref={this.pullRef} aria-hidden="true" style={S("position:absolute;left:0;top:0;width:0;height:0;pointer-events:none")} />
               </div>

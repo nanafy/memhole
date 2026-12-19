@@ -5,6 +5,7 @@ import { denseKnnFast, windowClauses } from "./dense-fast.ts";
 import { ALL_LANES, CONVERSATION_LANE, isLaneSource, laneOf, type LaneSource } from "./lanes.ts";
 import { syncScope, syncs, type SyncScope } from "./sync-rows.ts";
 import { MIRROR_SOURCES as MIRROR } from "./names.mjs";
+import type { Row } from "./readers/types.ts";
 
 export type Filters = {
   source?: string; projectKeys?: string[]; agent?: string;
@@ -343,14 +344,21 @@ export class SqliteBackend {
   writeRows(rows: WriteRow[], perRowChunks: string[][], vecs: number[][], opts: { queue?: boolean; machine?: string | null } = {}): void {
     const insDoc = this.db.prepare(INSERT_DOC);
     const insOut = this.db.prepare("INSERT OR IGNORE INTO sync_out(op, hash) VALUES ('put', ?)");
+    const gone = this.db.prepare("SELECT 1 FROM forgotten WHERE session = ?").pluck();
     this.db.transaction(() => {
-      const scope = opts.queue && this.syncOn() ? syncScope() : null;
-      const add = this.chunkInserter(vecs);
-      rows.forEach((r, i) => {
-        add(insDoc.run({ ...r, tool: r.tool ?? null, key: r.key ?? null, machine: opts.machine ?? null }).lastInsertRowid, r, perRowChunks[i]);
-        if (scope && syncs(r, scope)) insOut.run(r.hash);
+      let at = 0;
+      const kept: { row: WriteRow; chunks: string[]; vecs: number[][] }[] = [];
+      rows.forEach((row, i) => {
+        const chunks = perRowChunks[i], own = vecs.slice(at, (at += chunks.length));
+        if (!(row.session_id && gone.get(row.session_id))) kept.push({ row, chunks, vecs: own });
       });
-    })();
+      const scope = opts.queue && this.syncOn() ? syncScope() : null;
+      const add = this.chunkInserter(kept.flatMap((k) => k.vecs));
+      for (const { row: r, chunks } of kept) {
+        add(insDoc.run({ ...r, tool: r.tool ?? null, key: r.key ?? null, machine: opts.machine ?? null }).lastInsertRowid, r, chunks);
+        if (scope && syncs(r, scope)) insOut.run(r.hash);
+      }
+    }).immediate();
   }
 
   fillKeys(pairs: [hash: string, key: string][]): void {
@@ -523,10 +531,24 @@ export class SqliteBackend {
     return this.db.prepare("SELECT id, hash, key, ts, tool FROM docs WHERE session_id = ?").all(session) as { id: number; hash: string; key: string | null; ts: string | null; tool: string | null }[];
   }
 
-  hashesElsewhere(hashes: string[], session: string): Set<string> {
+  sessionDocs(session: string): (Row & { id: number })[] {
+    return this.db.prepare("SELECT id, source, project, session_id, role, ts, path, text, hash, kind, agent, tool, key FROM docs WHERE session_id = ?").all(session) as (Row & { id: number })[];
+  }
+
+  forgottenTable(): string[] {
+    return this.db.prepare("SELECT session FROM forgotten").pluck().all() as string[];
+  }
+
+  tombChats(chats: { session: string; agent: string | null }[]): void {
+    const ins = this.db.prepare("INSERT INTO forgotten(session, agent) VALUES (?, ?) ON CONFLICT(session) DO UPDATE SET agent = COALESCE(forgotten.agent, excluded.agent)");
+    this.db.transaction(() => { for (const c of chats) ins.run(c.session, c.agent); })();
+  }
+
+  hashesElsewhere(hashes: string[], session: string | string[]): Set<string> {
     const out = new Set<string>();
-    const q = this.db.prepare("SELECT 1 FROM docs WHERE hash = ? AND (session_id IS NULL OR session_id != ?) LIMIT 1");
-    for (const h of hashes) if (q.get(h, session)) out.add(h);
+    const own = typeof session === "string" ? [session] : session;
+    const q = this.db.prepare(`SELECT 1 FROM docs WHERE hash = ? AND (session_id IS NULL OR session_id NOT IN (${own.map(() => "?").join(",")})) LIMIT 1`);
+    for (const h of hashes) if (q.get(h, ...own)) out.add(h);
     return out;
   }
 
@@ -645,7 +667,9 @@ export class SqliteBackend {
   }
 
   applyPulled(changes: PulledChange[], cursor: number): number {
+    const parts = syncScope().parts;
     const tombed = this.db.prepare("SELECT 1 FROM sync_tomb WHERE hash = ?");
+    const forgotten = this.db.prepare("SELECT 1 FROM forgotten WHERE session = ?");
     const anyRow = this.db.prepare("SELECT 1 FROM docs WHERE hash = ? LIMIT 1");
     const note = this.db.prepare(`SELECT id FROM docs WHERE hash = ? AND machine IS ? AND source IN ${MIRROR_SOURCES}`).pluck();
     const byHash = this.db.prepare("SELECT id, key FROM docs WHERE hash = ?");
@@ -659,7 +683,7 @@ export class SqliteBackend {
     this.db.transaction(() => {
       for (const c of changes) {
         if (c.op === "put") {
-          if (tombed.get(c.hash)) continue;
+          if (tombed.get(c.hash) || (c.row.session_id && (forgotten.get(c.row.session_id) || parts?.get(c.row.session_id)?.has(c.hash)))) continue;
           const mirror = c.row.source === "memory" || c.row.source === "document";
           if (mirror ? note.get(c.hash, c.machine) !== undefined : anyRow.get(c.hash)) continue;
           const id = insDoc.run({ ...c.row, hash: c.hash, key: c.key, machine: c.machine }).lastInsertRowid;

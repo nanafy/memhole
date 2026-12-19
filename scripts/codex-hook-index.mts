@@ -7,7 +7,7 @@ import { getConfig, readIndexSettings } from '../core/config.ts';
 import { SqliteBackend } from '../core/backend.ts';
 import { currentGate } from '../core/visibility.ts';
 import { sessionRecap } from '../core/session-recap.ts';
-import { readCodexContext, isMemTool, codexPath } from '../core/codex-context.mjs';
+import { canJournal, readCodexContext, isMemTool, codexPath } from '../core/codex-context.mjs';
 import { codexInput, codexOutput } from '../core/codex-tools.ts';
 import { redactSecrets } from '../core/redact.ts';
 import { deferReminder, reminderChecked, reminderDue, reminderLock, reminderMarksVersion, recordReminder } from '../core/repeat-reminder.mjs';
@@ -47,7 +47,8 @@ if(hook.hook_event_name==='PostToolUse'){
  const {toolEmbedded}=await import('../core/ingest.ts');
  const settings=readIndexSettings();const name=String(hook.tool_name??'');
  if(name.startsWith('mcp__') && !isMemTool(name) && (!settings.agents || settings.agents.includes('codex')) &&
-    toolEmbedded(name,settings.tools) && typeof hook.transcript_path==='string' && typeof hook.tool_use_id==='string'){
+    toolEmbedded(name,settings.tools) && typeof hook.transcript_path==='string' && typeof hook.tool_use_id==='string' &&
+    canJournal(hook.session_id, hook.transcript_path)){
    const clean=(value:string)=>settings.redactSecrets?redactSecrets(value):value;
    const output=codexOutput(hook.tool_response);
    if(output)appendFileSync(join(dirname(cfg.dbPath),'codex-context',createHash('sha256').update(hook.session_id).digest('hex')+'.events.jsonl'),

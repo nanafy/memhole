@@ -7,7 +7,7 @@ export const DOCS_SECTIONS = [
   { id: 'install', title: 'Install', group: 'GETTING STARTED' },
   { id: 'setup', title: `Optional: ${skill('setup')}` },
   { id: 'codex', title: 'Codex' },
-  { id: 'other-agents', title: 'Antigravity, pi, opencode and other agents' },
+  { id: 'other-agents', title: 'Hermes, Antigravity, pi and opencode' },
   { id: 'memhole', title: 'The memhole command', group: 'GUIDES' },
   { id: 'tools', title: 'Tools' },
   { id: 'continuity', title: 'Picking up where you left off', group: 'FEATURES' },
@@ -219,6 +219,7 @@ export const SETUP_DEMO = [
 
 export const TOOLS = [
   { n: 'memory_search', d: 'Searches all your old chats and notes, by meaning and by exact words.' },
+  { n: 'memory_timeline', d: 'Shows how a decision changed over time, with the original messages in date order.' },
   { n: 'memory_rerank', d: 'Ranks the hits from several searches against one question.' },
   { n: 'memory_zoom', d: 'Zooms in on a specific chunk and looks around that region.' },
   { n: 'memory_about', d: 'Give it a file, a ticket or a PR. It shows every chat about it. List your project folders in config.json and it shows the code and its git history too.' },
@@ -227,7 +228,7 @@ export const TOOLS = [
   { n: 'memory_setup', d: `The ${skill('setup')} questions, for your agent.` },
   { n: 'memory_config', d: 'Reads and changes settings.' },
   { n: 'memory_private', d: 'Marks a chat private.' },
-  { n: 'memory_forget', d: 'Forgets the chat you are in, or one topic in it, in Claude Code.' },
+  { n: 'memory_forget', d: 'Forgets this chat, one topic or the last few minutes. In pi and opencode V1, use the memhole_forget add-on tool.' },
   { n: 'memory_repeats', d: 'Lists what you keep asking across chats.' },
   { n: 'memory_repeats_mark', d: 'Saves your answer on one repeat: saved, dismissed or seen.' },
 ];
@@ -480,12 +481,14 @@ export const CHAPTERS = [
   {
     id: 'other-agents',
     blocks: [
+      { p: 'For Hermes Agent, install the memhole CLI and the provider. Choose memhole in setup and restart Hermes.' },
+      { code: [{ cmd: 'npm install -g memhole' }, { cmd: 'hermes plugins install nanafy/memhole/integrations/hermes' }, { cmd: 'hermes memory setup' }] },
       { p: 'Using pi, opencode, Cursor or something else? Install the `memhole` command, then add `memhole mcp` as an MCP server. Your agent gets the same tools.' },
       { code: NPM_COMMANDS },
       { code: [{ cmd: 'pi mcp add memhole --exposure direct -- memhole mcp', note: 'pi' }] },
       { p: "Without `--exposure direct`, pi hides the tools from the model and only reaches them from its own code-mode scripts." },
       { p: 'In opencode it goes in `opencode.json`: `{ "mcp": { "memhole": { "type": "local", "command": ["memhole", "mcp"] } } }`. In Cursor or Claude Desktop, add `"memhole": { "command": "memhole", "args": ["mcp"] }` under `mcpServers`.' },
-      { p: "Every time `memhole mcp` starts, it indexes in the background and downloads the models if they're missing. The first time that's about 400 MB, so give it a minute before you search. It reads Claude Code, Codex, Antigravity CLI, pi and opencode chats and your notes folders. With sync on, every machine gets the same index." },
+      { p: "Every time `memhole mcp` starts, it indexes in the background and downloads the models if they're missing. The first time that's about 400 MB, so give it a minute before you search. It reads Claude Code, Codex, Hermes, Antigravity CLI, pi and opencode chats and your notes folders. With sync on, every machine gets the same index." },
       { p: 'Want pi, opencode or Antigravity to index and sync after every reply, like Claude Code and Codex do? Add its add-on once, then restart the agent (or run `/reload` in pi). The Antigravity add-on is a plugin that also gives agy the tools, the last chat in that folder as each chat starts, memhole\'s skills, @mem references, the searches a shortened chat dropped, and a repeats side pane.' },
       { code: [{ cmd: 'memhole hooks add pi', note: 'pi' }, { cmd: 'memhole hooks add opencode', note: 'opencode' }, { cmd: 'memhole hooks add antigravity', note: 'Antigravity CLI (agy)' }] },
       { p: '`memhole hooks` shows which ones are on, and `memhole hooks remove pi` takes one away.' },
@@ -552,10 +555,12 @@ export const CHAPTERS = [
   {
     id: 'privacy',
     blocks: [
-      { p: 'There are 3 ways to keep stuff out of search:' },
+      { p: 'Ask your agent to forget this chat, a topic or the last few minutes. Check the preview before you confirm. A whole chat leaves search immediately and stops indexing. Start a new chat to continue.' },
+      { p: "Forgetting a part keeps the chat open. Outside Claude Code it removes visible indexed messages and leaves the agent's own copy. A whole chat stays in Hermes, pi and opencode too. For standalone Codex chats with trusted hooks, the preview can offer to delete the original after close." },
+      { p: 'For individual turns you can also use the command line.' },
       {
         code: [
-          { cmd: 'memhole rm 4211 4212', note: 'gone from search and from the chat file' },
+          { cmd: 'memhole rm 4211 4212', note: 'removes the selected turns after confirmation' },
           { cmd: 'memhole hide 4211', note: 'kept, but never shown' },
           { cmd: 'memhole private 4211', note: 'only shown in private mode' },
           { cmd: 'memhole private ~/journal', note: 'every chat in this folder is private' },

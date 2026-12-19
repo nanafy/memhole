@@ -87,6 +87,11 @@ const none = applySetup({ agents: ["codex"] });
 renameSync(`${process.env.CLAUDE_PROJECTS_DIR}-away`, process.env.CLAUDE_PROJECTS_DIR!);
 ok(none.agents.found.length === 0 && JSON.stringify(none.agents.chosen) === '["codex"]', "with no agent found, a chosen agent is stored as chosen, not as all");
 ok(renderSetup(none, true).includes("Saved.") && !renderSetup(none).includes("Saved."), "render says Saved only after answers were written");
+const hint = "Look for mem ✓ in your footer after each reply. When you see it, you're safe to /clear or close the terminal."
+const savedFor = (agent: string) => renderSetup({ ...none, agents: { ...none.agents, chosen: [agent] } }, true)
+ok(["claude", "codex", "antigravity", "pi", "opencode"].every(agent => savedFor(agent).endsWith(hint)) &&
+  renderSetup(alone, true).endsWith(hint), "saved setup teaches the footer for selected and detected agents")
+ok(!savedFor("hermes").includes(hint) && !renderSetup(none).includes(hint), "Hermes and read-only setup skip the footer hint")
 
 mkdirSync(join(root, "codex", "sessions"), { recursive: true });
 const s2 = applySetup({ agents: ["claude"], redactSecrets: true });

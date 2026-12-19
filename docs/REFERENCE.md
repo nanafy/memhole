@@ -73,7 +73,8 @@ README, word for word.
   `dismissed`, `seen` or `clear`), or `seen` with no id to close the first sort.
 - **`memory_private`** marks the current chat, or a stretch of it, private. See
   [Forgetting and private turns](#forgetting-and-private-turns).
-- **`memory_forget`** forgets the current chat, its last few minutes or one topic in it, for good, in Claude Code. See
+- **`memory_forget`** forgets the current chat, a topic or the last few minutes in Claude Code, Antigravity,
+  Codex and Hermes. In pi and opencode V1 the add-on provides `memhole_forget` for the same requests. See
   [Forgetting and private turns](#forgetting-and-private-turns).
 
 ### Checking a draft
@@ -156,7 +157,7 @@ Reading an agent's saved chats and adding features inside that agent are separat
 
 | Feature | Claude Code | Codex | Antigravity CLI | pi / opencode | Other MCP clients |
 |---|---|---|---|---|---|
-| The 13 memory tools | Yes | All but `memory_forget` | Yes; forget takes a whole chat | All but `memory_forget`, through MCP | Through MCP; client must expose the tools |
+| The 13 memory tools | Yes | Yes | Yes | Use the add-on's `memhole_forget` for pi and opencode V1 | Forget requires a recognized caller |
 | Reads this agent's saved chats | Yes | Yes | Yes | Yes, both readers | No reader for other agents |
 | Indexes after replies | Plugin; every reply on 2.1.287+ | Trusted hooks | Plugin | Install the indexing add-on | At MCP startup or run `memhole index` |
 | Memory-first reminder | 2.1.287+ mod | Trusted startup hook | Plugin `rules/AGENTS.md` | Add-on hook (when tools are available) | No automatic injection |
@@ -168,18 +169,18 @@ Reading an agent's saved chats and adding features inside that agent are separat
 | Repeats inbox | Pane with automatic drafting on 2.1.287+ | On-demand drafting and review in chat, reminders with trusted hooks | Side pane; new repeats are sorted by the repeats skill | Shared MCP tools | Shared MCP tools |
 | Search pane and saved-files pane | 2.1.287+ | Results in chat | Saved files in the side pane; results in chat | Results through tools | Results through tools |
 | Memory-usage indication | 2.1.287+ footer | [Optional CLI footer](#codex-footer) and trusted Stop hook | Status line tick (`mem ✓ HH:MM` / `mem: indexing`); no per-reply search count | Live footer tick (`mem ✓ HH:MM` / `mem: indexing`) via `pi` `ctx.ui.setStatus` and OpenCode V2 `prompt.footer` / `home.footer.status` slots (OpenCode V1 has no session footer slot) | No |
-| Removes a turn from its original chat file | Yes | Index-only deletion | Whole chats, with their traces in agy's own files | Index-only deletion, with sync on | No reader |
+| Deletes the agent's own copy | Whole chats and parts | Optional for standalone chats after close | Whole chats only | No | No reader |
 
 **Hermes Agent** gets a memory provider plugin (`integrations/hermes`). It runs one `memhole mcp` per Hermes
-process and passes through every tool but `memory_forget`, which is left out because the forget list takes only UUID
-chat ids, with a short memory-first note in the system prompt. It needs memhole 1.21.0. Each call names the Hermes
+process and offers all 13 tools in local chats. Forget needs memhole 1.22.0. Each call names the Hermes
 session (`_meta.requestId` `mem-hermes:<session>`), and memhole reads the session's lineage from Hermes's `state.db`,
 so private mode is kept per chat and survives compression, `/branch` and delegated tasks. After every primary reply
 and at session end it runs `memhole index`. memhole reads Hermes's chats from `state.db` in the Hermes home and every
 profile under it. In a messaging-gateway session it offers no tools, because the index holds the owner's private
 chats. Hermes has no previous-session timeline, compaction restore, `@mem:` references, skills or panes. The plugin's
 tests run it under Python against a stub Hermes base class and a fake server, and it was run against the real
-`memhole mcp` on a temp index. It has not been run inside a live Hermes.
+`memhole mcp` on a temp index. Inside a live Hermes 1.0.7 on Windows (`hermes -z`, two chats at once, `--resume`, and
+ACP `/compress` and `/reset`) each call named its own chat; that run used a stand-in model and a fake server.
 
 **What has been tested:** Claude Code has plugin/mod tests and daily use. See [Codex status](#codex-status)
 for Windows checks of the installed plugin, the repeats inbox, and trusted lifecycle hooks.
@@ -267,7 +268,7 @@ codex plugin marketplace add nanafy/memhole
 codex plugin add memhole@nanafy
 ```
 
-Codex gets 12 of the 13 tools (`memory_forget` works in Claude Code and Antigravity) and six skills: setup, private, checkpoint, save, repeats
+Codex gets the 13 tools and six skills for setup, private, checkpoint, save, repeats
 and search. Its separate `hooks/codex.json` supplies session-start history, ongoing
 indexing, compaction evidence and memory references. The automatic drafts
 and the `/memhole repeats` pane are Claude Code only. Review and trust these
@@ -289,7 +290,9 @@ Workspace context comes from a trusted hook or the saved session header, and MCP
 roots are supported when the client provides them. Ephemeral clients without
 either can use `memory_setup({workspacePath: "<absolute current workspace>"})`;
 this fallback saves no indexing preferences. Missing context returns an actionable
-error instead of treating the plugin folder as the conversation's workspace.
+error instead of treating the plugin folder as the conversation's workspace. A
+`memhole mcp` that Codex starts without the plugin runs in the folder Codex started
+it in and uses that, as it does for every other agent.
 Private mode and private markers are retained per thread, including nested
 code-mode calls that the rollout does not record individually.
 
@@ -459,7 +462,7 @@ you trust an empty result.
 ### `memhole mcp`: the tools for any other agent
 
 `memhole mcp` is the same MCP server the plugin runs, with the same 13 tools, over standard input and
-output. `memory_forget` answers in Claude Code, and in Antigravity through the memhole plugin. Any agent that can start an MCP server adds it as the command, with no arguments:
+output. `memory_forget` answers in Claude Code, Antigravity, Codex and Hermes, which name the calling chat in each call; another agent's call names none, so there it forgets nothing. In pi and opencode the add-on below gives the model `memhole_forget` instead. Any agent that can start an MCP server adds it as the command, with no arguments:
 
 ```bash
 pi mcp add memhole --exposure direct -- memhole mcp   # pi: a server for every project
@@ -502,8 +505,8 @@ memhole hooks remove pi      # deletes it again
 
 | Agent | File | Hooks wired |
 |---|---|---|
-| pi | `$PI_CODING_AGENT_DIR/extensions/memhole.js`, or `~/.pi/agent/extensions/memhole.js` | `before_agent_start` (shared memory-first reminder via `systemPromptOptions.sections`), `agent_settled` (`memhole index`), and `session_start`/`session_shutdown` live footer status (`ctx.ui.setStatus`) |
-| opencode | `$XDG_CONFIG_HOME/opencode/plugins/memhole.js` + `memhole-footer/{package.json,server.js,tui.js}` | Dual V1+V2 server hooks (`experimental.chat.system.transform` + `session.idle`; V2 `context` + `experimental.idle`) plus OpenCode V2 TUI footer slots (`prompt.footer` + `home.footer.status`; ignored safely by V1) |
+| pi | `$PI_CODING_AGENT_DIR/extensions/memhole.js`, or `~/.pi/agent/extensions/memhole.js` | `before_agent_start` (shared memory-first reminder via `systemPromptOptions.sections`), `agent_settled` (`memhole index`), `session_start`/`session_shutdown` live footer status (`ctx.ui.setStatus`), and the `memhole_forget` tool |
+| opencode | `$XDG_CONFIG_HOME/opencode/plugins/memhole.js` + `memhole-footer/{package.json,server.js,tui.js}` | Dual V1+V2 server hooks (`experimental.chat.system.transform` + `session.idle`; V2 `context` + `experimental.idle`), the V1 `memhole_forget` tool, plus OpenCode V2 TUI footer slots (`prompt.footer` + `home.footer.status`; ignored safely by V1) |
 | Antigravity CLI (agy) | the folder `~/.gemini/config/plugins/memhole/`, beside `antigravityHome` | `SessionStart` (`recap`), `PreInvocation` (`handles` + `compacted`), `Stop` (`memhole index`), plus always-on `rules/AGENTS.md` |
 
 Each agent loads every file in that folder when it starts, so restart it after an add, or run `/reload` in
@@ -544,10 +547,13 @@ compaction event, so the list arrives at the first model call after it. `rules/A
 reminder to search memory first.
 `memhole hooks remove antigravity` deletes the files, the skills and the folder.
 
-`memory_forget` works in agy for a whole chat. agy tells only its hooks which chat runs, so the hook notes
-in the plugin's data folder which chat has a turn running, and the tool forgets that one; with two chats
-mid-turn at once it forgets neither. The chat is hidden at once and sealed: the hook ends every later turn in
-it before the model is called. A sweep deletes its rows, and once agy has left it quiet for five minutes,
+`memory_forget` works in agy for a whole chat or selected indexed parts. For a whole chat, agy names the calling chat in each tool call (its
+`conversation_id`, and the chat a subagent works for), and the tool forgets that chat and the subagent's. agy
+records no link from a subagent to the chat that started it, so a forget called from the chat itself leaves the
+subagents' conversations. The chat is hidden at once and sealed: the hook ends every later turn in it before the
+model is called. With memhole added to agy as a plain tool server, which has no hook, the chat is not sealed and the
+answer says so; a call that names no conversation forgets nothing. The sweep the forget starts takes its rows out of
+the index, and once agy has left it quiet for five minutes, a sweep deletes
 its folder under `brain/` and its database under `conversations/`. The same step removes it from agy's
 shared files: its rows in agy's list of chats and that list's search table (with SQLite's `secure_delete`, so
 the bytes are blanked), its entry in the summary file, its folder in the last-chat cache and its lines in the
@@ -701,6 +707,59 @@ chat on screen. It puts that chat's id in `forget` in `config.json` at once. A c
 is still settled by the next sweep. From then on search hides the chat in every mode, private mode included,
 memhole stores nothing more from it, and the summary at session start passes over it. The list never syncs.
 
+In Codex, Antigravity and Hermes the agent names the calling chat in the call itself: Codex its thread, agy its
+conversation, and memhole's Hermes plugin its session. memhole forgets that whole chat as the agent counts one. A
+Codex chat is the root thread the calling thread's rollout header names and every subagent thread of that root (a
+fork a person makes is a chat of its own); an agy subagent's call forgets the chat it works for and the subagent's
+own; and a Hermes chat is every session compression joined into it and every task it delegated, read from Hermes's
+`state.db` (a `/branch` is a chat of its own). Right after `/new` the Hermes plugin can still name the chat Hermes
+left, and `state.db` already shows that chat ended, so such a call forgets nothing. Each session goes on the forget
+list with its agent, so search hides the chat at once, and a table in the index keeps any memhole, an older one
+included, from storing it again. A session the chat goes on to write, such as a Codex subagent, a Hermes
+compression or delegated task, or an opencode subagent, names the chat's first session in its own record (a rollout
+header, `state.db`, opencode's `parent_id`), so
+no sweep stores it. A new Codex subagent is covered only in the index. The sweep the forget starts takes the chat's rows
+and every copy memhole finds out of the index, with the journal memhole's Codex hook keeps of a thread's tool calls,
+which stops growing at once. A fork keeps the turns it already shared. A later fork can still hold
+text in the agent's own files. By default Codex and Hermes keep their copies.
+Antigravity removes its copy as described above. Codex blocks later prompts once you trust memhole's UserPromptSubmit hook in
+`/hooks`. In Hermes the pre_llm_call hook blocks the prompt before inference. Hermes keeps the original prompt in
+display metadata and uses a placeholder in model context. Start a new chat to continue.
+
+**Deleting a Codex original.** In a standalone Codex thread with trusted hooks, the preview can also
+offer to delete the rollout. If you explicitly choose this, confirm with the preview's `deleteAfterClose`
+code. Switching threads, adding a subagent or creating a fork that references the thread invalidates the
+choice. After the main thread's `SessionEnd` hook runs and its rows leave the index, the sweep asks
+Codex's own app-server to delete the thread. Codex can refuse an active writer or a thread that a fork
+still needs. Without the hook or a successful delete, Codex keeps its copy. An earlier index-only
+forget never upgrades to file deletion.
+
+pi and opencode name no chat in an MCP call, so there `memory_forget` forgets nothing. memhole's add-on
+(`memhole hooks add pi` or `opencode`) gives the model a tool of its own, `memhole_forget`. The tool reads the chat from the agent (pi's session manager, opencode's tool context) and runs
+`memhole forget pi|opencode <chat id>`, with `--yes` once the person has said yes to the preview. In opencode the
+chat includes the root session and all its subagents linked by `parent_id`. A fork is a
+chat of its own, and so is a pi fork. The rest is as in Codex: search hides the chat at once, the next sweep
+takes its rows out of the index and the agent keeps its copy. In pi the forget ends the turn, so the model says
+nothing more, and the add-on's `input` handler answers every later prompt in the chat itself; `/new` starts a new
+one. In opencode the add-on's `chat.message` hook throws for a forgotten chat, which stops opencode before it saves
+the prompt or calls the model, and shows a toast that says why; opencode's own error line says only "Unexpected
+server error". A new session goes on. opencode builds a tool's arguments with the zod of `@opencode-ai/plugin`,
+which opencode installs in its config folder, so without that package the add-on loads with no forget tool.
+The V2 `setup()` gives no tool yet.
+
+**Forgetting parts outside Claude Code.** Ask the agent to forget a topic or the last few minutes.
+The tool lists visible indexed parts matching `about` (words or phrases) or `minutes`. An empty `about`
+list shows them all. Each id covers a group of messages in one session, usually your prompt and the
+replies and tool results before the next prompt. Check the count with `parts` and `preview: true`,
+then confirm with the same ids. If the selected group changes, list it again. The pi and opencode V1
+add-ons pass the selection as JSON on standard input with `--selection`.
+
+The selected messages leave memhole's index. Check the preview for copies in other chats and notes
+that memhole can also remove, including matching Claude memory files. Message fingerprints in
+`partCuts` in `config.json` keep them out on a re-read. An existing fork keeps its shared messages.
+The chat stays open. The agent retains its original messages and may use them as context. Unindexed
+messages and later turns are outside the selection.
+
 Asked to forget one topic or the last few minutes, Claude deletes only those parts and the chat stays open. A part is one message you
 typed, also while Claude was working, and everything until the next one, with the helpers it started. Claude
 lists the parts that hold the topic's words (`about`) or went on in that time (`minutes`), picks the ones you mean, tells you how much would go
@@ -731,7 +790,7 @@ can be resumed from the part before the cut. A run that stops partway keeps the 
 the rest. A turn a fork or a resume also holds stays, filed under it. A start that is not a time hides the
 whole chat and cuts nothing.
 
-Either way the window is sealed. A hook ends Claude's turn right after the call, before Claude reads the
+A whole-chat forget or an older open-ended cut seals the Claude Code window. A hook ends Claude's turn right after the call, before Claude reads the
 answer (when a helper agent made the call, as soon as the helper returns, before Claude reads its report), and every later prompt in that chat is refused with "This chat is forgotten and sealed. Type /clear
 to keep working." `/clear` starts a new chat, which is not sealed. A refused prompt is still written to
 the chat's file, after the forgotten point.
@@ -883,7 +942,7 @@ the HTTPS certificate by itself. You need a server with Docker and its compose p
 points at it, and ports 80 and 443 open to the internet, which Caddy needs to get the certificate.
 
 ```bash
-git clone --depth 1 --branch v1.21.0 https://github.com/nanafy/memhole
+git clone --depth 1 --branch v1.22.0 https://github.com/nanafy/memhole
 cd memhole/deploy
 echo "DOMAIN=sync.example.com" > .env
 mkdir backups && sudo chown 1000:1000 backups    # the server runs as UID 1000

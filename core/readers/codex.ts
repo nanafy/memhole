@@ -16,7 +16,7 @@ const harnessKinds = (payload: any) => {
 
 async function rowsForRollout(fp: string, opts: ReadOpts): Promise<Row[]> {
   const rows: Row[] = [];
-  let session: string | null = null, project = "?", chain = "";
+  let session: string | null = null, chat: string | null = null, project = "?", chain = "";
   const calls = new Map<string, { name: string; input: string }>();
   const outputs: { id: string; output: unknown; ts: string | null }[] = [];
   const source = createReadStream(fp);
@@ -30,6 +30,7 @@ async function rowsForRollout(fp: string, opts: ReadOpts): Promise<Row[]> {
     if (ev.type === "session_meta") {
       if (session === null) {
         session = typeof p?.id === "string" ? p.id : "?";
+        if (typeof p?.session_id === "string" && p.session_id !== session) chat = p.session_id;
         if (typeof p?.cwd === "string") project = projectKey(p.cwd);
       }
       continue;
@@ -57,6 +58,7 @@ async function rowsForRollout(fp: string, opts: ReadOpts): Promise<Row[]> {
     const call = calls.get(o.id);
     if (call) rows.push(toolRow({ project, session_id: session, ts: o.ts, path: fp, agent: "codex" }, opts, "codex-tool:" + o.id, call.name, call.input, blockText(o.output, "input_text")));
   }
+  if (chat) for (const row of rows) row.chat = chat;
   return rows;
 }
 

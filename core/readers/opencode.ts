@@ -6,6 +6,33 @@ import type { ReadOpts, Reader, Row, Unit } from "./types.ts";
 
 const openOpencode = (fp: string) => new Database(fp, { readonly: true, fileMustExist: true });
 
+export function opencodeChat(fp: string, session: string): string[] | undefined {
+  let db: Database.Database;
+  try { db = openOpencode(fp); } catch { return undefined; }
+  try {
+    return db.transaction(() => {
+      const root = rootOf(db, session);
+      if (!root) return undefined;
+      const children = db.prepare("SELECT id FROM session WHERE parent_id = ? ORDER BY id").pluck();
+      const ids = [root];
+      for (const id of ids) ids.push(...children.all(id) as string[]);
+      return ids;
+    })();
+  } catch { return undefined; } finally { db.close(); }
+}
+
+function rootOf(db: Database.Database, session: string): string | undefined {
+  const parent = db.prepare("SELECT parent_id FROM session WHERE id = ?").pluck();
+  const seen = new Set<string>();
+  for (let id: string | undefined = session; id && !seen.has(id); ) {
+    seen.add(id);
+    const next = parent.get(id) as string | null | undefined;
+    if (next === null) return id;
+    id = next;
+  }
+  return undefined;
+}
+
 function opencodeSessions(fp: string): Unit[] {
   const db = openOpencode(fp);
   try {
@@ -20,7 +47,10 @@ async function rowsForOpencode(fp: string, opts: ReadOpts): Promise<Row[]> {
   if (opts.unit === undefined) throw new Error("the opencode reader reads one session at a time");
   const db = openOpencode(fp);
   let found: Found[];
+  let chat: string | null = null;
   try {
+    const top = rootOf(db, opts.unit);
+    if (top && top !== opts.unit) chat = top;
     found = db.prepare(`SELECT p.session_id AS session, p.time_created AS at, p.data AS part, m.data AS message, m.time_created AS created, s.directory AS dir
       FROM part p JOIN message m ON m.id = p.message_id JOIN session s ON s.id = p.session_id
       WHERE p.session_id = ? AND CASE WHEN json_valid(p.data) THEN json_extract(p.data, '$.type') END IN ('text', 'tool')
@@ -45,6 +75,7 @@ async function rowsForOpencode(fp: string, opts: ReadOpts): Promise<Row[]> {
     const kind = p.synthetic === true || p.ignored === true || m.summary === true ? "injected" : classify(text);
     rows.push({ source: "transcript", ...place, role: m.role, text, hash: sha(id + "\n" + text), kind, tool: null });
   }
+  if (chat) for (const row of rows) row.chat = chat;
   return rows;
 }
 

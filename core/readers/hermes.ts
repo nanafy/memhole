@@ -37,13 +37,37 @@ type Inherited = "chat" | "start";
 const RESET_END_REASONS = new Set(["session_reset", "session_switch", "idle", "daily", "suspended", "resume_pending_expired"]);
 
 type Session = { id: string; parent: string | null; started: number; end_reason: string | null; key: string | null;
-  source: string | null; reset_from: string | null; branched_from: string | null; delegate_from: string | null; last: number | null };
+  source: string | null; reset_from: string | null; branched_from: string | null; delegate_from: string | null; ended: number | null; last: number | null };
 
 function edgeOf(s: Session, parent: Session): "compression" | "reset" | "fork" {
   const named = s.reset_from === parent.id || s.branched_from === parent.id || s.delegate_from === parent.id;
   if (parent.end_reason === "compression" && !named && s.source !== "tool" && s.started >= (parent.last ?? -Infinity)) return "compression";
   if (s.reset_from === parent.id || (RESET_END_REASONS.has(parent.end_reason ?? "") && !!s.key && s.key === parent.key)) return "reset";
   return "fork";
+}
+
+const belongs = (child: Session, parent: Session | undefined): parent is Session =>
+  !!parent && (edgeOf(child, parent) === "compression" || child.delegate_from === parent.id);
+
+function firstOf(sessions: Map<string, Session>, id: string): Session | undefined {
+  let first = sessions.get(id);
+  const seen = new Set(first ? [first.id] : []);
+  for (let p = first?.parent ? sessions.get(first.parent) : undefined; first && belongs(first, p) && !seen.has(p.id); p = first.parent ? sessions.get(first.parent) : undefined) { seen.add(p.id); first = p; }
+  return first;
+}
+
+function sessionsOf(db: Database.Database, sCols: Set<string>, active: string): Map<string, Session> {
+  const pick = (col: string, sql: string) => (sCols.has(col) ? sql : "NULL");
+  const marker = (name: string) => pick("model_config", `CASE WHEN json_valid(model_config) THEN json_extract(model_config, '$.${name}') END`);
+  const sessions = new Map((db.prepare(`SELECT id, ${pick("parent_session_id", "parent_session_id")} AS parent, ${pick("started_at", "started_at")} AS started,
+      ${pick("end_reason", "end_reason")} AS end_reason, ${pick("session_key", "session_key")} AS key, ${pick("source", "source")} AS source,
+      ${marker("_reset_from")} AS reset_from, ${marker("_branched_from")} AS branched_from, ${marker("_delegate_from")} AS delegate_from,
+      ${pick("ended_at", "ended_at")} AS ended, NULL AS last FROM sessions`).all() as Session[]).map((r) => [r.id, r]));
+  for (const m of db.prepare(`SELECT session_id AS id, max(timestamp) AS last FROM messages WHERE 1 = 1 ${active} GROUP BY session_id`).all() as { id: string; last: number }[]) {
+    const s = sessions.get(m.id);
+    if (s) s.last = m.last;
+  }
+  return sessions;
 }
 
 function inheritedPrivate(db: Database.Database): Map<string, Inherited> {
@@ -66,16 +90,7 @@ function inheritedPrivate(db: Database.Database): Map<string, Inherited> {
     }
   }
   if (!calls.size) return out;
-  const pick = (col: string, sql: string) => (sCols.has(col) ? sql : "NULL");
-  const marker = (name: string) => pick("model_config", `CASE WHEN json_valid(model_config) THEN json_extract(model_config, '$.${name}') END`);
-  const sessions = new Map((db.prepare(`SELECT id, parent_session_id AS parent, started_at AS started,
-      ${pick("end_reason", "end_reason")} AS end_reason, ${pick("session_key", "session_key")} AS key, ${pick("source", "source")} AS source,
-      ${marker("_reset_from")} AS reset_from, ${marker("_branched_from")} AS branched_from, ${marker("_delegate_from")} AS delegate_from,
-      NULL AS last FROM sessions`).all() as Session[]).map((r) => [r.id, r]));
-  for (const m of db.prepare(`SELECT session_id AS id, max(timestamp) AS last FROM messages WHERE 1 = 1 ${active} GROUP BY session_id`).all() as { id: string; last: number }[]) {
-    const s = sessions.get(m.id);
-    if (s) s.last = m.last;
-  }
+  const sessions = sessionsOf(db, sCols, active);
   const parentOf = (s: Session) => (s.parent ? sessions.get(s.parent) : undefined);
 
   const ownChat = new Set([...calls].filter(([, list]) => list.some((c) => c.action === "chat")).map(([id]) => id));
@@ -126,6 +141,30 @@ export function hermesStartState(home: string, session: string): Inherited | nul
   return undefined;
 }
 
+export function hermesChat(home: string, session: string): { sessions: string[]; open: boolean } | undefined {
+  let failure: unknown;
+  for (const fp of hermesDbPaths(home)) {
+    let db: Database.Database;
+    try { db = openHermes(fp); } catch (e) { failure ??= e; continue; }
+    try {
+      const sCols = columnsOf(db, "sessions"), mCols = columnsOf(db, "messages");
+      if (!sCols.size || !mCols.size || !db.prepare("SELECT 1 FROM sessions WHERE id = ?").get(session)) continue;
+      const sessions = sessionsOf(db, sCols, mCols.has("active") ? "AND coalesce(active, 1) = 1" : "");
+      const continues = (child: Session, parent: Session | undefined) => !!parent && edgeOf(child, parent) === "compression";
+      const first = firstOf(sessions, session)!;
+      const chat = [first];
+      for (let i = 0; i < chat.length; i++) {
+        for (const c of sessions.values()) if (c.parent === chat[i].id && !chat.includes(c) && belongs(c, chat[i])) chat.push(c);
+      }
+      let newest = first;
+      for (let next; (next = chat.find((c) => c.parent === newest.id && continues(c, newest))); ) newest = next;
+      return { sessions: chat.map((s) => s.id), open: !newest.end_reason && !newest.ended };
+    } catch (e) { failure ??= e; continue; } finally { db.close(); }
+  }
+  if (failure) throw failure;
+  return undefined;
+}
+
 function hermesSessions(fp: string): Unit[] {
   const db = openHermes(fp);
   try {
@@ -137,7 +176,9 @@ function hermesSessions(fp: string): Unit[] {
       FROM messages m JOIN sessions s ON s.id = m.session_id ${active}
       GROUP BY m.session_id ORDER BY min(s.started_at), m.session_id`).all() as { id: string; n: number; last_id: number; rev: number }[];
     const inherited = inheritedPrivate(db);
-    return all.map((s) => ({ id: s.id, mark: `${s.n}:${s.last_id}:${s.rev}${inherited.has(s.id) ? `:p${inherited.get(s.id)}` : ""}` }));
+    const sessions = sessionsOf(db, sCols, mCols.has("active") ? "AND coalesce(active, 1) = 1" : "");
+    const chatOf = (id: string) => { const first = firstOf(sessions, id); return first && first.id !== id ? `:c${first.id}` : ""; };
+    return all.map((s) => ({ id: s.id, mark: `${s.n}:${s.last_id}:${s.rev}${chatOf(s.id)}${inherited.has(s.id) ? `:p${inherited.get(s.id)}` : ""}` }));
   } finally { db.close(); }
 }
 
@@ -171,6 +212,7 @@ async function rowsForHermes(fp: string, opts: ReadOpts): Promise<Row[]> {
   const db = openHermes(fp);
   let found: Found[];
   let inherited: { state: Inherited; started: number } | null = null;
+  let chat: string | null = null;
   try {
     const mCols = columnsOf(db, "messages"), sCols = columnsOf(db, "sessions");
     if (!mCols.size || !sCols.size) return [];
@@ -183,6 +225,8 @@ async function rowsForHermes(fp: string, opts: ReadOpts): Promise<Row[]> {
       WHERE m.session_id = ? ${active}
       ORDER BY m.timestamp, m.id`).all(opts.unit) as Found[];
     const state = opts.mark === undefined ? inheritedPrivate(db).get(opts.unit) : (/:p(chat|start)$/.exec(opts.mark)?.[1] as Inherited | undefined);
+    const first = opts.mark === undefined ? firstOf(sessionsOf(db, sCols, active.replace(/m\./g, "")), opts.unit)?.id : /:c([^:]+)/.exec(opts.mark)?.[1];
+    if (first && first !== opts.unit) chat = first;
     if (state) inherited = { state, started: (db.prepare("SELECT started_at FROM sessions WHERE id = ?").get(opts.unit) as { started_at: number }).started_at };
   } finally { db.close(); }
 
@@ -215,6 +259,7 @@ async function rowsForHermes(fp: string, opts: ReadOpts): Promise<Row[]> {
     const kind = f.compressed === 1 ? "injected" : classify(text);
     rows.push({ source: "transcript", ...place, role: f.role, text, hash: sha(`hermes:${f.ts ?? f.id}:${f.role}\n${text}`), kind, tool: null });
   }
+  if (chat) for (const row of rows) row.chat = chat;
   return rows;
 }
 

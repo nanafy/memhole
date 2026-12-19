@@ -247,7 +247,11 @@ if (!existsSync(bundle)) {
   const hooksBox = mkdtempSync(join(tmpdir(), "ms-hooks-cli-"));
   process.on("exit", () => { try { rmSync(hooksBox, { recursive: true, force: true }); } catch {  } });
   const hooksEnv = { ...isolated, MEMHOLE_HOME: join(hooksBox, "home"), PI_CODING_AGENT_DIR: join(hooksBox, "pi"), XDG_CONFIG_HOME: join(hooksBox, "xdg"), MEMHOLE_ANTIGRAVITY_HOME: join(hooksBox, "gemini", "antigravity-cli") };
-  ok(run(["hooks", "add", "pi"], hooksEnv).status === 0 && run(["hooks", "add", "antigravity"], hooksEnv).status === 0, "shipped hooks add installs pi and antigravity");
+  for (const agent of ["pi", "antigravity"]) {
+    const added = run(["hooks", "add", agent], hooksEnv)
+    ok(added.status === 0 && added.stdout.trimEnd().split("\n").at(-1)?.startsWith("Look for mem ✓") === true,
+      `hooks add explains the footer after installing ${agent}`)
+  }
   const piExt = join(hooksBox, "pi", "extensions", "memhole.js");
   writeFileSync(piExt, "// Written by memhole hooks add pi\n// old\n");
   const syncOk = run(["hooks", "sync", "--json"], hooksEnv);
@@ -260,6 +264,11 @@ if (!existsSync(bundle)) {
   const failJson = syncFail.stdout ? JSON.parse(syncFail.stdout) : null;
   ok(syncFail.status === 1 && failJson?.failed?.some((r: { agent: string }) => r.agent === "antigravity"), `shipped hooks sync exits 1 on partial failure (exit ${syncFail.status})`);
   ok(run(["hooks", "sync", "extra"], hooksEnv).status === 2 && run(["hooks", "sync", "--k", "5"], hooksEnv).status === 2, "shipped hooks sync returns usage exit 2 on invalid args/flags");
+  const oc = run(["hooks", "add", "opencode"], hooksEnv)
+  ok(oc.status === 0 && oc.stdout.includes("OpenCode shows the footer in V2.") && oc.stdout.includes("\nLook for mem ✓"),
+    "hooks add scopes the OpenCode hint to V2")
+  const addedJson = run(["hooks", "add", "pi", "--json"], hooksEnv)
+  ok(addedJson.status === 0 && JSON.parse(addedJson.stdout).state === "on", "hooks add keeps JSON output parseable")
 
   const linkDir = mkdtempSync(join(tmpdir(), "ms-link-"));
   try {

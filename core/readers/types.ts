@@ -6,9 +6,10 @@ export type Row = {
   role: string | null; ts: string | null; path: string; text: string; hash: string;
   kind: Kind | "tool" | "refusal"; agent: string; tool: string | null;
   key?: string | null;
+  chat?: string | null;
 };
 
-export type ReadOpts = { redactSecrets: boolean; root?: string; mtime?: Date; unit?: string; mark?: string };
+export type ReadOpts = { redactSecrets: boolean; root?: string; mtime?: Date; unit?: string; mark?: string; toolHashes?: (raw: string, redacted: string) => void };
 
 export type Unit = { id: string; mark: string };
 

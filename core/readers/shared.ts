@@ -19,5 +19,6 @@ export type ToolPlace = { project: string; session_id: string | null; ts: string
 export function toolRow(place: ToolPlace, opts: ReadOpts, idKey: string, name: string, input: string, output: string, key: string | null = null): Row {
   const raw = `${name}\n${input}\n${output}`;
   const text = opts.redactSecrets ? redactSecrets(raw) : raw;
+  if (opts.toolHashes) opts.toolHashes(sha(idKey + raw), sha(idKey + redactSecrets(raw)));
   return { source: "tool", ...place, role: "tool", text, hash: sha(idKey + text), kind: "tool", tool: name, key };
 }

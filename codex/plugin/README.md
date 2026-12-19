@@ -12,6 +12,7 @@
 <p align="center">
   <a href="https://github.com/nanafy/memhole/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/nanafy/memhole?style=flat&color=FF8F3F"></a>
   <a href="https://www.npmjs.com/package/memhole"><img alt="npm version" src="https://img.shields.io/npm/v/memhole?color=FF8F3F"></a>
+  <a href="#see-mem--sit-back-and-relax"><img alt="mem ✓" src="https://img.shields.io/badge/mem%20%E2%9C%93-167447"></a>
 </p>
 
 <p align="center">
@@ -80,7 +81,7 @@ hermes plugins install nanafy/memhole/integrations/hermes
 hermes memory setup
 ```
 
-Pick `memhole` in `hermes memory setup` and restart Hermes. It adds every memhole tool but `memory_forget`, the same set Codex gets, and indexes after every reply. See [integrations/hermes](integrations/hermes/README.md) for what it runs and reads.
+Pick `memhole` in `hermes memory setup` and restart Hermes. It adds every memhole tool, the same set Codex gets, and indexes after every reply. See [integrations/hermes](integrations/hermes/README.md) for what it runs and reads.
 
 </details>
 
@@ -93,7 +94,7 @@ pi mcp add memhole --exposure direct -- memhole mcp
 memhole hooks add pi
 ```
 
-Restart `pi` or run `/reload` so it indexes after every reply.
+Restart `pi` or run `/reload` so it indexes after every reply. The add-on also gives pi `memhole_forget`, which forgets this chat or selected parts.
 
 </details>
 
@@ -110,6 +111,8 @@ Add this to your `opencode.json` and restart opencode:
 ```json
 { "mcp": { "memhole": { "type": "local", "command": ["memhole", "mcp"] } } }
 ```
+
+The opencode V1 add-on also gives you `memhole_forget` for this chat or selected parts. V2 setup does not register this tool.
 
 </details>
 
@@ -135,6 +138,12 @@ It indexes on startup and searches the same local database as your other agents.
 </details>
 
 On Linux x64, use `ONNXRUNTIME_NODE_INSTALL=skip npm i -g memhole` for the global npm install. See [Features by agent](docs/REFERENCE.md#features-by-agent) for what each client supports and what has been tested.
+
+## See `mem ✓`, sit back and relax
+
+After every reply, your footer switches from `mem: indexing` to `mem ✓` with the time. Once you see the checkmark, that reply is saved. Close the terminal, run `/clear`, or switch agents. No handoff note needed.
+
+<img alt="The footer of Claude Code changes from mem: indexing to mem with a tick and the time, right after the reply." src="docs/assets/clips/saves-itself.gif" width="600">
 
 ## Try this in a fresh chat
 
@@ -179,7 +188,7 @@ These are real Claude Code and Codex sessions on a demo chat history, sped up. E
 <img alt="The repeats command lists tests and lint before commit, asked in 11 chats, and offers to save it as a rule." src="docs/assets/clips/learns-your-habits.gif" width="600">
 
 <details>
-<summary>More demos (change of plan, session recap, auto-indexing)</summary>
+<summary>More demos (change of plan, session recap)</summary>
 
 <br>
 
@@ -190,10 +199,6 @@ These are real Claude Code and Codex sessions on a demo chat history, sped up. E
 **Pick up a project after a break.** Ask what you finished and what is still left.
 
 <img alt="Asked where did we leave off, it recaps the last session and the next steps." src="docs/assets/clips/new-chat-picks-up.gif" width="600">
-
-**Indexes on its own.** After each reply, the footer shows indexing and then a checkmark. You don't have to do anything.
-
-<img alt="The footer of Claude Code changes from mem: indexing to mem with a tick and the time, right after the reply." src="docs/assets/clips/saves-itself.gif" width="600">
 
 </details>
 
@@ -229,6 +234,11 @@ Claude Code can grep its own chat files, but grep only matches exact words.
    it as a skill, a rule, or a note. [Repeats](docs/REFERENCE.md#repeats)
 
 ## Other features
+
+- **Forget a chat or part of it.** Ask your agent to forget this chat, one topic or the last few minutes.
+  Check the preview before confirming. A whole chat leaves search and stops indexing. Forgetting a part keeps
+  the chat open. Outside Claude Code, the agent keeps the original messages. Check the preview for copies in
+  other chats and notes that will also be deleted. [What each agent keeps](docs/REFERENCE.md#forgetting-and-private-turns)
 
 - **Stays up to date.** Every result comes with its date, and your agent can pull the newest matches first so
   Tuesday's decision beats Monday's.

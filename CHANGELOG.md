@@ -3,6 +3,17 @@
 What changed in each release of memhole (mem before 1.7.0), newest first. Each release tag publishes
 its section here as the GitHub release notes.
 
+## 1.22.0 (2026-12-19)
+
+- **Forget a chat in all six agents.** Ask Claude Code, Antigravity, Codex or Hermes to use `memory_forget`. The pi and opencode V1 add-ons provide `memhole_forget`. Update the add-ons with `memhole hooks sync` and restart the agent. The preview shows what will go. After confirmation the chat leaves search immediately, and memhole stops storing its turns. (#639, #640, #641)
+- **Start a new chat after a whole-chat forget.** The hooks block later prompts in forgotten chats. Trust the updated hooks in Codex with `/hooks`. The Codex hook also stops recording tool calls. (#642, #643)
+- **Keep the rest of a chat.** Ask to forget one topic or the last few minutes. Outside Claude Code you can select visible indexed parts. The agent keeps its own copy and the chat stays open. A fork keeps messages it already shared. (#644)
+- **Choose whether Codex should delete its copy.** For a standalone thread with hooks, the preview can offer deletion after close. Only an explicit choice requests it. Codex can refuse a busy thread or a parent that a fork still needs. Hermes, pi and opencode keep their own copies. (#645)
+
+## 1.21.1 (2026-12-18)
+
+- **The Hermes plugin works in Hermes's own CLI.** Hermes runs `hermes -z`, its TUI and ACP through a local gateway, and 1.21.0 took that for a messaging gateway and offered no tools. The plugin now goes by the chat's platform, so Telegram and other gateway chats still get none. (#637)
+
 ## 1.21.0 (2026-12-18)
 
 - **Hermes Agent support.** memhole reads Hermes's chats from its SQLite `state.db`, the root's and every profile's, and leaves out rewound turns. (#629)

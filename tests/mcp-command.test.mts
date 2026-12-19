@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -35,7 +35,7 @@ for (const [id, dtype, rev] of [[EMBED.onnxId, EMBED.onnxDtype, EMBED.revision],
 }
 
 const env: NodeJS.ProcessEnv = { ...process.env, MEMHOLE_HOME: home, CLAUDE_HOME: claude, CODEX_HOME: join(work, "codex"), MEMHOLE_ANTIGRAVITY_HOME: join(work, "agy"), HERMES_HOME: join(work, "hermes"), PI_CODING_AGENT_SESSION_DIR: join(work, "pi"), OPENCODE_DB: join(work, "opencode.db"), EMBED_BACKEND: "onnx" };
-for (const k of ["MEMHOLE_DB", "MEMORY_DB", "MEMHOLE_CONFIG", "MEMORY_SEARCH_CONFIG", "ONNX_CACHE_DIR", "CLAUDE_PROJECTS_DIR", "CLAUDE_HISTORY_FILE", "MEMHOLE_SYNC_SERVER", "MEMORY_SYNC_SERVER", "SHARED_SERVER", "MEMHOLE_SERVER", "MEMORY_SERVER", "CLAUDE_CODE_SESSION_ID"]) delete env[k];
+for (const k of ["MEMHOLE_CWD_NOT_WORKSPACE", "MEMHOLE_DB", "MEMORY_DB", "MEMHOLE_CONFIG", "MEMORY_SEARCH_CONFIG", "ONNX_CACHE_DIR", "CLAUDE_PROJECTS_DIR", "CLAUDE_HISTORY_FILE", "MEMHOLE_SYNC_SERVER", "MEMORY_SYNC_SERVER", "SHARED_SERVER", "MEMHOLE_SERVER", "MEMORY_SERVER", "CLAUDE_CODE_SESSION_ID"]) delete env[k];
 
 const gpu = spawnSync(process.execPath, [join(pkg, "dist", "embed-server.mjs"), "status"], { cwd: work, env, encoding: "utf8" });
 ok(gpu.status === 0 && /^(up|down)$/.test(gpu.stdout.trim()), `the packaged GPU server program runs with no source beside it (${gpu.status}: ${(gpu.stdout + gpu.stderr).trim().slice(-200)})`);
@@ -134,8 +134,16 @@ ok(record("hermes:hs_f") === undefined && record("hermes:hs_late") === true,
   "a Hermes session is looked up once state.db holds it, and again while it does not");
 const nameless = await asHermes("memory_private", { action: "chat" }, "mem-hermes:");
 ok(/named no session/.test(nameless), `a Hermes call with no session id marks nothing and never falls back to another agent's chat (${nameless})`);
-const forgot = await asHermes("memory_forget", { preview: true }, "mem-hermes:hs_a");
-ok(/not yet in Hermes/.test(forgot), `memory_forget in Hermes says it forgot nothing (${forgot.slice(0, 80)})`);
+const forgot = await asHermes("memory_forget", {}, "mem-hermes:hs_a");
+ok(/state\.db does not hold this session/.test(forgot), `memory_forget in a Hermes session state.db does not hold forgets nothing (${forgot.slice(0, 80)})`);
+const codexForget = await request("tools/call", { name: "memory_forget", arguments: { preview: true }, _meta: { threadId: "019b3a1c-2b6f-7d40-9c1e-0a1b2c3d4e5f" } });
+ok(/Nothing was forgotten yet/.test(String(codexForget?.result?.content?.[0]?.text)), "memory_forget in Codex previews the thread its _meta names");
+
+const thread = "019b3a1c-2b6f-7d40-9c1e-0a1b2c3d4e5f";
+const marked = await request("tools/call", { name: "memory_private", arguments: { action: "chat" }, _meta: { threadId: thread, requestId: "trace-9" } });
+const contextDir = join(home, "codex-context");
+const events = existsSync(contextDir) ? readdirSync(contextDir).filter((f) => f.endsWith(".events.jsonl")).map((f) => readFileSync(join(contextDir, f), "utf8")).join("") : "";
+ok(!/Bind the current Codex workspace/.test(JSON.stringify(marked)) && events.includes(`"session":"${thread}"`), `a Codex call names its thread through _meta alone, with no workspace bound (${JSON.stringify(marked).slice(0, 160)})`);
 
 const refresh: any = await callTool("memory_refresh", 160_000);
 ok(refresh?.status === "done" && refresh?.exit_code === 0, `memory_refresh waits for the packaged sweep to the end (${JSON.stringify({ status: refresh?.status, exit_code: refresh?.exit_code, tail: refresh?.sweep_output_tail?.slice(-300) })})`);

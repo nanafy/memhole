@@ -1,12 +1,12 @@
 import { resolve } from "node:path";
 import { readUserConfigOrNull } from "./user-config.mjs";
-import { forgetCuts, forgottenSessions, inCut } from "./forget-list.mjs";
+import { forgetCuts, forgottenSessions, inCut, partCuts } from "./forget-list.mjs";
 import { projectKey } from "./harnesses.ts";
 import { resolveProjectKeys } from "./projects.ts";
 import type { Backend, MarkerRow } from "./backend.ts";
 
 export type PrivateRules = { folders: string[]; turns: string[]; sessions: string[]; projects: string[] };
-export type Rules = { hidden: string[]; private: PrivateRules; forget: string[]; cuts?: Map<string, string> };
+export type Rules = { hidden: string[]; private: PrivateRules; forget: string[]; cuts?: Map<string, string>; parts?: Map<string, Set<string>> };
 
 export const UNREADABLE = "config.json does not parse, so mem cannot tell which turns are private; it shows nothing until the file parses";
 
@@ -16,7 +16,7 @@ export function readRules(home?: string): Rules | null {
   const c = readUserConfigOrNull(home);
   if (c === null) return null;
   const p = c.private && typeof c.private === "object" ? c.private : {};
-  return { hidden: strings(c.hidden), private: { folders: strings(p.folders), turns: strings(p.turns), sessions: strings(p.sessions), projects: strings(p.projects) }, forget: forgottenSessions(c), cuts: forgetCuts(c) };
+  return { hidden: strings(c.hidden), private: { folders: strings(p.folders), turns: strings(p.turns), sessions: strings(p.sessions), projects: strings(p.projects) }, forget: forgottenSessions(c), cuts: forgetCuts(c), parts: partCuts(c) };
 }
 
 const norm = (p: string) => {
@@ -85,14 +85,14 @@ export function makeGate(be: Backend, rules: Rules, privateOn: boolean): Gate {
   const excludeProjects = [...new Set(keys.flatMap((k) => resolveProjectKeys(known, k).keys))];
   const projects = new Set(excludeProjects);
   const spans = privateOn ? new Map<string, Span[]>() : spansOf(be);
-  if (!hidden.size && !forgotten.size && !cuts.size && !turns.size && !sessions.size && !projects.size && !spans.size) return { excludeProjects, visible: (ids) => new Set(ids) };
+  if (!hidden.size && !forgotten.size && !cuts.size && !rules.parts?.size && !turns.size && !sessions.size && !projects.size && !spans.size) return { excludeProjects, visible: (ids) => new Set(ids) };
   return {
     excludeProjects,
     visible: (ids) => {
       const out = new Set<number>();
       for (const m of be.docMeta(ids)) {
         if (hidden.has(m.hash) || turns.has(m.hash) || projects.has(m.project)) continue;
-        if (m.session_id && (forgotten.has(m.session_id) || inCut(cuts, m.session_id, m.ts) || sessions.has(m.session_id) || inSpan(spans.get(m.session_id), m.ts))) continue;
+        if (m.session_id && (forgotten.has(m.session_id) || rules.parts?.get(m.session_id)?.has(m.hash) || inCut(cuts, m.session_id, m.ts) || sessions.has(m.session_id) || inSpan(spans.get(m.session_id), m.ts))) continue;
         out.add(m.id);
       }
       return out;

@@ -2,8 +2,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, readSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import { homedir } from 'node:os';
-import { indexPath, resolvePath } from './user-config.mjs';
+import { indexPath, resolvePath, readUserConfigOrNull } from './user-config.mjs';
 import { codexPath, isMemTool } from './codex-common.mjs';
+import { forgottenChats, nativeCodex } from './forget-list.mjs';
 import { renameRetrying } from './rename.mjs';
 export { codexPath, isMemTool } from './codex-common.mjs';
 
@@ -18,6 +19,48 @@ function transcriptContext(id) {
   return current;
 }
 
+function rolloutHeader(path) {
+  const fd = openSync(path, 'r');
+  try {
+    const chunks = [];
+    const buf = Buffer.alloc(64 * 1024);
+    while (chunks.length < 64) {
+      const n = readSync(fd, buf, 0, buf.length, null);
+      const end = buf.subarray(0, n).indexOf(10);
+      chunks.push(Buffer.from(buf.subarray(0, end < 0 ? n : end)));
+      if (!n || end >= 0) break;
+    }
+    const header = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    return header.type === 'session_meta' ? header.payload : null;
+  } finally { closeSync(fd); }
+}
+
+export function recordCodexClose(input, config) {
+  const id = input.session_id;
+  const choice = nativeCodex(config).find((c) => c.session === id);
+  if (!choice || input.agent_id) return false;
+  try {
+    const header = rolloutHeader(input.transcript_path);
+    if (header?.id !== id || header.session_id !== id) return false;
+    const marker = codexContextFiles(id)[0] + ".closed";
+    mkdirSync(dirname(marker), { recursive: true });
+    writeFileSync(marker, choice.native);
+    return true;
+  } catch { return false; }
+}
+
+export function canJournal(id, path, config = readUserConfigOrNull(), root = '') {
+  if (config === null) return false;
+  const gone = forgottenChats(config).filter(c => c.agent === 'codex').map(c => c.session);
+  if (!gone.length) return true;
+  if (gone.includes(id) || gone.includes(root)) return false;
+  if (!path) return !!root;
+  try {
+    const meta = rolloutHeader(path);
+    return meta?.id === id && !gone.includes(meta.session_id);
+  } catch { return false; }
+}
+
 function walkForTranscript(id) {
   if (!/^[a-zA-Z0-9-]{1,128}$/.test(id)) return null;
   const codexHome=String(resolvePath('codexHome','CODEX_HOME',join(homedir(),'.codex')).value);
@@ -27,13 +70,10 @@ function walkForTranscript(id) {
       const path=join(dir,entry.name);
       if(entry.isDirectory()){const found=walk(path);if(found)return found;}
       else if(entry.isFile() && entry.name.startsWith('rollout-') && entry.name.endsWith('-'+id+'.jsonl')){
-        let fd;
-        try{
-          fd=openSync(path,'r');const buf=Buffer.alloc(64*1024);const n=readSync(fd,buf,0,buf.length,0);
-          const header=JSON.parse(buf.subarray(0,n).toString('utf8').split('\n')[0]);
-          if(header.type==='session_meta' && header.payload?.id===id && isAbsolute(header.payload.cwd))
-            return {session:id,cwd:header.payload.cwd,transcript:path};
-        }catch{}finally{if(fd!==undefined)closeSync(fd)}
+        try {
+          const meta = rolloutHeader(path);
+          if (meta?.id === id && isAbsolute(meta.cwd)) return {session:id,cwd:meta.cwd,transcript:path};
+        } catch {}
       }
     }
     return null;
@@ -42,6 +82,7 @@ function walkForTranscript(id) {
 }
 
 const pathFor = (id, home) => join(home, 'codex-context', createHash('sha256').update(id).digest('hex') + '.json');
+export const codexContextFiles = (id, home = codexContextHome()) => [pathFor(id, home), pathFor(id, home).replace(/\.json$/, '.events.jsonl')];
 export const isContextInput = (input) => typeof input?.session_id === 'string' && !!input.session_id &&
   input.session_id.length <= 256 && typeof input.cwd === 'string' && isAbsolute(input.cwd);
 export function writeCodexContext(input, home = codexContextHome(), { renameTimeoutMs = Infinity } = {}) {
@@ -72,9 +113,10 @@ export function readCodexContext(id, home = codexContextHome()) {
     return value;
   } catch { return transcriptContext(id); }
 }
-export function recordCodexPrivate(id, action, folder, home=codexContextHome()) {
+export function recordCodexPrivate(id, action, folder, home=codexContextHome(), root = id) {
   if(!id || !['start','end','chat'].includes(action))return;
   const context=readCodexContext(id,home);
+  if (!canJournal(id, context?.transcript, readUserConfigOrNull(), root)) return false;
   const cwd=context?.cwd ?? folder;
   if(typeof cwd!=='string' || !isAbsolute(cwd))throw new Error('Bind the current Codex workspace before marking this conversation private.');
   writeCodexContext({session_id:id,cwd,transcript_path:context?.transcript,privateMode:action!=='end'},home);
@@ -83,4 +125,4 @@ export function recordCodexPrivate(id, action, folder, home=codexContextHome()) 
     tool:'mcp__mem__memory_private',action,call:'mcp-'+randomUUID(),at:new Date().toISOString()})+'\n');
 }
 export const codexThreadId = requestId => typeof requestId === 'string' && requestId.startsWith('mem-codex:')
-  ? requestId.slice('mem-codex:'.length) : null;
+  ? requestId.slice('mem-codex:'.length).split('~')[0] : null;

@@ -18,7 +18,7 @@ import { INDEX_TOOLS } from "./names.mjs";
 import { acquireIngestLock, heldIngestLock } from "./ingest-lock.ts";
 import { stopOwnedServer } from "./embed-stop.mjs";
 import { MARKER_TOOL } from "./visibility.ts";
-import { forgetCuts, forgottenSessions, inCut } from "./forget-list.mjs";
+import { forgetCuts, forgottenChats, forgottenSessions, inCut, partCuts } from "./forget-list.mjs";
 import { readUserConfigOrNull } from "./user-config.mjs";
 import { fingerprintsAt, installedVersionAt } from "./reader-fingerprint.mjs";
 import { ENTRY_ROOT, entryArgs } from "./entries.mjs";
@@ -313,7 +313,7 @@ type Planned = { r: Reader; fp: string; root: string; unit?: Unit };
 
 type Plan = { files: Planned[]; missingRoots: Map<Reader, string[]>; unreadFiles: string[]; unreadPaths: Set<string>; unreadable: number };
 
-function planFiles(cfg: MemoryConfig, settings: IndexSettings, readers: Reader[], seenMirror: Set<string>): Plan {
+export function planFiles(cfg: MemoryConfig, settings: IndexSettings, readers: Reader[], seenMirror: Set<string>): Plan {
   const walks = new Map<string, { files: Walked[]; unread: string[] }>();
   const walkOnce = (root: string, r: Reader) => {
     const names = r.skipNames ?? [];
@@ -458,9 +458,12 @@ async function readFiles(
   const isNew = (hash: string) => !writer.queued.has(hash) && !backend.hasHash(hash) && !backend.isTombed(hash);
   const scrubbing = backend.keysWaiting();
   const userConfig = readUserConfigOrNull();
-  const forgotten = new Set(forgottenSessions(userConfig));
-  const cuts = forgetCuts(userConfig);
+  const forgotten = new Set([...forgottenSessions(userConfig), ...backend.forgottenTable()]);
+  const promised = new Map(forgottenChats(userConfig).map((c) => [c.session, c.scope]));
+  const joined = new Map<string, { session: string; agent: string; scope?: "index" | "agent" }>();
+  const cuts = forgetCuts(userConfig), parts = partCuts(userConfig);
   let heldBack = 0;
+  const read: string[] = [];
   const marks = backend.fileMarks(), seenMarks = new Map<string, string>();
   const fingerprints = readerFingerprints(cfg.repoRoot);
   const readerMarks = new Map(READERS.map((r) => [r.id, readerKey(fingerprints[r.id], settings)]));
@@ -495,9 +498,16 @@ async function readFiles(
     if (!rows) { if (r.keep === "append") unchanged++; }
     else if (r.keep === "mirror") { if (reconcileMirrorFile(backend, writer, r, fp, rows)) memReconciled++; }
     else {
+      read.push(key);
       const keys: [string, string][] = [];
       for (const row of rows) {
+        if (row.session_id && row.chat && forgotten.has(row.chat) && !forgotten.has(row.session_id)) {
+          const scope = row.agent === "codex" ? "index" : promised.get(row.chat);
+          forgotten.add(row.session_id);
+          joined.set(row.session_id, { session: row.session_id, agent: row.agent, ...(scope === "index" || scope === "agent" ? { scope } : {}) });
+        }
         if (row.session_id && (forgotten.has(row.session_id) || (inCut(cuts, row.session_id, row.ts) && !row.tool?.endsWith(MARKER_TOOL)))) continue;
+        if (parts.get(row.session_id)?.has(row.hash)) continue;
         if (row.key && scrubbing.has(row.key)) continue;
         if (isNew(row.hash)) { if (!agedOut(row, settings.tools, cutoff)) writer.queue(row); }
         else if (row.key) keys.push([row.hash, row.key]);
@@ -513,9 +523,21 @@ async function readFiles(
     }
   }
   await writer.flush(true);
+  if (joined.size) {
+    const { markForgotten } = await import("./forget.ts");
+    for (const j of joined.values()) {
+      try { markForgotten(j); } catch (e) { log(`\nforget: ${j.session} stays off the forget list: ${(e as Error).message}\n`); }
+    }
+    backend.tombChats([...joined.values()]);
+    log(`\nforget: ${joined.size} session(s) a forgotten chat went on to write are forgotten too\n`);
+  }
   if (heldBack) log(`
 held back ${heldBack.toLocaleString()} chat file(s): config.json does not parse, so the chats to forget are unknown
 `);
+  const now = readUserConfigOrNull();
+  if (now !== null && forgottenSessions(now).some((s: string) => !forgotten.has(s))) {
+    for (const k of read) { const old = marks.get(k); if (old === undefined) seenMarks.delete(k); else seenMarks.set(k, old); }
+  }
   backend.saveFileMarks(seenMarks);
   return { unchanged, memReconciled, leftOut, gaveUp };
 }

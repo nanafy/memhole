@@ -8,7 +8,8 @@ import { VERDICTS } from "./repeat-marks.ts";
 import { OFFER_KINDS } from "./repeat-answer.ts";
 import { MARKER_TOOL } from "./visibility.ts";
 import { GPU_ABOVE, GPU_MODES, MAX_KEEP_DAYS, getConfig, readIndexSettings } from "./config.ts";
-import { FORGET_TOOL, forgetThisChat, markForgotten, previewThisChat } from "./forget.ts";
+import { selection } from "./forget-selection.ts";
+import { FORGET_TOOL, forgetThisChat, previewThisChat } from "./forget.ts";
 import { callingChat } from "./trail.ts";
 import { setupTool } from "./setup.ts";
 import { configTool } from "./config-cmd.ts";
@@ -16,6 +17,7 @@ import { settingFlag } from "./settings.ts";
 import { SharedUnavailable, callShared } from "./shared-client.ts";
 import { workspaceFolder } from "./workspace.ts";
 import { codexThreadId, readCodexContext, recordCodexPrivate } from "./codex-context.mjs";
+import { callerOf, routeInput } from "./caller.mjs";
 import { hasClaudePrivate, readClaudePrivate, writeClaudePrivate } from "./claude-mode.mjs";
 
 const claudeSession = () => callingChat(process.env.MEMHOLE_CLAUDE_PID) ?? process.env.CLAUDE_CODE_SESSION_ID;
@@ -56,6 +58,7 @@ let connected: (session: FastMCPSession) => void;
 const clientConnected = new Promise<FastMCPSession>(resolve => { connected = resolve; });
 
 const shared = settingFlag("sharedServer");
+const cwdNotWorkspace = process.env.MEMHOLE_CWD_NOT_WORKSPACE === "1";
 async function runIndexTool(tool: string, args: unknown, requestId?: string): Promise<string> {
   const session = clientSession ?? await Promise.race([
     clientConnected,
@@ -68,7 +71,7 @@ async function runIndexTool(tool: string, args: unknown, requestId?: string): Pr
   const state = await modeFor(requestId);
   const thread = codexThreadId(requestId);
   const context = thread ? readCodexContext(thread) : null;
-  if (thread && !context && !state.workspacePath && !roots.length && !process.env.CLAUDE_PROJECT_DIR &&
+  if (thread && cwdNotWorkspace && !context && !state.workspacePath && !roots.length && !process.env.CLAUDE_PROJECT_DIR &&
       (READ_TOOLS as readonly string[]).includes(tool) && !state.private)
     return JSON.stringify({error:"Codex workspace context is unavailable. Call memory_setup with workspacePath set to this chat's absolute workspace before reading memory."});
   const mode = { private: context?.private ?? state.private, folder: context?.cwd ?? state.workspacePath ?? workspaceFolder(roots) };
@@ -355,7 +358,11 @@ server.addTool({
     const thread=codexThreadId(context.requestId);
     const hermes=hermesCall(context.requestId);
     if(hermes && !hermes.session)return "Nothing was marked private: this Hermes call named no session memhole can use.";
-    if(thread)recordCodexPrivate(thread,args.action,state.workspacePath);
+    if (thread) {
+      const folder = state.workspacePath ?? (cwdNotWorkspace ? undefined : workspaceFolder([]));
+      if (recordCodexPrivate(thread, args.action, folder, undefined, callerOf(context.requestId)?.root) === false)
+        return "Private mode is unchanged because this chat is forgotten or its status could not be verified.";
+    }
     else writeClaudePrivate(await privateKey(context.requestId),args.action !== "end");
     state.private = args.action !== "end";
     return args.action === "end"
@@ -374,38 +381,25 @@ server.addTool({
     "(3) Call it with those ids in `parts` and `preview: true`, tell the user what would go and that it cannot be undone. " +
     "(4) After they say yes, call it with the same `parts` and no `preview`. " +
     "THE WHOLE CHAT, with none of these: at once search stops showing it, in every mode, private mode included, memhole stores and syncs nothing more from " +
-    "this chat, and the window is sealed: the turn ends with the call and every later prompt in it is refused. " +
+    "this chat, and in Claude Code and Antigravity the window is sealed: the turn ends with the call and every later prompt in it is refused. " +
     "Every copy memhole finds of the forgotten text goes too: messages in other chats that repeat it, notes that hold " +
     "it and search answers that carried it. ALWAYS call it first with `preview: true`, which changes nothing and says " +
     "how much would go; tell the user that count and that it cannot be undone, and call it again without `preview` " +
-    "only after they say yes. Do not repeat, summarize or mention what was forgotten. It works in Claude Code, and in " +
-    "Antigravity for a whole chat; it acts on the chat this window shows even when a subagent calls it, and it cannot be undone.",
+    "only after they say yes. Do not repeat, summarize or mention what was forgotten. It forgets a whole chat in Claude Code, " +
+    "Antigravity, Codex and Hermes, and parts of an indexed chat there too. Outside Claude Code the agent keeps its copy of each part. It acts on the chat the user sees even when a subagent " +
+    "calls it, and it cannot be undone.",
   parameters: z.object({
-    minutes: z.number().int().min(1).optional().describe("List the parts of this chat from the last this many minutes. Deletes nothing."),
-    about: z.array(z.string()).optional().describe("List the parts of this chat that hold one of these words or phrases. Deletes nothing."),
-    parts: z.array(z.string()).min(1).optional().describe("Ids from that list: forget only these parts of this chat, and keep it open."),
+    ...selection.shape,
+    deleteAfterClose: z.string().min(1).optional().describe("Only for a whole Codex chat. Pass the code from preview only after the user explicitly chooses to delete Codex's own copy after close."),
     preview: z.boolean().optional().describe("Count what the forget would delete, change nothing, and do not seal the chat."),
   }),
   execute: async (args, context) => {
-    if (codexThreadId(context.requestId)) return "Nothing was forgotten: memory_forget works only in Claude Code.";
-    if (hermesCall(context.requestId)) return "Nothing was forgotten: memory_forget works in Claude Code, and in Antigravity for a whole chat, not yet in Hermes.";
+    const caller = callerOf(context.requestId);
+    if (caller) return (await import("./forget-agent.ts")).forgetForCaller(caller, args);
+    if (args.deleteAfterClose) return "Nothing was forgotten: only a Codex preview can offer deletion after close.";
+    if (String(context.requestId ?? "").startsWith("mem-")) return "Nothing was forgotten: the call named no chat memhole can use.";
+    if (process.env.PLUGIN_DATA && !process.env.MEMHOLE_CLAUDE_PID) return "Nothing was forgotten: agy named no conversation in this call (`antigravity.google/conversation_id` in the call's `_meta`), so memhole cannot tell which chat to forget.";
     const { projectsDir, dbPath } = getConfig();
-    const agy = process.env.MEMHOLE_CLAUDE_PID ? null : (await import("./agy-forget.ts")).agyChat();
-    if (agy) {
-      if ("error" in agy) return `Nothing was forgotten: ${agy.error}.`;
-      if (args.about || args.parts || args.minutes) return "Nothing was forgotten: in Antigravity memory_forget forgets a whole chat, never a part of one.";
-      if (args.preview) {
-        const { previewForget, cascadeSummary } = await import("./cascade.ts");
-        const { openBackend } = await import("./tool-run.ts");
-        const found = await previewForget(openBackend(), projectsDir, dirname(dbPath), agy.session, readIndexSettings().redactSecrets);
-        return `Nothing was forgotten yet. Forgetting this whole chat also deletes every copy memhole can find: ${cascadeSummary(found)}. ` +
-          "It cannot be undone. Tell the user this count and that it cannot be undone, and call memory_forget again without preview only after they say yes.";
-      }
-      const { agyData, sealAgy, FORGOTTEN } = await import("./agy-forget.ts");
-      markForgotten(agy);
-      sealAgy(agyData(), agy.session);
-      return FORGOTTEN;
-    }
     if (args.about || args.parts || args.minutes) {
       const opts = { projectsDir, dbPath, dataDir: dirname(dbPath), redactSecrets: readIndexSettings().redactSecrets };
       const { forgetParts, listParts } = await import("./forget-parts.ts");
@@ -548,4 +542,5 @@ server.addTool({
   execute: async (args) => JSON.stringify(configTool(args), null, 2),
 });
 
+Object.defineProperty(process, "stdin", { value: routeInput(process.stdin), configurable: true });
 server.start({ transportType: "stdio" });

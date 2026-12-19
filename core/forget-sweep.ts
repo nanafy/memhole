@@ -6,7 +6,7 @@ import { projectOf } from "./readers/shared.ts";
 import { walkSources } from "./ingest.ts";
 import { liveSessions } from "./live-sessions.ts";
 import { closedChats, quietFor } from "./closed-chats.mjs";
-import { STAGING, forgottenSessions } from "./forget-list.mjs";
+import { STAGING, forgottenChats, isSessionId } from "./forget-list.mjs";
 import { cleanForgotten, notePlans } from "./forget-clean.ts";
 import { chatsHolding, pendingCodes, settlePending } from "./forget.ts";
 import { readUserConfigOrNull } from "./user-config.mjs";
@@ -102,7 +102,7 @@ export async function forgetWaiting(be: Backend, projectsDir: string, redactSecr
   const out: ForgetOutcome = { sessions: [], removed: 0, kept: 0, hashes: [] };
   const config = readUserConfigOrNull();
   if (config === null) return out;
-  const sids = forgottenSessions(config);
+  const sids = forgottenChats(config).filter((c) => !c.agent || c.agent === "claude").map((c) => c.session).filter(isSessionId);
   if (!sids.length) return out;
   if (!existsSync(join(dirname(projectsDir), "sessions"))) {
     log(`\nforget: no sessions folder beside ${projectsDir}, so a running chat cannot be told apart; nothing is removed\n`);
@@ -212,6 +212,30 @@ export function jobDone(be: Backend, projectsDir: string, sid: string): boolean 
   return !ownEntries(projectsDir, projects, "", sid).length && !existsSync(join(dirname(root), STAGING, sid)) && !be.sessionRows(sid).length;
 }
 
+export async function forgetOthers(be: Backend, log: (s: string) => void): Promise<void> {
+  const chats = forgottenChats(readUserConfigOrNull());
+  be.tombChats(chats);
+  const cfg = getConfig();
+  const opts = { projectsDir: cfg.projectsDir, dataDir: dirname(cfg.dbPath), redactSecrets: readIndexSettings().redactSecrets };
+  const { forgetIndexed } = await import("./forget-index.ts");
+  const { codexContextFiles } = await import("./codex-context.mjs");
+  for (const c of chats) if (c.agent === "codex") {
+    const [, fp] = codexContextFiles(c.session);
+    try { rmSync(fp, { force: true }); } catch (e) { log(`\nforget: ${fp} is deleted at a later sweep: ${(e as Error).message}\n`); }
+  }
+  const byAgent = new Map<string, string[]>();
+  for (const c of chats) {
+    if (!c.agent || c.agent === "claude" || !be.sessionRows(c.session).length) continue;
+    byAgent.set(c.agent, [...(byAgent.get(c.agent) ?? []), c.session]);
+  }
+  for (const [agent, sessions] of byAgent) {
+    try {
+      const { removed } = await forgetIndexed(be, opts, sessions, agent, log);
+      log(`\nforgot ${sessions.length} ${agent} session(s): removed ${removed} row(s)\n`);
+    } catch (e) { log(`\nforget: ${sessions.length} ${agent} session(s) wait for the next sweep: ${(e as Error).message}\n`); }
+  }
+}
+
 export async function forgetStep(be: Backend, log: (s: string) => void): Promise<void> {
   try {
     const cfg = getConfig();
@@ -222,8 +246,12 @@ export async function forgetStep(be: Backend, log: (s: string) => void): Promise
       for (const f of forgetMarks(done.hashes, (h) => be.idsOfHashes([h]).length > 0)) log(`\nforget: a removed turn led a repeats group saved to ${f}; that file is yours to delete\n`);
     }
     cleanForgotten(cfg.projectsDir, (sid) => jobDone(be, cfg.projectsDir, sid), log);
+    await forgetOthers(be, log);
+    const { deleteClosedCodex } = await import("./codex-delete.ts");
+    await deleteClosedCodex(be, log);
     const { forgetAgyFiles } = await import("./agy-forget.ts");
-    forgetAgyFiles(cfg.antigravityHome, join(cfg.antigravityHome, "plugin_data", "memhole"), forgottenSessions(readUserConfigOrNull()), Date.now(), log);
+    const agy = forgottenChats(readUserConfigOrNull()).filter((c) => c.agent === "agy" || !c.agent).map((c) => c.session);
+    forgetAgyFiles(cfg.antigravityHome, join(cfg.antigravityHome, "plugin_data", "memhole"), agy, Date.now(), log);
   } catch (e) {
     log(`\nforget: waits for the next sweep: ${(e as Error).message}\n`);
   }

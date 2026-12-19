@@ -8,29 +8,7 @@ const QUIET_MS = 5 * 60_000;
 
 export const SEALED = "This chat is forgotten and sealed. Start a new agy chat to keep working.";
 
-export const FORGOTTEN =
-  "This chat is forgotten. Search hides it at once, in every mode, and memhole stores nothing more from it. A sweep " +
-  "deletes its rows from the index and every copy in other chats, and once agy has left the chat quiet for five " +
-  "minutes, its folder under brain/, its database under conversations/, and its entries in agy's list of chats, its " +
-  "summary file, its last-chat cache and its history of typed prompts. agy's logs keep the chat's id. " +
-  "This chat is sealed: start a new agy chat to keep working.";
-
 export const agyData = (env = process.env) => env.PLUGIN_DATA ?? "";
-
-export function agyChat(data = agyData(), now = Date.now()): { session: string } | { error: string } | null {
-  if (!data) return null;
-  let names: string[] = [];
-  try { names = readdirSync(join(data, "turns")); } catch {  }
-  const open = names.filter((sid) => {
-    if (!isSessionId(sid)) return false;
-    try {
-      const t = JSON.parse(readFileSync(join(data, "turns", sid), "utf8"));
-      return t.open === true && now - Date.parse(t.at) < OPEN_MS;
-    } catch { return false; }
-  });
-  if (open.length === 1) return { session: open[0] };
-  return { error: open.length ? `${open.length} agy chats have a turn running, so memhole cannot tell which one asked` : "the memhole plugin's hook has seen no agy chat with a turn running; is `memhole hooks add antigravity` installed?" };
-}
 
 export function sealAgy(data: string, session: string): void {
   if (!isSessionId(session)) throw new Error(`not a session id: ${session}`);

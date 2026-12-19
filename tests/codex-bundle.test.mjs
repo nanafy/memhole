@@ -72,6 +72,8 @@ try{
  const until=Date.now()+180000;
  while(connections.some(c=>!c.changed)){assert(Date.now()<until,'both clients must attach the installed runtime: '+connections.map(c=>c.diagnostics).join('\n'));await new Promise(r=>setTimeout(r,250))}
  console.log('PASS concurrent runtime installation');
+ const unbound=await connections[0].request('tools/call',{name:'memory_search',arguments:{query:'anything'},_meta:{threadId:'bundle-unbound'}});
+ assert.match(unbound.result.content[0].text,/Codex workspace context is unavailable/);
  for(let i=0;i<connections.length;i++){
   const response=await connections[i].request('tools/call',{name:'memory_setup',arguments:{workspacePath:root},_meta:{threadId:'bundle-client-'+i}});
   assert(!response.result.isError,JSON.stringify(response));

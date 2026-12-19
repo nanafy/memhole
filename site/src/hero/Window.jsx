@@ -6,7 +6,7 @@ const mono = "font-family:'Fragment Mono',monospace;";
 export default function Window({ v: w, onOpen }) {
   return (
     <div data-w={w.i} onClick={w.open && onOpen} style={S(`position:absolute;left:0;top:0;width:${w.width};visibility:hidden;pointer-events:auto;cursor:${w.cursor};backface-visibility:hidden;-webkit-backface-visibility:hidden`)}>
-      {w.isCli && <Terminal title={w.title} date={w.date} dateColor={w.dateColor} fs={w.fs} lines={w.lines} caret={w.caret} />}
+      {w.isCli && <Terminal title={w.title} date={w.date} dateColor={w.dateColor} fs={w.fs} lines={w.lines} caret={w.caret} showFooter={w.showFooter} />}
 
       {w.isDec && (
         <div style={S("border-radius:6px;background:var(--inv);color:var(--iink);border:1px solid var(--iline);padding:20px 22px 15px;box-shadow:0 30px 70px -30px var(--shc)")}>

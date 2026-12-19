@@ -1,4 +1,4 @@
-export const SWITCHES = ["json", "all", "deep", "whole", "no-rerank", "help", "version", "yes", "private", "public", "session", "reset", "replace", "repull", "account-token", "codex-index-only", "now", "unsure", "new-only"];
+export const SWITCHES = ["json", "all", "deep", "whole", "no-rerank", "help", "version", "yes", "private", "public", "session", "reset", "replace", "repull", "account-token", "codex-index-only", "now", "unsure", "new-only", "selection"];
 export const VALUED = ["k", "project", "agent", "source", "since", "until", "sort", "before", "after", "agents", "tools", "redact-secrets", "keep-tool-days", "gpu", "gpu-above", "workspace", "data", "port", "host", "backup", "token", "name"];
 
 declare const __MEMSEARCH_VERSION__: string;
@@ -27,6 +27,7 @@ export const USAGE = `usage:
   memhole folders [add|remove "<folder>"] [--json]
   memhole config [<setting> [<value>|default]] [--json]
   memhole rm <id>... [--codex-index-only] [--yes] [--json]
+  memhole forget pi|opencode <chat id> [--selection] [--yes] [--json]
   memhole hide|unhide <id>...
   memhole private|unprivate <id>... [--session] | <folder>
   memhole sync login <server> [--name N] [--replace] [--json]
@@ -80,7 +81,10 @@ turns for good: their text leaves Claude Code's session files and their rows lea
 A chat that still runs keeps the text in its file until it closes. Output a chat captures shows ids without the text.
 It shows what it will remove and asks first; --yes skips the question. For Codex,
 --codex-index-only deletes and tombstones indexed turns without changing rollout files,
-even without sync; it refuses non-Codex ids. "memhole hide" keeps
+even without sync; it refuses non-Codex ids. "memhole forget" is what the forget tool of memhole's pi and
+opencode add-ons runs, with the id of the chat it runs in: alone it says what would go, and --yes takes the
+whole chat out of the index for good and keeps memhole from storing more of it. With --selection, pass JSON on
+stdin: about or minutes lists matching parts, and parts selects only those ids. pi and opencode keep their own copy. "memhole hide" keeps
 a turn but never shows it. "memhole private" shows a turn, its session (--session) or a
 folder only in private mode: a session in a private folder, or --private on a search or zoom.
 Alone, hide and private list what is marked. "memhole sync login" joins this machine to a
@@ -109,7 +113,7 @@ chat starts, "memhole recap": the last chat in that folder, read from the hook J
 standard input, "memhole handles": what each @mem handle in a prompt points at, and "memhole compacted": the
 memory searches the last agy compaction of the chat dropped. "memhole pane" serves the repeats inbox (Drafts,
 In use and Stash) as a web page on 127.0.0.1, which the agy plugin shows beside the chat; run by hand, it opens in the browser and saves for Claude Code unless --agent names antigravity. "hooks sync" updates every installed add-on in place from the current package without touching custom files. "hooks remove" takes one away, and alone it shows which are on. A query that starts with
-"zoom", "repeats", "saved", "setup", "folders", "config", "rm", "hide", "private", "sync", "mcp", "index", "recap",
+"zoom", "repeats", "saved", "setup", "folders", "config", "rm", "forget", "hide", "private", "sync", "mcp", "index", "recap",
 "handles", "compacted", "pane" or "hooks" is a search unless it is one of the forms above; "--" also ends flag parsing.`;
 
 export function earlyCommand(argv: string[]): "help" | "version" | null {

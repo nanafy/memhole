@@ -5,11 +5,13 @@ Antigravity) and searches it on the CPU, with no API key and no network call per
 `memhole` command, which is installed separately with npm:
 
 - The tools are memhole's own: one `memhole mcp` tool server runs per Hermes process, and every tool it lists
-  but memory_forget (memory_search, memory_timeline, memory_zoom and the rest) reaches the model unchanged, the
-  same set Codex gets. Each call names the Hermes session, so memhole keeps private mode per chat.
+  (memory_search, memory_timeline, memory_zoom, memory_forget and the rest) reaches the model unchanged, the same set
+  Codex gets. Each call names the Hermes session, so memhole keeps private mode per chat and forgets the right one.
 - After each primary turn, and when a session ends, `memhole index` asks memhole's own background worker to index
   new chats. memhole reads Hermes's state.db itself, so this provider sends it no turn text.
 - The tools are off when Hermes runs as a messaging gateway, because the index holds the owner's private chats.
+- A chat memory_forget forgot gets no more turns: a `pre_llm_call` hook blocks each later prompt in it, which
+  Hermes keeps in display metadata. The hook reads the forget list in memhole's config file.
 
 Nothing here reads a secret, writes a file or opens a network connection. memhole's first search downloads its
 search models from Hugging Face; after that it works offline.
@@ -46,12 +48,14 @@ RETRY_AFTER = 30
 MIN_MEMHOLE = (1, 21, 0)
 INDEX_TIMEOUT = 30
 PROTOCOL = "2025-06-18"
-# The tools Hermes gets, as memhole's server describes them (HERMES_TOOLS in tests/hermes-tools.mjs: every tool but
-# memory_forget, whose forget list takes only UUID chat ids, which Hermes's are not). It serves anything that asks before the server runs
+# The tools Hermes gets, as memhole's server describes them (HERMES_TOOLS in tests/hermes-tools.mjs). memory_forget needs
+# memhole 1.22, and an older server answers that it forgot nothing. It serves anything that asks before the server runs
 # (Hermes's validator) and a server that cannot start, and it limits what a newer server offers.
 # tests/mcp-command.test.mts fails when it differs from the server's.
 TOOLS_FILE = Path(__file__).with_name("tools.json")
 INSTALL_HINT = "Install memhole with `npm install -g memhole` (Node 22 or newer), then restart Hermes."
+SEALED = "This chat is forgotten and sealed. Start a new chat (/new) to keep working."
+CONFIG_RETRY = 60
 SLOW_HINT = (
     "memhole's {tool} did not answer within {seconds} s and keeps running in the background. A first search "
     "downloads the search models (a few hundred MB) and a first index can take minutes, so ask again in a minute or two."
@@ -60,11 +64,12 @@ GATEWAY_NOTE = (
     "memhole is off in messaging-gateway sessions: its index holds the machine owner's private coding chats, and "
     "people who message the gateway could read them."
 )
-# Initialize keywords Hermes passes only for messaging-gateway sessions (memory-provider-plugin.md, Initialization context).
-GATEWAY_KEYS = ("gateway_session_key", "user_id", "chat_id")
 # Surfaces where the person at the keyboard is the machine's owner: cli, gui and acp from the same table, tui from
-# tui_gateway. Any other platform, a fork of a gateway chat included, gets no tools.
+# tui_gateway. A gateway chat is built with its platform's name (gateway/run.py, platform=source.platform.value), so
+# any other platform, a fork of one included, gets no tools. Hermes 1.0.7 runs -z, the TUI and ACP through its local
+# gateway, which passes the identity keys below with platform cli or acp, so the keys decide only with no platform.
 LOCAL_PLATFORMS = frozenset({"", "cli", "tui", "gui", "acp"})
+GATEWAY_KEYS = ("gateway_session_key", "user_id", "chat_id")
 # A path inside an npm-style .cmd shim, relative to the shim's own folder (%dp0% or %~dp0).
 SHIM_TARGET = re.compile(r'"%~?dp0%?\\?([^"%]*?\.[cm]?js)"', re.IGNORECASE)
 
@@ -446,6 +451,11 @@ class MemholeMemoryProvider(MemoryProvider):
         self._notes: list[str] = []
         self._checked = False
         self._index_thread: Optional[threading.Thread] = None
+        # `memhole config --json`, asked once: the setup check and the seal both read it. An answer that named no
+        # file is asked again after CONFIG_RETRY seconds, so a broken memhole costs one start a minute, not one a turn.
+        self._config: dict = {}
+        self._config_at = -CONFIG_RETRY
+        self._config_lock = threading.Lock()
 
     @property
     def name(self) -> str:
@@ -468,7 +478,7 @@ class MemholeMemoryProvider(MemoryProvider):
         self._cwd = cwd if os.path.isabs(cwd) else ""
         self._root = _layout_root(str(kwargs.get("hermes_home") or "~/.hermes"))
         platform = str(kwargs.get("platform") or "").strip().lower()
-        self._gateway = platform not in LOCAL_PLATFORMS or any(kwargs.get(key) for key in GATEWAY_KEYS)
+        self._gateway = platform not in LOCAL_PLATFORMS or (not platform and any(kwargs.get(k) for k in GATEWAY_KEYS))
         # Subagents, cron runs and flushes write to the same state.db, which the primary's next index reads.
         self._writes = kwargs.get("agent_context", "primary") == "primary"
         if self._cmd is not None and not self._gateway and self._server is None:
@@ -559,20 +569,50 @@ class MemholeMemoryProvider(MemoryProvider):
         def _index() -> None:
             if not self._checked:
                 self._checked = True
-                self._check_setup(cmd)
+                self._check_setup()
             self._run_quietly(cmd, ["index"])
 
         self._index_thread = spawn_context_thread(_index, name="memhole-index")
         self._index_thread.start()
 
-    def _check_setup(self, cmd: list[str]) -> None:
-        out = self._run_quietly(cmd, ["config", "--json"])
-        try:
-            self._notes = _setup_notes(json.loads(out or "{}"), self._root)
-        except ValueError:
+    def _memhole_config(self) -> dict:
+        with self._config_lock:
+            if not self._config.get("file") and time.monotonic() - self._config_at >= CONFIG_RETRY:
+                self._config_at = time.monotonic()
+                try:
+                    # Hermes can discover the hook separately from the initialized provider.
+                    cmd = self._cmd or _command()
+                    if not cmd:
+                        return {}
+                    found = json.loads(self._run_quietly(cmd, ["config", "--json"]) or "{}")
+                except ValueError:
+                    found = {}
+                self._config = found if isinstance(found, dict) else {}
+            return self._config
+
+    def _check_setup(self) -> None:
+        config = self._memhole_config()
+        if not config:
             return
+        self._notes = _setup_notes(config, self._root)
         for note in self._notes:
             logger.warning("memhole: %s", note)
+
+    def seal(self, session_id: str = "", **kwargs) -> Optional[dict]:
+        """pre_llm_call: a prompt in a chat on memhole's forget list is blocked before any model call. Any error lets
+        it through, because this runs on every turn."""
+        session = str(session_id or "")
+        file = str(self._memhole_config().get("file") or "") if session else ""
+        if not file:
+            return None
+        try:
+            with open(file, encoding="utf-8") as f:
+                forget = json.load(f).get("forget")
+        except (OSError, ValueError, AttributeError):
+            return None
+        if isinstance(forget, list) and any(isinstance(e, dict) and e.get("session") == session for e in forget):
+            return {"action": "block", "message": SEALED}
+        return None
 
     @staticmethod
     def _run_quietly(cmd: list[str], argv: list[str]) -> str:
@@ -594,4 +634,8 @@ class MemholeMemoryProvider(MemoryProvider):
 
 
 def register(ctx) -> None:
-    ctx.register_memory_provider(MemholeMemoryProvider())
+    provider = MemholeMemoryProvider()
+    ctx.register_memory_provider(provider)
+    # A memory provider's context forwards hooks to Hermes's plugin manager (plugins/memory/__init__.py).
+    if callable(getattr(ctx, "register_hook", None)):
+        ctx.register_hook("pre_llm_call", provider.seal)

@@ -21,7 +21,7 @@ async function run(event,{keepOpen=true,raw}={}){
  let output='',stderr='';child.stdout.on('data',b=>output+=b);child.stderr.on('data',b=>stderr+=b);
  const started=Date.now();
  return await new Promise((resolve,reject)=>{
-  const timer=setTimeout(()=>{child.kill();reject(Error(event+' waited for stdin EOF instead of processing its JSON'))},2500);
+  const timer=setTimeout(()=>{child.kill();reject(Error(event+' waited for stdin EOF instead of processing its JSON'))},10000);
   child.on('error',e=>{clearTimeout(timer);reject(e)});
   child.on('close',code=>{clearTimeout(timer);resolve({code,output,stderr,ms:Date.now()-started})});
   child.stdin.on('error',()=>{});

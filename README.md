@@ -81,7 +81,7 @@ hermes plugins install nanafy/memhole/integrations/hermes
 hermes memory setup
 ```
 
-Pick `memhole` in `hermes memory setup` and restart Hermes. It adds every memhole tool but `memory_forget`, the same set Codex gets, and indexes after every reply. See [integrations/hermes](integrations/hermes/README.md) for what it runs and reads.
+Pick `memhole` in `hermes memory setup` and restart Hermes. It adds every memhole tool, the same set Codex gets, and indexes after every reply. See [integrations/hermes](integrations/hermes/README.md) for what it runs and reads.
 
 </details>
 
@@ -94,7 +94,7 @@ pi mcp add memhole --exposure direct -- memhole mcp
 memhole hooks add pi
 ```
 
-Restart `pi` or run `/reload` so it indexes after every reply.
+Restart `pi` or run `/reload` so it indexes after every reply. The add-on also gives pi `memhole_forget`, which forgets this chat or selected parts.
 
 </details>
 
@@ -111,6 +111,8 @@ Add this to your `opencode.json` and restart opencode:
 ```json
 { "mcp": { "memhole": { "type": "local", "command": ["memhole", "mcp"] } } }
 ```
+
+The opencode V1 add-on also gives you `memhole_forget` for this chat or selected parts. V2 setup does not register this tool.
 
 </details>
 
@@ -232,6 +234,11 @@ Claude Code can grep its own chat files, but grep only matches exact words.
    it as a skill, a rule, or a note. [Repeats](docs/REFERENCE.md#repeats)
 
 ## Other features
+
+- **Forget a chat or part of it.** Ask your agent to forget this chat, one topic or the last few minutes.
+  Check the preview before confirming. A whole chat leaves search and stops indexing. Forgetting a part keeps
+  the chat open. Outside Claude Code, the agent keeps the original messages. Check the preview for copies in
+  other chats and notes that will also be deleted. [What each agent keeps](docs/REFERENCE.md#forgetting-and-private-turns)
 
 - **Stays up to date.** Every result comes with its date, and your agent can pull the newest matches first so
   Tuesday's decision beats Monday's.

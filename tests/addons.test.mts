@@ -27,6 +27,12 @@ ok(cli("recap") === JSON.stringify({ cmd: "recap" }) && JSON.parse(cli("recap no
 ok(cli("handles") === JSON.stringify({ cmd: "handles" }) && JSON.parse(cli("handles of mem")).cmd === "search", `"handles" alone resolves handles and "handles of mem" searches`);
 ok(cli("compacted") === JSON.stringify({ cmd: "compacted" }) && JSON.parse(cli("compacted chats")).cmd === "search", `"compacted" alone lists dropped searches and "compacted chats" searches`);
 ok(cli("index") === JSON.stringify({ cmd: "index" }) && JSON.parse(cli("index file")).cmd === "search", `"index" alone indexes and "index file" searches`);
+const PI_ID = "01a28bed-633e-75b8-9b62-99cc138aa84d", OC_ID = "ses_d740aca3bffe6mZ1lV0g8dJ2kQ";
+ok(cli(`forget pi ${PI_ID} --yes`) === JSON.stringify({ cmd: "forget", agent: "pi", chat: PI_ID, yes: true, json: false }) &&
+  JSON.parse(cli(`forget opencode ${OC_ID}`)).yes === false, `"forget pi|opencode <chat>" previews, and --yes forgets (${cli(`forget pi ${PI_ID} --yes`)})`);
+ok(cli(`forget pi ${OC_ID} --yes`).startsWith("throws: forget needs"), "pi cannot forget an opencode id");
+ok(/throws: forget needs the pi chat's id.*put -- before them/.test(cli("forget pi hello")), `a word that is no chat id is refused with the way to search for it (${cli("forget pi hello")})`);
+ok(JSON.parse(cli(`forget codex ${PI_ID}`)).cmd === "search" && JSON.parse(cli("forget this chat")).cmd === "search", `"forget" with another agent or other words is a search`);
 
 mkdirSync(join(work, "pi", "extensions"), { recursive: true });
 writeFileSync(piFile, "export default function () {}\n");
@@ -62,8 +68,8 @@ const optionalReminder = useFirstText({ whenAvailable: true });
 
 const handlers = new Map<string, (event: any, ctx?: any) => any>();
 (await import(pathToFileURL(piFile).href)).default({ on: (name: string, fn: (e: any, c?: any) => any) => handlers.set(name, fn) });
-ok([...handlers.keys()].sort().join() === "agent_settled,before_agent_start,session_shutdown,session_start",
-  `the pi add-on listens to before_agent_start, session_start, agent_settled, and session_shutdown (${[...handlers.keys()].join()})`);
+ok([...handlers.keys()].sort().join() === "agent_settled,before_agent_start,input,session_shutdown,session_start",
+  `the pi add-on listens to before_agent_start, input, session_start, agent_settled, and session_shutdown (${[...handlers.keys()].join()})`);
 const piBefore = handlers.get("before_agent_start")!;
 const piOpts = { sections: {} as Record<string, string> };
 const piSectionRes = piBefore({ systemPrompt: "base", systemPromptOptions: piOpts });
@@ -133,6 +139,64 @@ ok(v2Event.system.length === 2 && v2Event.system[1]?.type === "text" && v2Event.
 await v2Hooks.get("experimental.idle")!({ sessionID: "s1", background: [] });
 const ocV2Ran = await ran();
 ok(ocV2Ran.join() === "index", `after an opencode V2 idle event it runs memhole index (${ocV2Ran.join() || "nothing ran"})`);
+
+if (process.platform === "win32") writeFileSync(join(bin, "memhole.cmd"), "@echo off\r\necho This chat is forgotten. %*\r\n");
+else { writeFileSync(join(bin, "memhole"), `#!/bin/sh\necho This chat is forgotten. "$@"\n`); chmodSync(join(bin, "memhole"), 0o755); }
+const piTools: any[] = [];
+(await import(pathToFileURL(piFile).href)).default({ on: () => {}, registerTool: (t: any) => piTools.push(t) });
+const piForget = piTools.find((t) => t.name === "memhole_forget");
+ok(piForget?.parameters?.properties?.preview?.type === "boolean" && Object.keys(piForget.parameters.properties).sort().join() === "about,minutes,parts,preview",
+  `the pi add-on registers memhole_forget, with preview and part selection (${piTools.map((t) => t.name).join()})`);
+const piCtx = { sessionManager: { getSessionId: () => PI_ID } };
+const piRun = (params: object, ctx: object) => piForget.execute("call", params, undefined, undefined, ctx);
+const piSays = async (params: object, ctx: object) => (await piRun(params, ctx)).content[0].text;
+const piPreviewRun = await piRun({ preview: true, chat: OC_ID }, piCtx);
+const piPreview = piPreviewRun.content[0].text;
+ok(piPreview === `This chat is forgotten. forget pi ${PI_ID}` && !piPreviewRun.terminate, `a pi preview names pi's own chat, not one in the arguments, and the turn goes on (${piPreview})`);
+const piYesRun = await piRun({}, piCtx);
+ok(piYesRun.content[0].text === `This chat is forgotten. forget pi ${PI_ID} --yes` && piYesRun.terminate === true,
+  `without preview it passes --yes, and once the chat is forgotten pi calls the model no more (${piYesRun.content[0].text})`);
+ok((await piSays({ about: ["hello & world"] }, piCtx)).endsWith("--selection"), "pi sends the topic separately from the shell command");
+const piNone = await piSays({ preview: true }, { sessionManager: { getSessionId: () => "a b&c" } });
+ok(/named no chat/.test(piNone), `an id that is no chat id never reaches a shell (${piNone})`);
+const piInput = handlers.get("input")!, notes: string[] = [];
+const inChat = (id: string) => ({ sessionManager: { getSessionId: () => id }, ui: { notify: (text: string) => notes.push(text) } });
+const memholeConfig = join(work, "home", "config.json");
+const configBefore = existsSync(memholeConfig) ? readFileSync(memholeConfig, "utf8") : null;
+ok(piInput({ text: "hi", source: "interactive" }, inChat(PI_ID)) === undefined, "a prompt in a chat memhole never forgot goes on");
+mkdirSync(dirname(memholeConfig), { recursive: true });
+writeFileSync(memholeConfig, JSON.stringify({ forget: [{ session: PI_ID, agent: "pi", scope: "index", at: "2026-12-19T10:00:00.000Z" }] }));
+const sealedRes = piInput({ text: "what did we say", source: "interactive" }, inChat(PI_ID));
+ok(sealedRes?.action === "handled" && /forgotten and sealed/.test(notes.at(-1) ?? ""), `a prompt in a forgotten pi chat is answered by the add-on, never the model (${notes.at(-1)})`);
+ok(piInput({ text: "hi", source: "interactive" }, inChat("01a28bed-0000-75b8-9b62-99cc138aa84d")) === undefined, "a prompt in another chat goes on");
+if (configBefore === null) rmSync(memholeConfig); else writeFileSync(memholeConfig, configBefore);
+
+const ocHooksBare = await oc.server({});
+ok(JSON.stringify(ocHooksBare.tool) === "{}" && typeof ocHooksBare.event === "function", "without @opencode-ai/plugin the opencode add-on loads with no forget tool");
+const ocPlugin = join(work, "xdg", "opencode", "node_modules", "@opencode-ai", "plugin");
+mkdirSync(ocPlugin, { recursive: true });
+writeFileSync(join(ocPlugin, "package.json"), JSON.stringify({ name: "@opencode-ai/plugin", type: "module", exports: "./index.js" }));
+writeFileSync(join(ocPlugin, "index.js"), `const field = (kind) => ({ kind, int() { return this; }, min() { return this; }, optional() { this.optional = true; return this; }, describe(d) { this.description = d; return this; } });
+const schema = Object.fromEntries(["boolean", "array", "number", "string"].map((k) => [k, () => field(k)]));
+export const tool = Object.assign((t) => t, { schema });`);
+const ocForget = (await oc.server({})).tool?.memhole_forget;
+ok(ocForget?.args?.preview?.kind === "boolean" && Object.keys(ocForget.args).sort().join() === "about,minutes,parts,preview", "the opencode add-on gives memhole_forget, with preview and part selection");
+const ocPreview = await ocForget.execute({ preview: true }, { sessionID: OC_ID });
+const ocYes = await ocForget.execute({}, { sessionID: OC_ID });
+ok(ocPreview === `This chat is forgotten. forget opencode ${OC_ID}` && ocYes === `This chat is forgotten. forget opencode ${OC_ID} --yes`, `opencode's call names opencode's own session (${ocPreview} / ${ocYes})`);
+ok((await ocForget.execute({ parts: ["abcd"] }, { sessionID: OC_ID })).endsWith("--selection --yes"), "opencode confirms the selected parts only");
+const toasts: string[] = [];
+const ocSeal = (await oc.server({ client: { tui: { showToast: async (t: any) => { toasts.push(t?.body?.message); } } } }))["chat.message"];
+const ocConfigBefore = existsSync(memholeConfig) ? readFileSync(memholeConfig, "utf8") : null;
+const ocMessage = async (id: string) => { try { await ocSeal({ sessionID: id }, { message: {}, parts: [] }); return "went on"; } catch (e) { return (e as Error).message; } };
+ok(await ocMessage(OC_ID) === "went on", "a prompt in an opencode chat memhole never forgot goes on");
+mkdirSync(dirname(memholeConfig), { recursive: true });
+writeFileSync(memholeConfig, JSON.stringify({ forget: [{ session: OC_ID, agent: "opencode", scope: "index", at: "2026-12-19T10:00:00.000Z" }] }));
+const ocRefused = await ocMessage(OC_ID);
+ok(/forgotten and sealed/.test(ocRefused) && /forgotten and sealed/.test(toasts.at(-1) ?? ""), `a prompt in a forgotten opencode chat stops before opencode saves it, with a toast saying why (${ocRefused})`);
+ok(await ocMessage("ses_ffffffffffff0000000000000F") === "went on", "a prompt in another opencode chat goes on");
+if (ocConfigBefore === null) rmSync(memholeConfig); else writeFileSync(memholeConfig, ocConfigBefore);
+stub("memhole");
 
 const ocFooterDir = join(work, "xdg", "opencode", "plugins", "memhole-footer");
 const ocFooterPkg = JSON.parse(readFileSync(join(ocFooterDir, "package.json"), "utf8"));

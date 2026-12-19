@@ -3,7 +3,8 @@ import { StringDecoder } from 'node:string_decoder';
 import { spawn } from 'node:child_process';
 
 export function connectCodexServer(args, options) {
- const child=spawn(process.execPath,args,{...options,stdio:['pipe','pipe','inherit'],windowsHide:true});
+ const env={...(options.env??process.env),MEMHOLE_CWD_NOT_WORKSPACE:'1'};
+ const child=spawn(process.execPath,args,{...options,env,stdio:['pipe','pipe','inherit'],windowsHide:true});
  process.stdin.pipe(codexTransport()).pipe(child.stdin);child.stdin.on('error',()=>{});
  child.stdout.pipe(process.stdout);
  child.on('error',error=>{console.error(error.message);process.exit(1)});

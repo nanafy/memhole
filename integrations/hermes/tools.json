@@ -400,6 +400,46 @@
   }
  },
  {
+  "name": "memory_forget",
+  "description": "Forget this conversation, or only the parts of it about one topic or from its last minutes. Call it ONLY when the user asks to forget, purge or delete one of these from memory. A PART, the rest of the chat stays and goes on: (1) call it with `about`, the words and phrases the topic goes by, or with `minutes`, which lists the parts that match; `about: []` lists every part. (2) Pick only the parts the user means. (3) Call it with those ids in `parts` and `preview: true`, tell the user what would go and that it cannot be undone. (4) After they say yes, call it with the same `parts` and no `preview`. THE WHOLE CHAT, with none of these: at once search stops showing it, in every mode, private mode included, memhole stores and syncs nothing more from this chat, and in Claude Code and Antigravity the window is sealed: the turn ends with the call and every later prompt in it is refused. Every copy memhole finds of the forgotten text goes too: messages in other chats that repeat it, notes that hold it and search answers that carried it. ALWAYS call it first with `preview: true`, which changes nothing and says how much would go; tell the user that count and that it cannot be undone, and call it again without `preview` only after they say yes. Do not repeat, summarize or mention what was forgotten. It forgets a whole chat in Claude Code, Antigravity, Codex and Hermes, and parts of an indexed chat there too. Outside Claude Code the agent keeps its copy of each part. It acts on the chat the user sees even when a subagent calls it, and it cannot be undone.",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "minutes": {
+     "description": "List the parts of this chat from the last this many minutes. Deletes nothing.",
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 9007199254740991
+    },
+    "about": {
+     "description": "List the parts of this chat that hold one of these words or phrases. Deletes nothing.",
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "parts": {
+     "description": "Ids from that list: forget only these parts of this chat, and keep it open.",
+     "minItems": 1,
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "deleteAfterClose": {
+     "description": "Only for a whole Codex chat. Pass the code from preview only after the user explicitly chooses to delete Codex's own copy after close.",
+     "type": "string",
+     "minLength": 1
+    },
+    "preview": {
+     "description": "Count what the forget would delete, change nothing, and do not seal the chat.",
+     "type": "boolean"
+    }
+   },
+   "additionalProperties": false
+  }
+ },
+ {
   "name": "memory_stats",
   "description": "What's in the user's memory and — importantly — what part of it is actually SEARCHABLE.\n`searchable` counts rows that are chunked, embedded and BM25-indexed; those are the only rows memory_search can ever return. `archived` counts rows kept in the db but deliberately excluded from retrieval because the HARNESS wrote them, not a person: injected skill bodies, task notifications, command stdout; and tool output whose tool is not listed in config.json index.tools. They are stored (nothing is thrown away) and unreachable by design.\nUse this to sanity-check a disappointing search: if `searchable` is far below `total`, or an `archived` bucket is growing, the corpus — not the query — is the problem.\n`sync` shows where this machine stands with its sync server, as the last sync saved it: the machines, the last sync and its error, records waiting to be sent, pulled rows still to embed, and removed turns still to scrub from this machine's session files.",
   "parameters": {

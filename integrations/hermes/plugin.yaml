@@ -1,5 +1,5 @@
 name: memhole
-version: 1.21.0
+version: 1.22.0
 description: "Local search over every coding-agent chat on this machine (Hermes, Claude Code, Codex, pi, opencode, Antigravity). No API key, no cloud."
 requires_hermes: ">=0.21.6"
 license: Apache-2.0
@@ -14,11 +14,13 @@ provides_tools:
   - memory_repeats
   - memory_repeats_mark
   - memory_private
+  - memory_forget
   - memory_stats
   - memory_setup
   - memory_refresh
   - memory_config
-provides_hooks: []
+provides_hooks:
+  - pre_llm_call
 provides_middleware: []
 requires_env: []
 hooks:

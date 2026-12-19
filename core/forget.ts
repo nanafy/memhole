@@ -1,10 +1,11 @@
 import { readFileSync, statSync } from "node:fs";
 import { readUserConfigOrNull, withConfigLock, writeUserConfig } from "./user-config.mjs";
-import { isSessionId } from "./forget-list.mjs";
+import { isChatId, isSessionId } from "./forget-list.mjs";
 import { thisChat } from "./this-chat.ts";
 import type { Backend } from "./backend.ts";
 
 export const FORGET_TOOL = "memory_forget";
+export const NO_CALLER = "memhole can tell which chat called only in Claude Code, Antigravity, Codex and Hermes; in pi and opencode, memhole's add-on (memhole hooks add pi or opencode) gives a memhole_forget tool that forgets the chat it runs in";
 const CODE = /memhole-forget-[0-9a-f-]{36}/;
 const MTIME_SLACK_MS = 5_000;
 
@@ -44,7 +45,7 @@ export function chatsHolding(files: string[], code: string, calledAt = -Infinity
   return [...out.values()];
 }
 
-type Entry = { session?: unknown; call?: unknown; at?: unknown; transcript?: unknown; from?: unknown };
+type Entry = { session?: unknown; agent?: unknown; scope?: unknown; native?: string; call?: unknown; at?: unknown; transcript?: unknown; from?: unknown };
 
 export function settlePending(code: string, holder: ForgetHolder | null, home?: string): void {
   if (holder && !isSessionId(holder.session)) throw new Error(`not a session id: ${holder.session}`);
@@ -67,31 +68,35 @@ export function pendingCodes(config: { forget?: unknown } | null): { code: strin
     .map((e) => ({ code: e.call as string, at: Date.parse(String(e.at)) || 0 }));
 }
 
-export function markForgotten(holder: { session: string; transcript?: string }, home?: string): void {
-  if (!isSessionId(holder.session)) throw new Error(`not a session id: ${holder.session}`);
+export function markForgotten(holder: { session: string; transcript?: string; agent?: string; scope?: "index" | "agent"; native?: string }, home?: string): void {
+  if (!(holder.agent ? isChatId : isSessionId)(holder.session)) throw new Error(`not a session id: ${holder.session}`);
   withConfigLock(() => {
     const c = readUserConfigOrNull(home);
     if (c === null) throw new Error("config.json does not parse; fix it before forgetting a chat");
     const list: Entry[] = Array.isArray(c.forget) ? c.forget : [];
     const known = list.find((e) => e?.session === holder.session);
-    const fresh: Entry = { session: holder.session, at: new Date().toISOString(), ...(holder.transcript ? { transcript: holder.transcript } : {}) };
+    const fresh: Entry = { session: holder.session, ...(holder.agent ? { agent: holder.agent } : {}), ...(holder.scope ? { scope: holder.scope } : {}), at: new Date().toISOString(), ...(holder.transcript ? { transcript: holder.transcript } : {}) };
+    if (holder.native) {
+      if (known) throw new Error("this chat already has a forget entry and keeps its original scope");
+      fresh.native = holder.native;
+    }
     if (!known) { writeUserConfig({ forget: [...list, fresh] }, home); return; }
-    const merged: Entry = { ...withoutFrom(known), ...(known.transcript || !holder.transcript ? {} : { transcript: holder.transcript }) };
-    if (merged.transcript === known.transcript && known.from === undefined) return;
+    const merged: Entry = { ...withoutFrom(known), ...(known.transcript || !holder.transcript ? {} : { transcript: holder.transcript }), ...(known.agent || !holder.agent ? {} : { agent: holder.agent }) };
+    if (merged.transcript === known.transcript && merged.agent === known.agent && known.from === undefined) return;
     writeUserConfig({ forget: list.map((e) => (e === known ? merged : e)) }, home);
   }, home);
 }
 
 export function forgetThisChat(projectsDir: string, pid?: string): string {
   const chat = thisChat(projectsDir, pid);
-  if ("error" in chat) return `Nothing was forgotten: ${chat.error}. memory_forget works only in a Claude Code window.`;
+  if ("error" in chat) return `Nothing was forgotten: ${chat.error}. ${NO_CALLER}.`;
   markForgotten(chat);
   return "This chat is forgotten. Search hides it at once, in every mode, and memhole stores nothing more from it. Once it closes, a sweep deletes its transcript, the folder beside it, its rows from the index, its prompt history, the files Claude Code keeps under its id, its temp folder and every copy in other chats. This chat is sealed: type /clear to keep working.";
 }
 
 export async function previewThisChat(be: Backend, projectsDir: string, dataDir: string, redactSecrets: boolean, pid?: string): Promise<string> {
   const chat = thisChat(projectsDir, pid);
-  if ("error" in chat) return `Nothing to preview: ${chat.error}. memory_forget works only in a Claude Code window.`;
+  if ("error" in chat) return `Nothing to preview: ${chat.error}. ${NO_CALLER}.`;
   const { previewForget, cascadeSummary } = await import("./cascade.ts");
   const found = await previewForget(be, projectsDir, dataDir, chat.session, redactSecrets);
   return `Nothing was forgotten yet. Forgetting this whole chat also deletes every copy memhole can find: ${cascadeSummary(found)}. ` +

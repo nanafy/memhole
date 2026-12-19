@@ -118,7 +118,7 @@ const [exe, ...pre] = python;
 const r = spawnSync(exe, [...pre, join(root, "tests", "hermes_plugin_check.py"), join(root, "integrations", "hermes"), stub, calls, join(tmp, "hermes-root"), JSON.stringify(HERMES_TOOLS)], {
   encoding: "utf8",
   env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, FAKE_MEMHOLE_CALLS: calls, FAKE_TOOL_NAMES: JSON.stringify(TOOL_NAMES),
-    FAKE_MEMHOLE_CONFIG: JSON.stringify({ settings: [{ key: "index.agents", value: "claude,codex" }, { key: "hermesHome", value: join(tmp, "elsewhere") }] }), PYTHONDONTWRITEBYTECODE: "1", PYTHONIOENCODING: "utf-8" },
+    FAKE_MEMHOLE_CONFIG: JSON.stringify({ file: join(tmp, "memhole-config.json"), settings: [{ key: "index.agents", value: "claude,codex" }, { key: "hermesHome", value: join(tmp, "elsewhere") }] }), PYTHONDONTWRITEBYTECODE: "1", PYTHONIOENCODING: "utf-8" },
 });
 process.stdout.write(r.stdout ?? "");
 process.stderr.write(r.stderr ?? "");

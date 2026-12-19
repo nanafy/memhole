@@ -127,6 +127,7 @@ export function SetupChapter({ c }) {
 
 const TOOL_DEMO = {
   memory_search: [['u', 'Add a users table. Use the database we agreed on.'], ['t', 'memory_search · "database we agreed on"'], ['h', '4 Mar · you · "Use SQLite for this project. Don\'t switch to Postgres without asking me."'], ['a', 'Adding it in SQLite. On 4 Mar you said not to switch to Postgres without asking.']],
+  memory_timeline: [['u', 'How did our deploy plan change?'], ['t', 'memory_timeline'], ['h', '4 Mar · you · Deploy on Friday.'], ['h', '6 Mar · you · Move the deploy to Monday.']],
   memory_rerank: [['u', 'Why do deploys keep failing?'], ['t', 'memory_search × 3 · "deploy" · "ECONNRESET" · "keep-alive"'], ['t', 'memory_rerank · "why do deploys keep failing?"'], ['h', '12 Jun · you · "the ECONNRESET came from the keep-alive pool. Cap it at 8 sockets."']],
   memory_zoom: [['t', 'memory_zoom 106781 · 2 before · 2 after'], ['dim', 'you · The terminal window opens blank about one time in five.'], ['h', 'claude · It waits for the font now.'], ['dim', 'you · Opened it twenty times. No blank window.']],
   memory_about: [['u', 'What do we know about checkout.ts:127?'], ['t', 'memory_about · apps/web/checkout.ts:127'], ['dim', '127  return round(subtotal + tax(lines))'], ['a', '2 chats and 3 commits touch this line. The last chat moved the rounding here.']],
@@ -135,6 +136,14 @@ const TOOL_DEMO = {
   memory_setup: [['u', 'Make tool output searchable too.'], ['t', 'memory_setup · tools apps'], ['a', "Done. Output from connected apps is searchable with source 'tool'."]],
   memory_config: [['u', 'Make search a bit faster.'], ['t', 'memory_config searchFast on'], ['a', 'Saved. Each search gets 10-25 ms faster and uses about 100 MB more.']],
   memory_private: [['u', 'This one is personal. Keep it out of search.'], ['t', 'memory_private'], ['a', 'This chat is private now. It only shows in private mode.']],
+  memory_forget: [
+    ['u', 'Forget the part about my trip.'],
+    ['t', 'memory_forget · about ["trip"]'],
+    ['t', 'memory_forget · preview selected part'],
+    ['a', 'This removes one part and keeps the chat open. It cannot be undone. Go ahead?'],
+    ['u', 'Yes.'],
+    ['t', 'memory_forget · remove selected part'],
+  ],
   memory_repeats: [['u', 'What do I keep asking you for?'], ['t', 'memory_repeats'], ['h', '3 chats · 2 Sep to 30 Sep · "Write the release notes from this sprint\'s PRs."'], ['a', 'Release notes, three sprints in a row. Save it as a skill?']],
   memory_repeats_mark: [['u', 'Yes, save it.'], ['t', 'memory_repeats_mark · saved · ~/.claude/skills/release-notes/SKILL.md'], ['a', 'Saved. Next sprint just say "release notes".']],
 };

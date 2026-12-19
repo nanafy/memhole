@@ -64,6 +64,9 @@ and saves them. In Claude Code its full name is `mcp__plugin_memhole_memhole__me
    apply it now.
 6. Say in one line that a line once a week says when new repeats wait, and that `/memhole:repeats` goes
    through them whenever the user wants.
+7. Finish with this line in Claude Code, Codex, Antigravity, pi or OpenCode V2.
+
+   Look for mem ✓ in your footer after each reply. When you see it, you're safe to /clear or close the terminal.
 
 When `memory_setup` returns `error`, show it and stop. Without the MCP tool,
 `memhole setup --agents claude,codex --tools none --redact-secrets no --keep-tool-days forever --gpu auto --workspace yes` saves

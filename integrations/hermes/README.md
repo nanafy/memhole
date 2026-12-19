@@ -5,12 +5,12 @@ opencode and Antigravity. It keeps the turns word for word in one SQLite file an
 meaning and keyword on the CPU. You need no API key and no cloud account, and no model runs when a chat
 is saved.
 
-This plugin makes memhole Hermes's memory provider. It gives the agent 12 of memhole's 13 tools, every one but
-`memory_forget`, the same set Codex gets, and keeps the index up to date after each turn.
+This plugin makes memhole Hermes's memory provider. It gives local Hermes chats all 13 tools,
+including `memory_forget`, and keeps the index up to date after each turn.
 
 ## Install
 
-1. Install memhole itself, version 1.21.0 or newer (Node 22 or newer):
+1. Install memhole itself, version 1.22.0 or newer for forget (Node 22 or newer):
 
    ```
    npm install -g memhole
@@ -31,8 +31,9 @@ This plugin makes memhole Hermes's memory provider. It gives the agent 12 of mem
 ## Tools
 
 The plugin starts one `memhole mcp`, memhole's own tool server, per Hermes process and hands Hermes every tool it
-lists but `memory_forget`, with memhole's own descriptions and inputs. The main agent and its subagents share that
-server.
+lists, with memhole's own descriptions and inputs. Every chat in that process shares the server,
+and each call names its own chat. Hermes builds a `delegate_task` subagent without a memory provider, so a subagent
+gets no memhole tools.
 
 | Tool | What it does |
 |---|---|
@@ -44,9 +45,15 @@ server.
 | `memory_repeats`, `memory_repeats_mark` | What the user keeps asking across chats, and their verdict on each group. |
 | `memory_private` | Marks this Hermes chat, or a stretch of it, private, so it shows only in a private session. |
 | `memory_stats`, `memory_setup`, `memory_config`, `memory_refresh` | What the index holds, what it indexes, every setting, and indexing on demand. |
+| `memory_forget` | Preview and forget the whole chat, a topic or the last few minutes. Requires memhole 1.22.0. |
 
-`memory_forget` is left out: memhole's forget list takes only UUID chat ids, and Hermes names its chats another
-way, so it cannot yet forget a Hermes chat. It works in Claude Code and Antigravity.
+A whole-chat forget hides the current chat, the sessions joined by compression and its delegated tasks.
+A sweep removes the rows and copies memhole finds. The `pre_llm_call` hook blocks later prompts before
+inference. Hermes retains its own copy, including blocked prompts in display metadata. Use `/new` to continue.
+
+For a topic or time window, choose from the visible indexed parts and check the preview. The selected
+parts leave the index. Check for copies in other chats and notes that memhole will also remove.
+The chat stays open and Hermes keeps its messages.
 
 Each call names the Hermes session, so private mode is kept per chat: `memory_private` with `start` or `chat`
 lets that chat see private turns until `end`. The call itself is stored in Hermes's `state.db`, and memhole hides
@@ -91,10 +98,14 @@ what to change.
 - **Off on messaging gateways.** Outside Hermes's `cli`, `tui`, `gui` and `acp` surfaces (a chat platform, a
   fork of a gateway chat, or any surface it does not know), the plugin offers no tools and adds nothing to the
   prompt, because the index holds the machine owner's private coding chats. It still indexes after each turn.
+  Hermes's own CLI runs through its local gateway and passes `cli`, so it counts as local.
 - **Reads outside this plugin.** memhole reads the chat folders of every coding agent it finds on this
   machine (Hermes's `state.db`, `~/.claude/projects`, `~/.codex/sessions` and the like) and any notes folder
   you added with `memhole folders add`. Run `memhole setup` to choose which agents it reads. Its index, config
   and models live in `~/.memhole`.
+- **Reads memhole's config file.** Before each turn the seal reads the forget list in memhole's `config.json`,
+  whose path `memhole config --json` gave once, and blocks the prompt of a chat on it. Any error lets the turn
+  through.
 - **One index for the whole machine.** Every Hermes profile, and every other agent, searches the same index.
   A search from one profile can return chats from another, and from Claude Code or Codex.
 - **Background work.** `memhole mcp` runs until Hermes shuts the provider down, and it holds the search models

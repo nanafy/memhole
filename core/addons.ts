@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { getConfig } from "./config.ts";
 import { renameRetrying } from "./rename.mjs";
 import { useFirstText } from "./use-first.mjs";
+import { FORGET_DESCRIPTION, FORGET_TOOL, PREVIEW_DESCRIPTION, SEALED, forgetChat } from "./addon-forget.mjs";
 
 const MARK = "// Written by memhole hooks add";
 
@@ -24,16 +25,23 @@ const RUN = `function index() {
   return () => ok;
 }`;
 
-const SWEEP_STATE_HELPERS = `const envVal = (name, old) => process.env[name] || process.env[old] || "";
+const CONFIG_HELPERS = `const envVal = (name, old) => process.env[name] || process.env[old] || "";
+
+function memholeHome() {
+  const before = join(homedir(), ".memory-search");
+  return envVal("MEMHOLE_HOME", "MEMORY_SEARCH_HOME") || (existsSync(before) ? before : join(homedir(), ".memhole"));
+}
+
+const configPath = () => envVal("MEMHOLE_CONFIG", "MEMORY_SEARCH_CONFIG") || join(memholeHome(), "config.json");`;
+
+const SWEEP_STATE_HELPERS = `${CONFIG_HELPERS}
 const homePath = (p) => (p === "~" || /^~[\\\\/]/.test(p) ? join(homedir(), p.slice(1)) : p);
 
 function indexPath() {
   const explicit = envVal("MEMHOLE_DB", "MEMORY_DB");
   if (explicit) return explicit;
-  const envHome = envVal("MEMHOLE_HOME", "MEMORY_SEARCH_HOME");
-  const before = join(homedir(), ".memory-search");
-  const home = envHome || (existsSync(before) ? before : join(homedir(), ".memhole"));
-  const cfgPath = envVal("MEMHOLE_CONFIG", "MEMORY_SEARCH_CONFIG") || join(home, "config.json");
+  const home = memholeHome();
+  const cfgPath = configPath();
   try {
     const cfg = JSON.parse(readFileSync(cfgPath, "utf8"));
     if (cfg && typeof cfg === "object" && !Array.isArray(cfg) && typeof cfg.dbPath === "string" && cfg.dbPath) {
@@ -214,17 +222,57 @@ export const ADDONS: Record<"pi" | "opencode" | "antigravity", Addon> = {
     main: "memhole.js",
     files: {
       "memhole.js": `${MARK} opencode; memhole hooks remove opencode deletes it.
-// Dual V1 (server()) + V2 (setup(ctx)) default export: injects memhole's shared memory-first reminder
-// and indexes + syncs when the session goes idle.
+// Dual V1 (server()) + V2 (setup(ctx)) default export: injects memhole's shared memory-first reminder,
+// indexes + syncs when the session goes idle, gives V1 the ${FORGET_TOOL} tool, which forgets the chat it runs in,
+// and refuses every later prompt in a chat memhole forgot.
 import { spawn, spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 
 ${RUN}
+
+${CONFIG_HELPERS}
+
+const forgetChat = ${forgetChat.toString()};
+const SEALED = ${JSON.stringify(SEALED)};
+
+// True when memhole's forget list names the chat. Any error lets the prompt through, as this runs on every prompt.
+function sealed(session) {
+  try {
+    const forget = JSON.parse(readFileSync(configPath(), "utf8")).forget;
+    return typeof session === "string" && Array.isArray(forget) && forget.some((e) => e && e.session === session);
+  } catch { return false; }
+}
+
+// A tool's args are zod schemas, and the zod opencode's tools use comes with @opencode-ai/plugin, which opencode
+// installs in its config folder. Without it there is no forget tool, and the rest still loads.
+async function forgetTool() {
+  let z;
+  try { z = (await import("@opencode-ai/plugin")).tool.schema; } catch { return {}; }
+  return { ${JSON.stringify(FORGET_TOOL)}: {
+    description: ${JSON.stringify(FORGET_DESCRIPTION)},
+    args: {
+      preview: z.boolean().optional().describe(${JSON.stringify(PREVIEW_DESCRIPTION)}),
+      about: z.array(z.string()).optional(), minutes: z.number().int().min(1).optional(), parts: z.array(z.string()).min(1).optional(),
+    },
+    execute: (args, context) => forgetChat(spawn, "opencode", context?.sessionID, args?.preview === true, context?.abort, args),
+  } };
+}
 
 const USE_FIRST = ${JSON.stringify(useFirstText({ whenAvailable: true }))};
 
 export default {
   id: "memhole",
-  server: async () => ({
+  server: async (input) => ({
+    tool: await forgetTool(),
+    // opencode saves the prompt and calls the model only after this hook, so a throw stops both (run on opencode
+    // 1.19.6, 2026-12-19). opencode shows its own generic error, so a toast says why where the TUI runs.
+    "chat.message": async (hook) => {
+      if (!sealed(hook?.sessionID)) return;
+      try { await input?.client?.tui?.showToast?.({ body: { message: SEALED, variant: "warning" } }); } catch {}
+      throw new Error(SEALED);
+    },
     "experimental.chat.system.transform": async (_input, output) => {
       if (!Array.isArray(output?.system)) return;
       if (output.system.some((s) => typeof s === "string" && s.includes(USE_FIRST))) return;

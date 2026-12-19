@@ -3,7 +3,7 @@ import type { Backend } from "./backend.ts";
 import { READERS, REMOVED, type Row } from "./harnesses.ts";
 import { cascadeSummary, chatFiles, chatText, findCascade, runCascade } from "./cascade.ts";
 import { eachLine } from "./forget-cut.ts";
-import { isForgetCall } from "./forget.ts";
+import { NO_CALLER, isForgetCall } from "./forget.ts";
 import { IngestBusyError, acquireIngestLock } from "./ingest-lock.ts";
 import { liveDropDir, recordLiveDrops } from "./live-drop.mjs";
 import { messageText } from "./markers.mjs";
@@ -91,7 +91,7 @@ export function readParts(projectsDir: string, sid: string, gone: Set<string>, a
 
 export function listParts(open: () => Backend, opts: PartsOpts, about: string[] = [], minutes?: number, now = Date.now()): string {
   const chat = thisChat(opts.projectsDir, opts.pid);
-  if ("error" in chat) return `Nothing to list: ${chat.error}. memory_forget works only in a Claude Code window.`;
+  if ("error" in chat) return `Nothing to list: ${chat.error}. ${NO_CALLER}.`;
   const found = readParts(opts.projectsDir, chat.session, open().keysWaiting(), about)
     .filter((p) => (!about.length || p.hit) && (!minutes || p.until >= new Date(now - minutes * 60_000).toISOString()));
   if (!found.length) return "No part of this chat matches. Nothing was forgotten.";
@@ -100,7 +100,7 @@ export function listParts(open: () => Backend, opts: PartsOpts, about: string[] 
     found.map((p) => `- ${p.id} ${p.at.slice(0, 16).replace("T", " ")} "${oneLine(p.said, 100)}"${p.hit ? ` ... "${p.hit}"` : ""}`).join("\n");
 }
 
-async function lockIndex(dbPath: string): Promise<() => void> {
+export async function lockIndex(dbPath: string): Promise<() => void> {
   for (const until = Date.now() + LOCK_WAIT_MS; ;) {
     try { return acquireIngestLock(dbPath, () => {}); }
     catch (e) { if (!(e instanceof IngestBusyError) || Date.now() > until) throw e; }
@@ -110,7 +110,7 @@ async function lockIndex(dbPath: string): Promise<() => void> {
 
 export async function forgetParts(open: () => Backend, opts: PartsOpts, ids: string[], preview: boolean): Promise<string> {
   const chat = thisChat(opts.projectsDir, opts.pid);
-  if ("error" in chat) return `Nothing was forgotten: ${chat.error}. memory_forget works only in a Claude Code window.`;
+  if ("error" in chat) return `Nothing was forgotten: ${chat.error}. ${NO_CALLER}.`;
   const { session } = chat;
   let release = () => {}, be: Backend | undefined;
   try { if (!preview) release = await lockIndex(opts.dbPath); }
