@@ -12,6 +12,7 @@
 <p align="center">
   <a href="https://github.com/nanafy/memhole/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/nanafy/memhole?style=flat&color=FF8F3F"></a>
   <a href="https://www.npmjs.com/package/memhole"><img alt="npm version" src="https://img.shields.io/npm/v/memhole?color=FF8F3F"></a>
+  <a href="#see-mem--sit-back-and-relax"><img alt="mem ✓" src="https://img.shields.io/badge/mem%20%E2%9C%93-167447"></a>
 </p>
 
 <p align="center">

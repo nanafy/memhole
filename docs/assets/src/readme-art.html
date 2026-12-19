@@ -24,6 +24,16 @@
   .banner { position: relative; width: 760px; height: 320px; overflow: hidden; color: var(--fg); }
   .logo { position: absolute; left: 4px; top: 6px; display: flex; align-items: center; gap: 4px; font-weight: 700; font-size: 22px; letter-spacing: -0.04em; }
   .logo i { display: inline-block; width: 10px; height: 20px; background: var(--hot); }
+  .banner .status {
+    margin-left: 10px;
+    padding: 4px 10px;
+    border: 1px solid #55d99066;
+    border-radius: 999px;
+    background: var(--night);
+    color: #55d990;
+    font: 14px/1.1 var(--mono);
+    letter-spacing: normal
+  }
   .kick { position: absolute; left: 4px; top: 104px; font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.14em; color: var(--mut); }
   .banner h1 { position: absolute; left: 2px; top: 128px; margin: 0; width: 470px; font-weight: 600; font-size: 52px; line-height: 1.02; letter-spacing: -0.05em; }
   .banner h1 span { background: var(--hot); color: #0E0D0C; padding: 0 0.08em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
@@ -187,7 +197,7 @@
 
 <section class="shot banner" data-shot="banner" data-themes="light dark">
   <div class="hole"><div class="glow"></div><div class="halo"></div><div class="disc"></div><div class="dust"></div></div>
-  <div class="logo">memhole<i></i></div>
+  <div class="logo">memhole<i></i><span class="status">mem ✓</span></div>
   <div class="kick">SEARCH FOR CLAUDE CODE, CODEX, PI AND OPENCODE</div>
   <h1>Your coding agents' memory, <span>with receipts.</span></h1>
 </section>
