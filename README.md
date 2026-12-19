@@ -136,6 +136,12 @@ It indexes on startup and searches the same local database as your other agents.
 
 On Linux x64, use `ONNXRUNTIME_NODE_INSTALL=skip npm i -g memhole` for the global npm install. See [Features by agent](docs/REFERENCE.md#features-by-agent) for what each client supports and what has been tested.
 
+## See `mem ✓`, sit back and relax
+
+After every reply, your footer switches from `mem: indexing` to `mem ✓` with the time. Once you see the checkmark, that reply is saved. Close the terminal, run `/clear`, or switch agents. No handoff note needed.
+
+<img alt="The footer of Claude Code changes from mem: indexing to mem with a tick and the time, right after the reply." src="docs/assets/clips/saves-itself.gif" width="600">
+
 ## Try this in a fresh chat
 
 > Pick up where we left off. Check the branch against our last chat. Show me the last
@@ -179,7 +185,7 @@ These are real Claude Code and Codex sessions on a demo chat history, sped up. E
 <img alt="The repeats command lists tests and lint before commit, asked in 11 chats, and offers to save it as a rule." src="docs/assets/clips/learns-your-habits.gif" width="600">
 
 <details>
-<summary>More demos (change of plan, session recap, auto-indexing)</summary>
+<summary>More demos (change of plan, session recap)</summary>
 
 <br>
 
@@ -190,10 +196,6 @@ These are real Claude Code and Codex sessions on a demo chat history, sped up. E
 **Pick up a project after a break.** Ask what you finished and what is still left.
 
 <img alt="Asked where did we leave off, it recaps the last session and the next steps." src="docs/assets/clips/new-chat-picks-up.gif" width="600">
-
-**Indexes on its own.** After each reply, the footer shows indexing and then a checkmark. You don't have to do anything.
-
-<img alt="The footer of Claude Code changes from mem: indexing to mem with a tick and the time, right after the reply." src="docs/assets/clips/saves-itself.gif" width="600">
 
 </details>
 
