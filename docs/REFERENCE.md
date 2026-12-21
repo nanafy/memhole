@@ -224,7 +224,8 @@ Code. It does what the shell hooks cannot do:
   word for word.
 - After each turn, it starts a sweep in the background. A `memory_search` or a `memory_timeline` waits only for a sweep that
   still runs or a turn that is not yet swept. The earlier turns of your current session are always
-  searchable. A search never waits for a sweep that already finished.
+  searchable. A search never waits for a sweep that already finished, and waits at most 5 seconds for one
+  that has not: it then searches the index as it is, which can miss the newest turns.
 - The footer shows `mem: indexing` while that sweep runs. It shows `mem ✓ 07:01` when the sweep
   finishes, or `mem: index failed`.
 - `@mem:4211` in a prompt gives the model that hit with the turns around it. `@mem:"some words"`

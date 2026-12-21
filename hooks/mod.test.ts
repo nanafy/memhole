@@ -125,6 +125,21 @@ test('a search after a turn waits for its refresh', async ($, on) => {
   expect(log).toEqual(['sweep', 'search ran'])
 })
 
+test('a search stops waiting for a slow sweep, and the next search does not wait for it again', async ($, on) => {
+  const clock = mock.clock(on)
+  const { log, finish } = server(on)
+  await $.turn.complete(TURN)
+  const searched = $.tool.call({ tool: TOOL('memory_search'), query: 'x' })
+  await clock.advance(4_999)
+  expect(log).toEqual(['sweep'])
+  await clock.advance(1)
+  await searched
+  expect(log).toEqual(['sweep', 'search ran'])
+  await $.tool.call({ tool: TOOL('memory_timeline'), queries: ['x'] })
+  expect(log).toEqual(['sweep', 'search ran', 'search ran'])
+  finish()
+})
+
 test('a search with nothing new does not refresh', async ($, on) => {
   const { log } = server(on)
   await $.tool.call({ tool: TOOL('memory_search'), query: 'x' })

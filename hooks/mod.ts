@@ -38,6 +38,7 @@ const CHECKPOINT_SKILL = /^(memhole:)?checkpoint$/
 
 let isStale = false
 let refreshing: Promise<unknown> | undefined
+let outwaited: Promise<unknown> | undefined
 let label: string | undefined
 
 function setLabel($: EngineInterface, text: string) {
@@ -48,6 +49,7 @@ function setLabel($: EngineInterface, text: string) {
 const STILL_RUNNING = 75
 const INSTALLING = 3
 const RETRY_MS = 30_000
+const SEARCH_WAIT_MS = 5_000
 
 function reason(ran: { stdout: string; stderr: string; exitCode: number | null }): string {
   try {
@@ -88,6 +90,18 @@ function refresh($: EngineInterface): Promise<unknown> {
     })
   refreshing = sweep
   return sweep
+}
+
+// A sweep can wait behind other sessions' sweeps for minutes, so a search gives it a few seconds and
+// then reads the index as it is. Later searches do not wait for that same sweep again.
+async function freshEnough($: EngineInterface): Promise<void> {
+  const sweep = refresh($)
+  if (sweep === outwaited) return
+  const isDone = await Promise.race([
+    sweep.then(() => true),
+    new Promise<boolean>(done => $.clock.after(SEARCH_WAIT_MS, () => done(false))),
+  ])
+  if (!isDone) outwaited = sweep
 }
 
 export function handles(text: string): Handle[] {
@@ -237,7 +251,7 @@ export const register: Register = on => {
   })
 
   on('tool.call', { tool: SEARCH_TOOLS }, async ($, e, next) => {
-    if (isStale || refreshing) await refresh($)
+    if (isStale || refreshing) await freshEnough($)
     return next(e)
   })
 
