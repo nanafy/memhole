@@ -23,6 +23,8 @@ ok(image === `ghcr.io/nanafy/memhole-server:${pkg.version}`, `deploy/compose.yam
 const pushed = [...readFileSync(join(root, ".github", "workflows", "docker.yml"), "utf8").matchAll(/ghcr\.io\/nanafy\/([\w-]+):/g)].map((m) => m[1]);
 ok(pushed.length > 0 && pushed.every((n) => n === "memhole-server"), `the docker workflow builds and pushes the image compose runs (${[...new Set(pushed)]})`);
 ok(readFileSync(join(root, "docs", "REFERENCE.md"), "utf8").includes(`--branch v${pkg.version} `), `docs/REFERENCE.md "Run the server with Docker" clones v${pkg.version}`);
+const iconBytes = readFileSync(join(root, codex.interface.composerIcon)).length;
+ok(iconBytes <= 50 * 1024, `the plugin icon is at most 50 KB (${iconBytes} bytes)`);
 
 const server = json("server.json");
 const npmEntry = server.packages?.[0] ?? {};

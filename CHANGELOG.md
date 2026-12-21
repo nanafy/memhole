@@ -3,6 +3,10 @@
 What changed in each release of memhole (mem before 1.7.0), newest first. Each release tag publishes
 its section here as the GitHub release notes.
 
+## 1.22.1 (2026-12-21)
+
+- **A smaller plugin icon.** It is 44 KB instead of 172 KB at the same 1024 px, so it fits the 50 KB limit of the community Codex plugin list.
+
 ## 1.22.0 (2026-12-19)
 
 - **Forget a chat in all six agents.** Ask Claude Code, Antigravity, Codex or Hermes to use `memory_forget`. The pi and opencode V1 add-ons provide `memhole_forget`. Update the add-ons with `memhole hooks sync` and restart the agent. The preview shows what will go. After confirmation the chat leaves search immediately, and memhole stops storing its turns. (#639, #640, #641)
