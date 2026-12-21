@@ -50,9 +50,9 @@ function mark(at, sizes) {
 const AGES_AGO = () => Date.now() - 20 * 60 * 1000;
 const requests = () => (existsSync(REQUESTS) ? readFileSync(REQUESTS, "utf8").split("\n").filter(Boolean).length : 0);
 
-function run(payload, { root = ROOT } = {}) {
+function run(payload, { root = ROOT, env = {} } = {}) {
   const before = requests();
-  const r = spawnSync(process.execPath, [hookOf(root)], { input: JSON.stringify(payload), encoding: "utf8" });
+  const r = spawnSync(process.execPath, [hookOf(root)], { input: JSON.stringify(payload), encoding: "utf8", env: { ...process.env, ...env } });
   return { code: r.status, stdout: r.stdout || "", asked: requests() - before };
 }
 
@@ -93,6 +93,14 @@ expect("and neither does another window", run({ session_id: "other-window", tran
 mark(AGES_AGO(), { s6: 10, "other-window": 10 });
 expect("once the clock runs out, the next window through asks",
   run({ session_id: "other-window", transcript_path: transcript(1300) }).asked, 1);
+
+console.log("\n== sweepIntervalMinutes configures the clock ==");
+{
+  mark(Date.now(), { s7: 10 });
+  expect("interval 0 sweeps immediately when transcript grew", run({ session_id: "s7", transcript_path: transcript(900) }, { env: { MEMHOLE_SWEEP_INTERVAL_MIN: "0" } }).asked, 1);
+  mark(AGES_AGO(), { s8: 10 });
+  expect("interval 60 stays quiet after 20 minutes", run({ session_id: "s8", transcript_path: transcript(900) }, { env: { MEMHOLE_SWEEP_INTERVAL_MIN: "60" } }).asked, 0);
+}
 
 console.log("\n== fail-silent behaviour ==");
 const r7 = spawnSync(process.execPath, [HOOK], { input: "not json at all", encoding: "utf8" });

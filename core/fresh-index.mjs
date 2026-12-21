@@ -2,8 +2,13 @@ import { readFileSync, existsSync, mkdirSync, writeFileSync, statSync } from "no
 import { join, dirname, isAbsolute } from "node:path";
 import { tmpdir } from "node:os";
 import { requestSweep } from "./sweep-queue.mjs";
+import { resolveSetting } from "./user-config.mjs";
 
-const INTERVAL_MS = 10 * 60 * 1000;
+function intervalMs() {
+  const raw = resolveSetting("sweepIntervalMinutes", "MEMHOLE_SWEEP_INTERVAL_MIN", 10).value;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 0 && n <= 1440 ? n * 60 * 1000 : 10 * 60 * 1000;
+}
 const named = process.env.FRESH_INDEX_MARKS;
 const MARK_FILE = join(named && isAbsolute(named) ? named : tmpdir(), "fresh-index", "sweeps.json");
 
@@ -21,7 +26,7 @@ try {
   if (!mark.sizes || typeof mark.sizes !== "object") mark.sizes = {};
 
   const size = statSync(tpath).size;
-  if (Date.now() - (mark.at || 0) < INTERVAL_MS) process.exit(0);
+  if (Date.now() - (mark.at || 0) < intervalMs()) process.exit(0);
   if (size <= (mark.sizes[id] || 0)) process.exit(0);
 
   mark.at = Date.now();

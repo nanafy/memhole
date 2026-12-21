@@ -318,6 +318,12 @@ const hook = (event: string, prompt = "") => spawnSync(process.execPath, ["hook.
 const stopOut = hook("stop");
 const stopRan = await ran();
 ok(stopOut === "{}" && stopRan.join() === "index", `when agy stops it runs memhole index and answers {} (${stopRan.join() || "nothing ran"}, ${stopOut})`);
+const throttledDb = join(work, "throttled.db");
+writeFileSync(throttledDb + ".sweep-request", `${Date.now()}:recent\n`);
+const stopThrottled = spawnSync(process.execPath, ["hook.mjs", "stop"], { cwd: agyDir, input: "{}", encoding: "utf8", env: { ...hookEnv, MEMHOLE_DB: throttledDb, MEMHOLE_SWEEP_INTERVAL_MIN: "10" } }).stdout;
+ok(stopThrottled === "{}" && (await ran()).length === 0, "when agy stops within sweepIntervalMinutes of a recent sweep it skips memhole index");
+const stopForced = spawnSync(process.execPath, ["hook.mjs", "stop"], { cwd: agyDir, input: "{}", encoding: "utf8", env: { ...hookEnv, MEMHOLE_DB: throttledDb, MEMHOLE_SWEEP_INTERVAL_MIN: "0" } }).stdout;
+ok(stopForced === "{}" && (await ran()).join() === "index", "MEMHOLE_SWEEP_INTERVAL_MIN=0 lets agy stop sweep immediately");
 const startOut = JSON.parse(hook("start"));
 const startRan = await ran();
 ok(startRan.join() === "recap" && /^memhole, from earlier chats in this folder:\nstub output$/.test(startOut.injectSteps?.[0]?.systemMessage?.systemMessage ?? ""),

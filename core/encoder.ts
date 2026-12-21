@@ -1,9 +1,10 @@
 import { AutoModel, AutoTokenizer, AutoModelForSequenceClassification, Tensor, env } from "@huggingface/transformers";
 import { existsSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import { dirname, join } from "node:path";
 import { EMBED, RERANK, onnxWeightPath, onnxTokenizerPath } from "./models.ts";
 import { getConfig } from "./config.ts";
-import { settingFlag } from "./settings.ts";
+import { settingFlag, settingNumber } from "./settings.ts";
 import { ensureRewritten, REWRITTEN_FILE_NAME } from "./onnx-rewrite.ts";
 
 const primeCache = () => { env.cacheDir = getConfig().onnxCacheDir; };
@@ -42,6 +43,11 @@ const SESSION_OPTS = { enableCpuMemArena: SEARCH_FAST, enableMemPattern: SEARCH_
 const RERANK_OPTS = { enableCpuMemArena: true, enableMemPattern: true };
 const DOC_BATCH = 16;
 
+export function onnxIntraOpThreads(configured = settingNumber("embedThreads", 0), cores = availableParallelism()): number {
+  if (configured > 0) return configured;
+  return Math.max(1, Math.min(4, Math.floor(cores / 2)));
+}
+
 type Tokenizer = Awaited<ReturnType<typeof AutoTokenizer.from_pretrained>>;
 type Model = Awaited<ReturnType<typeof AutoModel.from_pretrained>>;
 type Classifier = Awaited<ReturnType<typeof AutoModelForSequenceClassification.from_pretrained>>;
@@ -70,7 +76,8 @@ export class OnnxEncoder implements Encoder {
       primeCache();
       const tok = await AutoTokenizer.from_pretrained(tokenizerSource(EMBED.onnxId, EMBED.revision), loadOpts(EMBED.onnxId, EMBED.onnxDtype, EMBED.revision));
       const model = await AutoModel.from_pretrained(EMBED.onnxId, {
-        ...loadOpts(EMBED.onnxId, EMBED.onnxDtype, EMBED.revision), dtype: EMBED.onnxDtype, session_options: SESSION_OPTS,
+        ...loadOpts(EMBED.onnxId, EMBED.onnxDtype, EMBED.revision), dtype: EMBED.onnxDtype,
+        session_options: { ...SESSION_OPTS, intraOpNumThreads: onnxIntraOpThreads() },
         ...(EMBED.onnxDtype === "q8" ? rewritten(EMBED.onnxId, EMBED.revision) : {}),
       });
       this.emb = { tok, model };

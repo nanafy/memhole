@@ -81,6 +81,17 @@ ${RUN}
 
 ${SWEEP_STATE_HELPERS}
 
+function sweepIntervalMs() {
+  const env = envVal("MEMHOLE_SWEEP_INTERVAL_MIN", "");
+  let raw = env || undefined;
+  if (raw === undefined) {
+    try { raw = JSON.parse(readFileSync(configPath(), "utf8")).sweepIntervalMinutes; } catch {}
+  }
+  if (raw === undefined || raw === null) return 0;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 0 && n <= 1440 ? n * 60 * 1000 : 0;
+}
+
 // agy redraws statusLine on state transitions (working -> idle), not on an idle timer. Waiting briefly lets fast
 // sweeps write .sweep-done before Stop returns, staying well under hooks.json's 10s Stop timeout.
 async function waitBrief(db, prevReq, startedAt, launched) {
@@ -190,9 +201,13 @@ try {
     try { turn(chatOf(JSON.parse(input || "{}")), false); } catch {}
     const db = indexPath();
     const prevReq = lastLine(db + ".sweep-request");
-    const startedAt = Date.now();
-    const launched = index();
-    await waitBrief(db, prevReq, startedAt, launched);
+    const lastReqAt = Number(prevReq.split(":")[0]) || 0;
+    const minGap = sweepIntervalMs();
+    if (!(minGap > 0 && lastReqAt > 0 && Date.now() - lastReqAt < minGap)) {
+      const startedAt = Date.now();
+      const launched = index();
+      await waitBrief(db, prevReq, startedAt, launched);
+    }
   }
 } catch {}
 process.stdout.write(JSON.stringify(out));
