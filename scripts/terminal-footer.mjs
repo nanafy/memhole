@@ -128,6 +128,18 @@ function quotas(data,agy){
   percent:Math.min(100,Math.max(0,(1-Number(q.remaining_fraction))*100)),reset:q.reset_time,seconds:q.reset_in_seconds}));
 }
 
+const CLAUDE_MARGIN=33000;
+function compactPoint(agy,{total_input_tokens:used,context_window_size:size,used_percentage:percent}){
+ if(!(used>0&&size>0&&percent>0))return null;
+ const measured=100*used/percent;
+ const sizes=agy?[]:[size,...[1e5,5e4,1e4].map(step=>Math.round(measured/step)*step)];
+ const window=sizes.find(n=>Math.round(100*used/n)===percent)??measured;
+ if(window>=size-1)return null;
+ if(agy)return window;
+ const early=Number(process.env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE);
+ return Math.min(window-CLAUDE_MARGIN,early>=1&&early<=100?window*early/100:Infinity);
+}
+
 function saveLimits(dir,agy,limits){
  const prefix=agy?'agy-':'';
  const log=join(dir,prefix+'limits-log.csv'),lastFile=join(dir,'.'+prefix+'limits-last.json');
@@ -177,6 +189,7 @@ export async function terminalFooter(agent){
  const init=title||firstPrompt(data.transcript_path).split(/(?<=[.!?])\s/)[0]||data.conversation_title;
  const said=live?.said||(agy?lastSaid(data.transcript_path):'');
  const doing=data.agent_state!=='idle'&&Date.now()-live?.at<300000?live.what:'';
- const rows=footer({context:data.context_window??{},quotas:quotas(data,agy),width,said,doing,init,memory:agy?undefined:null});
+ const context=data.context_window??{};
+ const rows=footer({context,compactAt:compactPoint(agy,context),quotas:quotas(data,agy),width,said,doing,init,memory:agy?undefined:null});
  for(const row of rows)console.log(ansi(row,width));
 }

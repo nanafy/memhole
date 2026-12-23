@@ -7,7 +7,7 @@ import {sweepPaths} from '../core/sweep-queue.mjs';
 
 const dir=mkdtempSync(join(tmpdir(),'footer-'));
 const db=join(dir,'memory.db'), paths=sweepPaths(db);
-const state={thread:{name:'Example',usage:{context:{used_tokens:3,context_window_size:4}}},
+const state={thread:{name:'Example',usage:{context:{used_tokens:3,context_window_size:4,used_percentage:92}}},
  account:{rate_limits:[{limit_id:'codex',primary_limit:{used_percent:10},secondary_limit:{used_percent:40}}]}};
 function check(root,expected){
  const manifest=JSON.parse(readFileSync(join(root,'.codex-plugin/plugin.json')));
@@ -36,23 +36,37 @@ function check(root,expected){
  return top.children.slice(0,3).map(flat).join('   ');
 }
 
-function terminal(agent,width=120){
- const data={context_window:{total_input_tokens:3,context_window_size:4},terminal_width:width,
+function terminal(agent,width=120,context={total_input_tokens:3,context_window_size:4,used_percentage:75},early=''){
+ const data={context_window:context,terminal_width:width,
   quota:{gemini_5h:{remaining_fraction:0.9},gemini_weekly:{remaining_fraction:0.6}},
   rate_limits:{five_hour:{used_percentage:10},seven_day:{used_percentage:40}}};
  const run=spawnSync(process.execPath,['--input-type=module','-e',
   "import {terminalFooter} from './dist/terminal-footer.mjs'; await terminalFooter("+JSON.stringify(agent)+")"],
-  {input:JSON.stringify(data),encoding:'utf8',env:{...process.env,MEMHOLE_DB:db,CLAUDE_CONFIG_DIR:dir,AGY_STATUSLINE_DIR:dir}});
+  {input:JSON.stringify(data),encoding:'utf8',env:{...process.env,MEMHOLE_DB:db,CLAUDE_CONFIG_DIR:dir,AGY_STATUSLINE_DIR:dir,CLAUDE_AUTOCOMPACT_PCT_OVERRIDE:early}});
  assert.equal(run.status,0,run.stderr);
  return run.stdout.replace(/\x1b\[[0-9;]*m/g,'').trimEnd();
 }
 
 try{
- const bars=check('.',null);
+ const codex=check('.',null),bars=codex.replace('\u2502','');
+ assert.equal(codex.indexOf('\u2502'),4+13);
  assert.equal(terminal('claude'),bars);
  assert.equal(terminal('agy'),bars);
  assert.match(bars,/3\/4 75%.*5h .*10%.*7d .*40%/);
  assert.ok(terminal('claude',20).length<=20);
+ const ctx=(agent,used,size,percent,early)=>terminal(agent,120,{total_input_tokens:used,context_window_size:size,used_percentage:percent},early).split('   ')[0];
+ assert.equal(ctx('claude',504787,1e6,84),'ctx \u25b0\u25b0\u25b0\u25b0\u25b0\u25b0\u25b0\u25b1\u2502\u25b1\u25b1\u25b1\u25b1\u25b1\u25b1 504.8k/1M 50%');
+ assert.equal(ctx('agy',310492,1048576,60.64296875),'ctx \u25b0\u25b0\u25b0\u25b0\u25b1\u25b1\u25b1\u2502\u25b1\u25b1\u25b1\u25b1\u25b1\u25b1\u25b1 310.5k/1M 30%');
+ for(const [agent,early,cell] of [['claude','50',4],['claude','99',8],['claude','500',8],['agy','50',8]])
+  assert.equal(ctx(agent,3e5,1e6,50,early).indexOf('\u2502')-4,cell,agent+' '+early);
+ const line=(used,window)=>ctx('claude',used,1e6,Math.round(100*used/window)).indexOf('\u2502')-4;
+ for(const [window,cell] of [[6e5,8],[4e5,5],[35e4,4]])
+  for(let used=4e4;used<window;used+=37e3)assert.equal(line(used,window),cell,used+' of '+window);
+ for(const agent of ['claude','agy']){
+  assert.equal(ctx(agent,5e5,1e6,50),'ctx '+'\u25b0'.repeat(7)+'\u25b1'.repeat(7)+' 500k/1M 50%');
+  assert.equal(ctx(agent,5e5,0,83),'ctx '+'\u25b0'.repeat(12)+'\u25b1'.repeat(2)+' 83%');
+  assert.equal(ctx(agent,0,1e6,0),'ctx '+'\u25b1'.repeat(14)+' 0/1M 0%');
+ }
  writeFileSync(paths.done,'');
  check('codex/plugin',null);
  writeFileSync(paths.request,'one\ntwo\n');

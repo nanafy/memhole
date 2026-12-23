@@ -1,6 +1,6 @@
 {
   "name": "memhole",
-  "version": "1.25.0",
+  "version": "1.25.1",
   "description": "Search your coding-agent chats locally by meaning and keyword. Includes shared memory tools, skills for setup, private chats, checkpoints, repeats and search, plus Codex hooks that keep indexing as you chat.",
   "author": {
     "name": "nanafy"

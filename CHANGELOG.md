@@ -3,6 +3,11 @@
 What changed in each release of memhole (mem before 1.7.0), newest first. Each release tag publishes
 its section here as the GitHub release notes.
 
+## 1.25.1 (2026-12-23)
+
+- **The context bar fills by the full window again.** Claude Code and Antigravity now report context use as a share of their auto-compact window, so 552k of 1M drew as 92% full. The bar divides the two numbers it shows, so that is now 55%. (#671)
+- **A thin line in the context bar shows where the chat compacts by itself.** In Claude Code and Antigravity it follows your auto-compact window, and it is left out when that window is the full one. In Codex it sits at the default, 90% of the model's window. (#671)
+
 ## 1.25.0 (2026-12-23)
 
 - **A search on a project now finds the chats started inside its worktrees.** A chat started in a worktree or a folder such as `.out` is stored under a name of its own, so a search on the project skipped it without saying so. `memory_search`, `memory_timeline` and `memory_about` now include those folders, and never those of a private project. A subfolder with a plain name is still a project of its own. (#668)

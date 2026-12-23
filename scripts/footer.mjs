@@ -35,11 +35,16 @@ function short(n) {
   return String(n);
 }
 
-function bar(label,percent,cells,extra='',clock=''){
+function bar(label,percent,cells,extra='',clock='',mark=null){
  const x=Math.round(percent??0);
- const filled=Math.max(0,Math.min(cells,Math.round(cells*x/100)));
+ const at=n=>Math.max(0,Math.min(cells,Math.round(cells*n/100)));
+ const filled=at(x),cut=mark==null?cells:at(mark);
  const tone=['green','lime','yellow','orange','red'][[35,55,75,90].filter(v=>x>=v).length];
- const parts=[['label',label+' '],[tone,'\u25b0'.repeat(filled)],['track','\u25b1'.repeat(cells-filled)],
+ const run=(from,to)=>{
+  const full=Math.max(from,Math.min(to,filled));
+  return [[tone,'\u25b0'.repeat(full-from)],['track','\u25b1'.repeat(to-full)]];
+ };
+ const parts=[['label',label+' '],...run(0,cut),...(mark==null?[]:[['value','\u2502'],...run(cut,cells)]),
   ['value',percent==null?' \u2014':' '+extra+x+'%']];
  if(clock)parts.push(['soft',' '+clock]);
  return parts;
@@ -54,11 +59,12 @@ const length=field=>field.reduce((n,[,value])=>n+value.length,0);
 export const gap=3;
 const clean=s=>String(s??'').replace(/[\x00-\x1f\x7f-\x9f]/g,' ').replace(/\s+/g,' ').trim();
 
-export function footer({context={},quotas=[],memory=memoryField(),width=Infinity,said,doing,init}){
+export function footer({context={},compactAt=null,quotas=[],memory=memoryField(),width=Infinity,said,doing,init}){
  const used=context.used_tokens??context.total_input_tokens,size=context.context_window_size;
  const known=size>0&&used!=null;
- const pct=context.used_percentage??(known?100*used/size:null);
- const ctx=(cells,details=true)=>bar('ctx',pct,cells,details&&known?short(used)+'/'+short(size)+' ':'');
+ const pct=known?100*used/size:context.used_percentage;
+ const mark=known&&compactAt!=null?100*compactAt/size:null;
+ const ctx=(cells,details=true)=>bar('ctx',pct,cells,details&&known?short(used)+'/'+short(size)+' ':'','',mark);
  const limits=quotas.map(q=>bar(q.label,q.percent,10,'',until(q.reset,q.seconds)));
  const compact=limits.map(field=>field.filter(([tone])=>tone!=='soft'));
  let top;

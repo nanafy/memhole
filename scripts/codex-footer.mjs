@@ -13,8 +13,10 @@ function duration(minutes){
  return minutes%60===0?minutes/60+'h':minutes+'m';
 }
 
+const CODEX_COMPACTS=90/95;
 function render(state){
  const thread=state?.thread??{};
+ const context=thread.usage?.context??{};
  const limits=state?.account?.rate_limits??[];
  const limit=limits.find(item=>item.limit_id==='codex')??limits[0];
  const quotas=[];
@@ -23,7 +25,7 @@ function render(state){
    percent:window.used_percent,reset:window.resets_at});
  }
  const doing=thread.agent?.state;
- const rows=footer({context:thread.usage?.context??{},quotas,doing:doing==='ready'?'':doing,init:thread.name});
+ const rows=footer({context,compactAt:context.context_window_size*CODEX_COMPACTS,quotas,doing:doing==='ready'?'':doing,init:thread.name});
  const text=(color,...children)=>({type:'text',props:{color,preserveWhitespace:true},children});
  return {type:'col',props:{gap:0},children:rows.map(row=>({
   type:'row',props:{gap,rowGap:0,wrap:'wrap'},

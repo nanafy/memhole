@@ -338,7 +338,11 @@ tui_extensions_statusline = true
 status_line_provider = { server = "memhole-footer", tool = "statusline" }
 ```
 
-Context and account limits appear on the left. The memory indicator sits
+Context and account limits appear on the left. The context bar fills by
+tokens used out of the full window, and the thin line in it marks where
+Codex compacts by default, 90% of the model's window. A lower
+`model_auto_compact_token_limit` does not move the line, because Codex
+does not send it. The memory indicator sits
 on the right when space permits. It appears after the first index request.
 Yellow means pending or indexing, red means the latest request failed,
 and green shows the local time of the last completed sweep. Activity and
@@ -958,7 +962,7 @@ the HTTPS certificate by itself. You need a server with Docker and its compose p
 points at it, and ports 80 and 443 open to the internet, which Caddy needs to get the certificate.
 
 ```bash
-git clone --depth 1 --branch v1.25.0 https://github.com/nanafy/memhole
+git clone --depth 1 --branch v1.25.1 https://github.com/nanafy/memhole
 cd memhole/deploy
 echo "DOMAIN=sync.example.com" > .env
 mkdir backups && sudo chown 1000:1000 backups    # the server runs as UID 1000
