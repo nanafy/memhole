@@ -36,7 +36,19 @@ export const wellFormed = (s: string) =>
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export async function embedBatch(texts: string[], cap = MAX_CHARS, netTries = 0): Promise<number[][]> {
+const REQUEST = 64, IN_FLIGHT = 4;
+
+export async function embedBatch(texts: string[]): Promise<number[][]> {
+  const out: number[][][] = [];
+  let next = 0;
+  const lane = async () => {
+    while (next * REQUEST < texts.length) { const i = next++; out[i] = await request(texts.slice(i * REQUEST, (i + 1) * REQUEST)); }
+  };
+  await Promise.all(Array.from({ length: IN_FLIGHT }, lane));
+  return out.flat();
+}
+
+async function request(texts: string[], cap = MAX_CHARS, netTries = 0): Promise<number[][]> {
   let res: Response;
   try {
     res = await fetch(embedUrl(), {
@@ -48,7 +60,7 @@ export async function embedBatch(texts: string[], cap = MAX_CHARS, netTries = 0)
     if (netTries < 30) {
       if (netTries === 0) process.stdout.write(`\n  [embed server unreachable — waiting for it to come back...]`);
       await sleep(4000);
-      return embedBatch(texts, cap, netTries + 1);
+      return request(texts, cap, netTries + 1);
     }
     throw new Error(`embed server unreachable after retries: ${(e as Error).message}`);
   }
@@ -57,11 +69,11 @@ export async function embedBatch(texts: string[], cap = MAX_CHARS, netTries = 0)
     if (res.status === 500 && /too large to process/.test(body)) {
       if (texts.length > 1) {
         const mid = Math.ceil(texts.length / 2);
-        return [...await embedBatch(texts.slice(0, mid), cap, netTries), ...await embedBatch(texts.slice(mid), cap, netTries)];
+        return [...await request(texts.slice(0, mid), cap, netTries), ...await request(texts.slice(mid), cap, netTries)];
       }
-      if (cap > 500) return embedBatch(texts, Math.floor(cap / 2), netTries);
+      if (cap > 500) return request(texts, Math.floor(cap / 2), netTries);
     }
-    if (res.status >= 500 && netTries < 30) { await sleep(4000); return embedBatch(texts, cap, netTries + 1); }
+    if (res.status >= 500 && netTries < 30) { await sleep(4000); return request(texts, cap, netTries + 1); }
     throw new Error(`embed server ${res.status}: ${body}`);
   }
   const json = await res.json() as { data: { embedding: number[] }[] };
@@ -247,7 +259,9 @@ export type IngestOpts = {
   encoder?: Encoder;
   before?: IngestStep;
   after?: IngestStep;
+  sentenceMs?: number;
 };
+const SENTENCE_MS = 60_000;
 export type IngestStep = (backend: ReturnType<typeof makeBackend>, log: (s: string) => void) => Promise<unknown>;
 
 const READ_AHEAD_CHARS = 64 * 1024 * 1024;
@@ -635,6 +649,7 @@ export async function runIngest(opts: IngestOpts = {}): Promise<IngestResult> {
     await step(opts.after);
     await step(() => repairCodexRows(cfg.dbPath, async (t, job) => embedInSlices(await pickEmbedder(job), t), log).then(() => {}));
     const backlogEmbedded = await embedBacklog(backend, pickEmbedder, log);
+    await step(() => backend.fillSentences(async (t, job) => embedInSlices(await pickEmbedder(job), t), opts.sentenceMs ?? SENTENCE_MS, log));
     return { found: writer.found, written: writer.written, memReconciled, orphansPurged, files: plan.files.length, unchanged: read.unchanged, toolsEmbedded, toolsAgedOut, backlogEmbedded };
   } finally {
     stopPdfReader();

@@ -1,6 +1,6 @@
 # memhole: read this first (you are the operator)
 
-You are an AI coding agent (Claude Code, Codex, Antigravity, pi or opencode) running on this machine. This package gives you a **local, offline memory** of your
+You are an AI coding agent (Claude Code, Codex, Antigravity, Hermes, pi or opencode) running on this machine. This package gives you a **local, offline memory** of your
 past sessions across supported agents, exposed as MCP tools. It indexes transcripts on disk and serves
 hybrid search (dense embeddings + BM25, RRF-fused, cross-encoder reranked). No LLM runs at index time;
 search runs on CPU in-process. The full design is in `README.md` and `BENCHMARKS.md`; the wiring is in `SETUP.md` beside this file. This

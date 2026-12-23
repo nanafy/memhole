@@ -15,7 +15,8 @@ import { SqliteBackend } from "../core/backend.ts";
 import { resolveProjectKeys, REPO_ROOTS } from "../core/projects.ts";
 import { about } from "../core/about.ts";
 import { checkTool, rerankTool, searchTool, zoomManyTool, zoomTool } from "../core/tools.ts";
-import { excerpt, interleave, renderTimeline, timelineTool } from "../core/timeline.ts";
+import { excerpt } from "../core/excerpt.ts";
+import { interleave, renderTimeline, timelineTool } from "../core/timeline.ts";
 import { leanReply } from "../core/lean-reply.ts";
 import { DEEP_DIRECTIVE } from "../core/deep-directive.ts";
 import { fakeEmbed, fakeEncoder } from "./fixture/fake-encoder.mjs";
@@ -579,6 +580,10 @@ check("L1", under.index?.total === 1 && under.index.rows[0]?.text.includes("my_f
   check("R2", passages.length >= 2 && scored === passages.at(-1) && scored !== passages[0] && !("error" in deep) && deep.results[0]?.id === longId,
     `the long note (${passages.length} passages) was scored on passage ${passages.indexOf(scored ?? "") + 1}, the one the question quotes`);
 
+  const found = await searchTool(be, { query: passages.at(-1)!, depth: "normal" }, {}, fakeEncoder);
+  const shown = [Array.isArray(found) ? found.find((h) => h.id === longId)?.text : undefined, "error" in deep ? undefined : deep.results[0]?.text];
+  check("R4", shown.every((t) => t?.startsWith("…") && t.includes(passages.at(-1)!.slice(0, 200))), `the long note shows its matching passage: ${shown.map((t) => t?.slice(0, 40)).join(" | ")}`);
+
   const down = await rerankTool(be, { query: "alpha", ids: ids.slice(0, 4) }, {}, { ...fakeEncoder, rerank: async () => null });
   const tooMany = await rerankTool(be, { query: "alpha", ids: Array.from({ length: 121 }, (_, i) => i + 1) }, {}, fakeEncoder);
   check("R3", !("error" in down) && !!down.note && down.results.map((h) => h.id).join() === [...new Set(ids.slice(0, 4))].join() && "error" in tooMany,
@@ -602,10 +607,10 @@ check("L1", under.index?.total === 1 && under.index.rows[0]?.text.includes("my_f
   const lost = await timelineTool(be, { queries: ["x"], project: "totally-not-a-real-project-zzz" }, {}, fakeEncoder);
   check("TL3", "error" in neither && "error" in both && "known_keys" in lost, "neither or both of queries and chat -> error; an unknown project names the known ones");
 
-  const whole = "we proposed A  but cancelled it on Friday";
-  const cuts = [excerpt(whole, undefined, 99), excerpt(whole, "proposed A", 99), excerpt(whole, undefined, 11), excerpt(whole, "not in it", 99)];
-  check("TL5", cuts.join("|") === "we proposed A but cancelled it on Friday|…proposed A but cancelled it on Friday|we proposed…|…not in it…",
-    `a line goes on past its matching passage, and marks each side that is cut: ${cuts.join(" | ")}`);
+  const whole = "we proposed A but cancelled it on Friday";
+  const cuts = [excerpt(whole, undefined, 99), excerpt(whole, "proposed A", 11), excerpt(whole, undefined, 11), excerpt(whole, "not in it", 99), excerpt(whole, "Friday", 22)];
+  check("TL5", cuts.join("|") === "we proposed A but cancelled it on Friday|…proposed A …|we proposed…|…not in it…|…cancelled it on Friday",
+    `a text goes on from its matching passage, starts sooner when the message ends first, and marks each side that is cut: ${cuts.join(" | ")}`);
 
   const many = zoomManyTool(be, { ids: [parentIds[2], parentIds[3], parentIds[2], 987654321] });
   check("TL4", !("error" in many) && many.opened.map((o) => o.id).join() === `${parentIds[2]},${parentIds[3]}` && many.opened.every((o) => o.turns.length === 1) && many.not_found.join() === "987654321",

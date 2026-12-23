@@ -1,4 +1,4 @@
-"""Cut the README clip from real terminal recordings: a headline on top, the real screen under it, a camera that
+"""Cut a film from real terminal recordings, as MP4 and GIF: a headline on top, the real screen under it, a camera that
 moves in on the proof, and a ring round it.  python clip.py <work folder> <out.mp4> <out.gif>
 The work folder holds, for each take the edit below names (the casts stay out of git):
   fr-<take>/%05d.png   render-cast.py <take>.cast <take>.mp4 --fps 12 --max-gap 100 --hold 1 --font 26 --scale 2,

@@ -38,7 +38,7 @@ README, word for word.
   `memory_search({query: "what did you recommend for backups?", depth: "whole"})`.
   This mode searches transcripts once. Omit `source` and `sort`. Project, agent and time filters still apply.
   By default, memhole starts with 32 ranked matches and also considers user messages
-  the same search found by meaning. If you set `k`, it starts with just that many ranked
+  the same search found by meaning. If you set `k`, it starts with only that many ranked
   matches and skips the extra semantic matches. The reply favors what you
   said, with extra room for previous answers when the question asks about advice in English.
   It adds nearby user messages within two visible turns and sorts the selection by time.
@@ -113,13 +113,21 @@ An empty result leaves the draft unverified.
 
 ## How retrieval works
 
-The search runs in five steps:
+The search runs in six steps:
 
-1. Dense search: EmbeddingGemma-300M finds nearest neighbours with sqlite-vec.
-2. Sparse search: BM25 through FTS5.
-3. Each of the two lists collapses to a pool of distinct parent documents.
+1. Sentence search: EmbeddingGemma-300M turns the question into a vector, and an exact scan finds the
+   sentences nearest it. Each sentence of a chat or note is stored as 96 bytes, one bit per dimension.
+2. Keyword search: BM25 through FTS5.
+3. Each of the two lists collapses to a pool of distinct messages.
 4. RRF merges the two pools.
-5. A small cross-encoder (`jina-reranker-v1-tiny`) reorders the merged list.
+5. A small cross-encoder (`jina-reranker-v1-tiny`) reads the 400 characters around the best sentence of the
+   first 60 messages. Its order counts as a third list beside the other two.
+6. A long message shows its sentences nearest the question, in reading order, with "…" where text is left out.
+
+An index made before the sentence search fills it over the next sweeps, about a minute in each, newest
+passages first. Until every passage has its sentences, a search uses one vector per passage, as before, and
+returns 20 hits of up to 1,200 characters. To fill it at once from a clone, run `npm run ingest -- --fill`.
+Tool output and PDFs keep one vector per passage.
 
 The query embedding and the rerank run **in the process on the CPU** (ONNX). The GPU is only used
 for the one-time bulk embed at ingest. Long messages are cut into chunks of about 1800 characters.
@@ -184,7 +192,7 @@ ACP `/compress` and `/reset`) each call named its own chat; that run used a stan
 
 **What has been tested:** Claude Code has plugin/mod tests and daily use. See [Codex status](#codex-status)
 for Windows checks of the installed plugin, the repeats inbox, and trusted lifecycle hooks.
-For pi 1.4.0 and opencode 1.19.5, the October 31–November 1 runs exercised real programs on Windows
+For pi 1.4.0 and opencode 1.19.5, the October 31 to November 1 runs exercised real programs on Windows
 and Linux (WSL): MCP search, saved-chat ingestion and the indexing add-ons. Those were short smoke
 chats with scripted model replies, not long working sessions. The pi `before_agent_start` reminder and `ctx.ui.setStatus` footer indicator were also verified in Node
 against installed `@earendil-works/pi-coding-agent` 1.6.1 (`ExtensionRunner`, `buildSystemPromptState`, and
@@ -193,8 +201,7 @@ against installed `@earendil-works/pi-coding-agent` 1.6.1 (`ExtensionRunner`, `b
 a live OpenCode binary.
 Their saved files also have repeatable
 [pi](../tests/pi.test.mts), [opencode](../tests/opencode.test.mts) and [add-on](../tests/addons.test.mts) tests.
-Other versions and native macOS pi/opencode runs have not been verified. Cursor and other MCP clients
-have connection examples, but no recorded native acceptance test here.
+Other versions and native macOS pi/opencode runs have not been verified. Cursor and other MCP clients have connection examples, though I haven't tested them directly.
 
 ## The plugin in detail
 
@@ -485,8 +492,8 @@ background, so a chat that ended while no server ran is indexed, and it download
 are missing. That download is about 400 MB, and pi and opencode both give up on a tool call after 60
 seconds unless its `timeout` is raised, so the first search can fail while it runs. Try again once
 `memory_stats` says `models: cached`. The
-sweep reads what the plugin reads: Claude Code, Codex, Antigravity, pi and opencode chats, Claude's memory notes and your notes
-folders. With [sync](#sync-across-machines) on, it also sends and pulls, so every machine searches the
+sweep reads what the plugin reads: Claude Code, Codex, Antigravity, Hermes, pi and opencode chats, Claude's memory notes and
+your notes folders. With [sync](#sync-across-machines) on, it also sends and pulls, so every machine searches the
 same index.
 
 ### `memhole hooks`: index after every reply in pi, opencode and Antigravity
@@ -589,7 +596,7 @@ memhole folders                               # the notes folders, with how many
 memhole folders remove "~/notes/vault"        # stop indexing it; its files are not touched
 ```
 
-Flags: `--k N` (1 to 30), `--project P`, `--agent claude|codex|pi|opencode|antigravity|notes`,
+Flags: `--k N` (1 to 30), `--project P`, `--agent claude|codex|pi|opencode|antigravity|hermes|notes`,
 `--source memory|transcript|history|tool|document`, `--since DATE`, `--until DATE` (a date such as `2026-09-01`, or a time
 such as `2026-09-01T12:00:00Z`; the window is applied before retrieval, so every hit comes from inside it),
 `--sort relevance|recent|oldest`, `--no-rerank` (for
@@ -648,13 +655,13 @@ memhole saved remove <file>         # asks first; --yes skips the question
 
 ## Refusal shield
 
-When a model hits a false-positive refusal, indexing it turns one bad reply into context that later chats repeat. memhole filters refusals out of search, `memory_zoom` neighbor windows and session-start recaps across all five agents (Claude Code, Codex, Antigravity, pi and opencode):
+When a model hits a false-positive refusal, indexing it turns one bad reply into context that later chats repeat. memhole filters refusals out of search, `memory_zoom` neighbor windows and session-start recaps across all six agents (Claude Code, Codex, Antigravity, Hermes, pi and opencode):
 
 - **Hard refusals:** Replies that open with `API Error:`, refusal stop reasons and synthetic refusal events. A normal answer that quotes an error stays in search.
 - **Soft refusals:** Short policy, copyright or dual-use refusals scored locally against a 4-axis refusal cone in the same `embeddinggemma-300m` embedding pass, with no extra model call.
 - **Retry loops:** Short follow-up retries and arguments within five minutes of a refusal in the same session.
 
-Filtered turns are archived as `kind = 'refusal'` rather than deleted: their raw text stays in `docs`, while their search chunks, vectors and keyword entries are dropped. To clean an index built before 1.15.0 in a clone of the repo, run `npm run migrate:refusal` for a dry run, then `npm run migrate:refusal -- --apply` to apply it. To put archived turns back in search, run `npm run migrate:refusal -- --restore 4211,4212 --apply`.
+Filtered turns are archived as `kind = 'refusal'` instead of deleted: their raw text stays in `docs`, while their search chunks, vectors and keyword entries are dropped. To clean an index built before 1.15.0 in a clone of the repo, run `npm run migrate:refusal` for a dry run, then `npm run migrate:refusal -- --apply` to apply it. To put archived turns back in search, run `npm run migrate:refusal -- --restore 4211,4212 --apply`.
 
 A work update with one refusal sentence in it stays in search, because hiding it would hide the work too.
 
@@ -909,8 +916,8 @@ memhole sync retire old-laptop                 # a lost machine: its notes leave
 history. `--name N` names the machine; the default is its host name. A name another live machine holds
 is refused unless `--replace` says that machine is this one.
 
-**What travels:** chat turns from Claude Code, Codex, pi and opencode, prompt history, Claude's memory notes, and
-every `rm`, `hide` and `private`. With `syncNotes` on, notes folders and their PDFs travel too; with
+**What travels:** chat turns from Claude Code, Codex, Antigravity, Hermes, pi and opencode, prompt history,
+Claude's memory notes, and every `rm`, `hide` and `private`. With `syncNotes` on, notes folders and their PDFs travel too; with
 `syncTools` on, tool output, and only while `index.redactSecrets` is on. Only text travels. Each machine
 embeds what it pulls with its own model, on the GPU when more than `index.gpuAbove` passages wait and
 `index.gpu` is `auto`, so a new machine gets the whole history back and indexes it like a first install.
@@ -942,7 +949,7 @@ the HTTPS certificate by itself. You need a server with Docker and its compose p
 points at it, and ports 80 and 443 open to the internet, which Caddy needs to get the certificate.
 
 ```bash
-git clone --depth 1 --branch v1.22.1 https://github.com/nanafy/memhole
+git clone --depth 1 --branch v1.23.0 https://github.com/nanafy/memhole
 cd memhole/deploy
 echo "DOMAIN=sync.example.com" > .env
 mkdir backups && sudo chown 1000:1000 backups    # the server runs as UID 1000
@@ -1147,9 +1154,9 @@ Code's `settings.json`; the `server` setting below is the switch that belongs to
 | `sharedServer` | `SHARED_SERVER` | `off` | `on` makes every terminal use one search server, so the models and vectors sit in memory once; it starts on demand and exits after 10 idle minutes |
 | `checkpointLevel` | `CHECKPOINT_LEVEL` | `balanced` | how much of the last session the SessionStart beam carries |
 | `tracePath` | `MEMHOLE_TRACE` | (off) | append the ids each search returned to this file, for evals |
-| `deepResults` | `MEMHOLE_DEEP_K` | `20` | hits a search returns when it asks for no count (depth deep, the default); 1 to 30 |
+| `deepResults` | `MEMHOLE_DEEP_K` | `30`, or `20` without sentence search | hits a search returns when it asks for no count (depth deep, the default); 1 to 30 |
 | `normalResults` | `MEMHOLE_NORMAL_K` | `8` | hits a search returns at depth normal when it asks for no count; 1 to 30 |
-| `snippetChars` | `MEMHOLE_SNIPPET_CHARS` | `1200` | characters of a hit a search shows before the ellipsis; zoom shows the whole turn; 100 to 20000 |
+| `snippetChars` | `MEMHOLE_SNIPPET_CHARS` | `400`, or `1200` without sentence search | characters of a hit a search shows before the ellipsis; zoom shows the whole turn; 100 to 20000 |
 | `aboutLines` | `MEMHOLE_ABOUT_LINES` | `15` | lines of a file `memory_about` shows on each side of the line you name; 1 to 200 |
 | `syncServer` | `MEMHOLE_SYNC_SERVER` | (off) | the sync server that keeps one index for all your machines, such as `https://sync.example.com`; `memhole sync login` saves it |
 | `syncNotes` | `MEMHOLE_SYNC_NOTES` | `off` | `on` also syncs notes folders and their PDFs; leave it off when the folder is synced already, by Dropbox or Obsidian |
@@ -1161,10 +1168,10 @@ These are not settings. Each one is here so you know what it does and why it is 
 
 | Group | Number | Value | What it does | Why it is fixed |
 |---|---|---|---|---|
-| Search quality | `POOL` | 60 | distinct documents pulled from each of the two retrievers | measured: at 30, a document at rank 47 in the keyword arm was lost (`core/search.ts`) |
+| Search quality | `POOL`, `SENTENCE_POOL` | 60, 150 | distinct documents pulled from each of the two retrievers, without and with sentence search | measured: at 30, a document at rank 47 in the keyword arm was lost (`core/search.ts`) |
 | Search quality | `OVERFETCH` | 6 | chunks pulled per document wanted, before they are collapsed to documents | tied to `POOL` |
 | Search quality | `RRF_K` | 60 | the constant that blends the two ranked lists | the standard fusion constant |
-| Search quality | `RERANK_TOP` | 32 | the least number of candidates the reranker reads | on 479 test questions 32 beat 80 at recall@10 (+1.1, p=0.035) at 40% of the time; 20 lost |
+| Search quality | `RERANK_TOP`, `SENTENCE_RERANK` | 32, 60 | the least number of candidates the reranker reads, without and with sentence search | on 479 test questions 32 beat 80 at recall@10 (+1.1, p=0.035) at 40% of the time; 20 lost |
 | Stored index | `CHUNK_SIZE` | 1800 | characters per stored passage | every stored passage was cut at this size, so a new size needs the `chunks` migration, not a switch |
 | Stored index | `CHUNK_OVERLAP` | 200 | characters two neighbouring passages share | same |
 | Stored index | `SCHEMA_VERSION` | 5 | the layout of the index file | a migration changes it, never a setting |

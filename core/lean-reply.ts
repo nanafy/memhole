@@ -1,6 +1,28 @@
+import { scanIdentifiers } from "./about.ts";
+import { isHelperFile } from "./backend.ts";
+
 const SHARED_KEYS = ["source", "agent", "project", "machine"] as const;
 
 type Hit = Record<string, unknown>;
+
+const CHATS = new Set(["transcript", "tool"]);
+const SECONDS = /^(\d{4}-\d\d-\d\dT\d\d:\d\d):[\d.]+Z$/;
+
+function thin(hit: Hit, chatOf: Map<string, number>): Hit {
+  const { score: _, path, session, identifiers, ...rest } = hit;
+  const out: Hit = { ...rest };
+  if (typeof hit.ts === "string") out.ts = hit.ts.replace(SECONDS, "$1Z");
+  if (typeof path === "string" && CHATS.has(String(hit.source))) {
+    const key = JSON.stringify([path, session]);
+    if (!chatOf.has(key)) chatOf.set(key, chatOf.size + 1);
+    out.chat ??= chatOf.get(key);
+    if (hit.role === "user" && isHelperFile(path)) out.role = "agent-prompt";
+  } else if (path !== undefined && hit.source !== "history") out.path = path;
+  const seen = new Set(scanIdentifiers(String(hit.text), Infinity));
+  const unseen = Array.isArray(identifiers) ? identifiers.filter((i) => !seen.has(i)) : [];
+  if (unseen.length) out.identifiers = unseen;
+  return out;
+}
 
 function sharedFolder(paths: string[]): string {
   let prefix = paths[0];
@@ -15,8 +37,8 @@ function hoist(hits: Hit[]): { same: Hit; hits: Hit[] } | null {
     const v = hits[0][k];
     if (v !== undefined && hits.every((h) => h[k] === v)) same[k] = v;
   }
-  const paths = hits.map((h) => h.path);
-  const folder = paths.every((p): p is string => typeof p === "string") ? sharedFolder(paths) : "";
+  const paths = hits.map((h) => h.path).filter((p): p is string => typeof p === "string");
+  const folder = paths.length > 1 ? sharedFolder(paths) : "";
   if (folder) same.folder = folder;
   if (Object.keys(same).length === 0) return null;
   return {
@@ -66,11 +88,15 @@ export function fittedReply(value: unknown, max = REPLY_MAX): string {
 
 export function leanReply(value: unknown): string {
   let shaped = value;
-  if (value && typeof value === "object" && !Array.isArray(value) && Array.isArray((value as { results?: unknown }).results)) {
-    const { results, ...rest } = value as { results: Hit[]; whole?: boolean };
-    const rows = rest.whole ? conversations(results) : results;
+  const chatOf = new Map<string, number>();
+  const thinned = (hits: Hit[]) => hits.map((h) => thin(h, chatOf));
+  if (Array.isArray(value)) shaped = thinned(value);
+  else if (value && typeof value === "object" && Array.isArray((value as { results?: unknown }).results)) {
+    const { results, ...rest } = value as { results: Hit[]; whole?: boolean; since_top?: { results: Hit[] } };
+    const hits = thinned(results), rows = rest.whole ? conversations(hits) : hits;
+    if (rest.since_top) rest.since_top = { ...rest.since_top, results: thinned(rest.since_top.results) };
     const h = hoist(rows);
     shaped = { same_for_every_hit: h?.same, [rest.whole ? "conversations" : "results"]: h?.hits ?? rows, ...rest };
   }
-  return JSON.stringify(shaped, (key, v) => (key === "identifiers" && Array.isArray(v) && v.length === 0 ? undefined : v));
+  return JSON.stringify(shaped);
 }

@@ -100,6 +100,9 @@ jobs:
       - name: Changelog section for the release
         run: awk -v v="${GITHUB_REF_NAME#v}" '$0 ~ "^## " v "( |$)" {on=1; next} on && /^## / {exit} on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
 
+      # npm completes a README's src but not its srcset (npm/feedback#792), so it gets the Codex plugin's copy, where every address is whole.
+      - run: cp codex/plugin/README.md README.md
+
       # `files` ships dist/ only, and `prepare` builds it during both npm ci and npm publish.
       - run: npm publish
 

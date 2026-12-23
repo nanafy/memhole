@@ -47,7 +47,7 @@ if (serverOff) {
 
 const tool = (name, description, required, props) => ({ name, description, inputSchema: { type: "object", properties: props, required, additionalProperties: true } });
 const TOOLS = [
-  tool("memory_search", "Search the user's Claude Code, Codex, pi, opencode and Antigravity history by meaning and keyword.", ["query"], { query: { type: "string" } }),
+  tool("memory_search", "Search the user's Claude Code, Codex, Antigravity, Hermes, pi and opencode history by meaning and keyword.", ["query"], { query: { type: "string" } }),
   tool("memory_rerank", "Rank hits gathered from several searches against one question, in one precise pass.", ["query", "ids"], { query: { type: "string" }, ids: { type: "array", items: { type: "integer" } } }),
   tool("memory_timeline", "List turns by date, one line each: several questions at once, or what the user typed in one chat.", [], { queries: { type: "array", items: { type: "string" } }, chat: { type: "integer" } }),
   tool("memory_zoom", "Expand one search hit, or several, into full text plus the turns around it.", [], { id: { type: "integer" }, ids: { type: "array", items: { type: "integer" } } }),

@@ -33,7 +33,7 @@ async function start() {
     process.exit(1);
   }
   const args = ["-m", cfg.embedModelPath, "--embeddings", "-ngl", "99", "-c", String(EMBED.ctx),
-    "-b", String(EMBED.ctx), "-ub", String(EMBED.ctx), "--cache-ram", "0", "--port", String(cfg.embedPort)];
+    "-b", String(EMBED.ctx), "-ub", String(EMBED.ctx), "--cache-ram", "0", "-np", "32", "-kvu", "-lv", "2", "--port", String(cfg.embedPort)];
   if (EMBED.llamaPooling) args.push("--pooling", EMBED.llamaPooling);
   console.log(`[embed-server] starting ${bin} (${EMBED.id}${EMBED.llamaPooling ? `, pooling ${EMBED.llamaPooling}` : ""}) on :${cfg.embedPort}...`);
   const logPath = join(cfg.home, "llama-server.log");

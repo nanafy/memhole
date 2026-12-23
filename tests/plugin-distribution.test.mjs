@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {mkdtempSync,readFileSync,readdirSync,rmSync} from 'node:fs';
-import {join} from 'node:path';
+import {existsSync,mkdtempSync,readFileSync,readdirSync,rmSync} from 'node:fs';
+import {dirname,join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {digest} from '../core/runtime.mjs';
 import {verifyCodexArchive} from '../scripts/verify-codex-archive.mjs';
@@ -28,9 +28,14 @@ try{
     const installed={...spec};delete installed.archive;assert.deepEqual(installed,wanted);
    }else assert(readFileSync(join(actual,path)).equals(readFileSync(join(expected,path))),`stale generated file ${dir}/${path}`);
   }
+  for(const path of files(actual).filter(p=>p.endsWith('.md')))
+   for(const [,,tag,md] of readFileSync(join(actual,path),'utf8').matchAll(/\b(src|srcset|href)="([^"]*)"|\]\(([^)\s]*)/g)){
+    const link=tag??md;
+    assert(/^(https?:|mailto:|#)/.test(link) || existsSync(join(actual,dirname(path),link.split('#')[0])),`${dir}/${path} links to ${link}, which the plugin does not carry`);
+   }
  }
  assert.equal(archives.size,1,'both plugins install the same runtime archive, so they share one installed copy');
  const cmd=readFileSync(join(root,'claude/plugin/scripts/win/index-on-end.cmd'),'latin1');
  assert(cmd.includes('\r\n') && !/[^\r]\n/.test(cmd),'the shipped .cmd keeps CRLF, or cmd.exe runs its REM lines');
- console.log('PASS marketplace selection, generated source parity of both plugins, one shared runtime archive and its integrity');
+ console.log('PASS marketplace selection, generated source parity of both plugins, one shared runtime archive and its integrity, no dead link in a page');
 }finally{rmSync(temp,{recursive:true,force:true,maxRetries:5,retryDelay:100})}

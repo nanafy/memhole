@@ -27,5 +27,17 @@ ok(vecs[5][0] < 3000 && vecs[5][0] <= LIMIT - DOC_PREFIX.length, `only the offen
 ok(vecs.map((v) => v[0]).join(",") === texts.map((t, i) => (i === 5 ? vecs[5][0] : t.length)).join(","), "vectors come back in input order after bisecting");
 ok(calls < 20, `bounded retries: ${calls} fetch calls for an 8-input batch with one offender`);
 
+const fake = (globalThis as any).fetch;
+let open = 0, most = 0;
+(globalThis as any).fetch = async (url: string, init: { body: string }) => {
+  most = Math.max(most, ++open);
+  await new Promise((r) => setTimeout(r, JSON.parse(init.body).input[0].length < DOC_PREFIX.length + 50 ? 60 : 5));
+  open--;
+  return fake(url, init);
+};
+const many = Array.from({ length: 300 }, (_, i) => "y".repeat(i + 1));
+ok((await embedBatch(many)).every((v, i) => v[0] === i + 1), "300 texts keep their order across requests");
+ok(most > 1 && most <= 4, `several requests are open at once, at most 4 (${most})`);
+
 console.log(failed === 0 ? "\nALL GREEN" : `\n${failed} FAILED`);
 process.exit(failed === 0 ? 0 : 1);

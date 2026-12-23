@@ -327,8 +327,8 @@ writeFileSync(bigFile,
 const callsBeforeBig = embedCalls;
 const rbig = await runIngest(quiet);
 const bigChunks = n("SELECT COUNT(*) n FROM chunks WHERE doc_id IN (SELECT id FROM docs WHERE path = ?)", bigFile.replace(/\\/g, "/"));
-ok(rbig.written === 1 && bigChunks > 200 && embedCalls - callsBeforeBig === Math.ceil(bigChunks / 200) && lockstep(),
-  `a tool output of ${bigChunks} passages is embedded in ${embedCalls - callsBeforeBig} calls of at most 200`);
+ok(rbig.written === 1 && bigChunks > 200 && embedCalls - callsBeforeBig === 4 * Math.floor(bigChunks / 200) + Math.ceil((bigChunks % 200) / 64) && lockstep(),
+  `a tool output of ${bigChunks} passages is embedded in ${embedCalls - callsBeforeBig} requests of at most 64`);
 
 writeFileSync(join(codexDay, "rollout-2026-09-14T13-00-00-dddd.jsonl"),
   sessionMeta("2026-09-14T13:00:00.000Z", "cx-4") + msg("2026-09-14T13:00:01.000Z", "user", "a codex turn the agents setting leaves out"));

@@ -7,6 +7,7 @@ import { acquireIngestLock, embedderPicker, passagesFor, releaseOnSignal, stopIn
 import { EMBED } from "../models.ts";
 import { getConfig, readIndexSettings } from "../config.ts";
 import { ALL_LANES, CONVERSATION_LANE, LANES, laneOf } from "../lanes.ts";
+import { dropSentences } from "../sentences.ts";
 
 const DB_PATH = resolve(process.argv[2] ?? getConfig().dbPath);
 process.env.MEMHOLE_DB = DB_PATH;
@@ -92,6 +93,7 @@ async function reembed() {
   console.log(`  staged ${stagedChunks.toLocaleString()} chunks + vectors, every conversation doc represented, no archived doc indexed, tool docs match the settings`);
 
   console.log("rebuilding chunks and every lane's vector and keyword tables...");
+  dropSentences(db);
   db.exec(`${ALL_LANES.map((l) => `DROP TABLE IF EXISTS ${l.vec}; DROP TABLE IF EXISTS ${l.fts};`).join(" ")} DROP TABLE IF EXISTS chunks;`);
   db.exec(`CREATE TABLE chunks (id INTEGER PRIMARY KEY, doc_id INTEGER NOT NULL, text TEXT NOT NULL)`);
   for (const l of ALL_LANES) {

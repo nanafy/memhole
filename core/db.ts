@@ -4,6 +4,7 @@ import { closeSync, existsSync, linkSync, openSync, rmSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { EMBED } from "./models.ts";
 import { LANES } from "./lanes.ts";
+import { openSentences } from "./sentences.ts";
 import { MIGRATE_WHERE } from "./entries.mjs";
 
 export const EMBED_DIM = EMBED.dim;
@@ -206,6 +207,8 @@ function init(db: Database_): void {
     db.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS ${lane.vec} USING vec0(embedding float[${EMBED_DIM}], project text, source text, agent text);`);
     db.exec(ftsTable(lane.fts));
   }
+
+  openSentences(db);
 
   db.exec("CREATE TABLE IF NOT EXISTS file_marks (path TEXT PRIMARY KEY, mark TEXT NOT NULL)");
 

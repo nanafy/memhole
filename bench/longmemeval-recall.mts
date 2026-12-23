@@ -49,9 +49,11 @@ type PerQ = {
   pool: number;
   recall: Record<number, number>;
   hit: Record<number, number>;
+  chat5: number;
 };
 
 const results: PerQ[] = [];
+const chatOf = db.prepare("SELECT session_id FROM docs WHERE id = ?").pluck();
 let abstention = 0;
 const qids = Object.keys(goldMap);
 let i = 0;
@@ -74,8 +76,11 @@ for (const qid of qids) {
     recall[K] = inTop / gold.length;
     hit[K] = inTop > 0 ? 1 : 0;
   }
+  const ranked = (await hybridSearch(be, g.question, 32, filt)) as { id: number }[];
+  const chats = [...new Set(ranked.map((h) => chatOf.get(h.id)))].slice(0, 5);
   results.push({
     qid,
+    chat5: gold.some((id) => chats.includes(chatOf.get(id))) ? 1 : 0,
     question_type: g.question_type,
     nGold: gold.length,
     pool: overlap(gold, poolSet) / gold.length,
@@ -122,6 +127,8 @@ const line = (name: string, a: ReturnType<typeof agg>) =>
 for (const t of Object.keys(byType)) console.log(line(t, byType[t]));
 console.log("  " + "-".repeat(hdr.length - 2));
 console.log(line("OVERALL", overall));
+const inTopFive = results.filter((r) => r.chat5).length;
+console.log(`\n  a right chat among the first five chats: ${inTopFive}/${results.length} (${pct(inTopFive / results.length).trim()}%)`);
 if (abstention) console.log(`\n  (abstention: ${abstention} question(s) excluded — no evidence to retrieve)`);
 console.log(`\n  oracle self-retrieval: gold turn found at rank ${oracleRank} ${oraclePass ? "(ok)" : "(FAIL)"}`);
 console.log(`  monotonicity pool>=r@10>=r@5: ${monoOk ? "ok" : "FAIL"}`);

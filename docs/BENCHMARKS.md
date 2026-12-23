@@ -8,12 +8,14 @@ Sonnet 5.5 answered 487 of 500 questions correctly.
 Across 360 attempts per tool, memhole got 302 right, MemPalace 280, deja-vu 266 and
 agentmemory 239. In December we compared memhole and MemPalace on a different test.
 
-| What we tested | Highlight | Where to check |
+| What we tested | Result | Where to check |
 |---|---|---|
 | Four tools on the same 120 cases | memhole led all three passes, deja-vu led on token efficiency | [November results](#four-tools-each-through-its-own-mcp-server) |
 | Best fresh experimental run | 436/450 vs. 405 for MemPalace | [Four fresh runs](#memhole-vs-mempalace) |
 | Experimental replay | 440/450 after five recoveries | [Rechecked drafts](#experimental-replay) |
 | Finding the evidence in one search | 888 of 896 marked messages | [Full 500-question test](#whole-messages-on-longmemeval-s) |
+| 23,867 chats in one archive, 1.23 on Sonnet 5.6 | 24/30 vs. 18 for MemPalace | [One archive](#one-archive-of-23867-chats-on-sonnet-56) |
+| MemPalace's own recall test | 495/500 vs. 96.6% for MemPalace | [Session level](#head-to-head-session-level) |
 | Same space for both tools | 58/60 vs. 43 for MemPalace | [Long histories](#one-search-per-tool-on-short-and-long-histories) |
 | Remembering a change of mind | 21/21 vs. 14 for Claude Code searching chat files | [Real coding sessions](#four-tools-each-through-its-own-mcp-server) |
 
@@ -31,7 +33,7 @@ All four fresh runs paired memhole with an external answer checker.
 | memhole, run 3 | 178 | 177 | 77 | 432 | 20,109,491 |
 | memhole, run 4 | **179** | 178 | 78 | 435 | 20,167,594 |
 
-[Runs 1–3 and the baseline (CSV)](reader-scores.csv) · [Run 4 and its replay (CSV)](reader-replay.csv)
+[Runs 1-3 and the baseline (CSV)](reader-scores.csv) · [Run 4 and its replay (CSV)](reader-replay.csv)
 Each row covers one question in one history setting. Each system gets three attempts.
 Sum its correct counts and tokens to reproduce the totals.
 
@@ -55,16 +57,16 @@ on the other 11. We compared the sum of all three attempts' tokens for each case
 
 ### Inside run 2, the highest of four
 
-![Run 2 scored 436/450 against the archived 405/450. Each ray represents one attempt.](assets/head-to-head.png)
+<img alt="Run 2 scored 436/450 against the archived 405/450. Each ray represents one attempt." src="assets/head-to-head.png" width="1720" height="1100">
 
-![Mixed archive, long and short histories. Run 2 saved 50.5%, 31.5% and 25.2% of reader tokens respectively against the archived MemPalace run.](assets/archive-scale.png)
+<img alt="Mixed archive, long and short histories. Run 2 saved 50.5%, 31.5% and 25.2% of reader tokens respectively against the archived MemPalace run." src="assets/archive-scale.png" width="1720" height="1022">
 
 **18 of the 31 extra correct answers came from the mixed archive.** We put all 23,867
 conversations together and gave the agent no clue which history to search. In run 2
 memhole got 79 answers right with 5,450,857 reader tokens. MemPalace got 61 with 11,011,241.
-On long histories memhole missed just one of 180 attempts.
+On long histories memhole missed only one of 180 attempts.
 
-![Run 2 used fewer tokens than MemPalace on all six question types. Updated facts scored 71 to 57 and questions spanning chats scored 81 to 69.](assets/by-question.png)
+<img alt="Run 2 used fewer tokens than MemPalace on all six question types. Updated facts scored 71 to 57 and questions spanning chats scored 81 to 69." src="assets/by-question.png" width="1720" height="1200">
 
 **141 of 150** question and history pairs took fewer reader tokens with memhole. For
 questions spanning chats, the reader used 4,189,685 tokens against 9,272,500. For updated
@@ -82,7 +84,7 @@ review. MemPalace didn't take that test.
 
 ### Experimental replay
 
-![Run 4 replay. 435 stayed correct, five were recovered and ten remained wrong.](assets/replay.png)
+<img alt="Run 4 replay. 435 stayed correct, five were recovered and ten remained wrong." src="assets/replay.png" width="1720" height="1040">
 
 **440/450 (97.78%).** The experimental checker rechecked run 4 using saved searches,
 drafts and unchanged review outputs. It preserved all 435 passes and recovered five misses.
@@ -126,7 +128,7 @@ miss a fact it received or find the answer in a different message.
 
 ## Whole messages on LongMemEval-S
 
-![99.11% of marked messages found. 487 of 500 answers right, including all 70 user facts and all 56 earlier assistant replies.](assets/one-search.png)
+<img alt="99.11% of marked messages found. 487 of 500 answers right, including all 70 user facts and all 56 earlier assistant replies." src="assets/one-search.png" width="1720" height="854">
 
 Each [LongMemEval-S](https://github.com/xiaowu0162/LongMemEval) question has its own chat
 history. We searched only that history using the original question. Both versions used
@@ -253,6 +255,30 @@ a failed request gives 411/446 and 404/446 correct.
 [Download all 900 results (CSV)](https://github.com/nanafy/memhole/releases/download/v1.13.0/memhole-1.13-native.csv). A score of 1 means correct.
 Sum the `total` column by tool for reader tokens.
 
+### One archive of 23,867 chats on Sonnet 5.6
+
+On 2026-12-22 we repeated the mixed test with the sentence search that ships in 1.23, one try per question. Both tools
+answered the same 30 questions that day with Claude Code 2.1.355, Sonnet 5.6 at medium effort and the prompt used above.
+Sonnet 5.6 at low effort graded every answer. MemPalace 3.12.0 is still its newest version and used its December index.
+
+| | memhole 1.23 | MemPalace 3.12.0 |
+|---|---:|---:|
+| Right answers | **24/30** | 18/30 |
+| Right when the other was wrong | **6** | 0 |
+| Tool calls | **52** | 100 |
+| Reader tokens | **1,847,855** | 4,181,978 |
+
+The two-sided exact paired test gives p = 0.031. memhole used fewer reader tokens on 27 of the 30 questions. Both missed
+the same other six. On five of the six that only memhole got right, MemPalace answered that the chats do not say.
+
+- **It is a small test.** Thirty questions, one try each, against three tries in the December test above.
+- **We developed the sentence search on this archive**, and these questions are part of the 500 we measured it with.
+- **The model matters.** On Sonnet 5.5 the same day, memhole 1.23 got 18 and 1.22.1 got 16, against 23 for 1.13 in
+  December. That reader made fewer searches than it did in December. We did not run MemPalace on 5.5 that day, so
+  compare only runs that share a model and a date.
+
+[Every answer's grade, calls and tokens (CSV)](archive-scores.csv)
+
 ### Previous native results
 
 In our earlier comparison, memhole 1.12.0 scored 412/450 with 19,635,205 tokens.
@@ -262,7 +288,7 @@ MemPalace 3.12.0 scored 405/450 with 31,331,583. The short, long and mixed score
 
 ## One search per tool on short and long histories
 
-![On LongMemEval-M with 20 KiB per reply, memhole got 58 of 60 right and MemPalace got 43. Updated facts scored 10 to 6.](assets/long-histories.png)
+<img alt="On LongMemEval-M with 20 KiB per reply, memhole got 58 of 60 right and MemPalace got 43. Updated facts scored 10 to 6." src="assets/long-histories.png" width="1720" height="810">
 
 This earlier test used memhole 1.12.0. [Download the scores (CSV)](https://github.com/nanafy/memhole/releases/download/v1.13.0/memhole-1.12-single.csv)
 
@@ -345,8 +371,59 @@ says "I don't know", which is a different skill.
 The candidate pool includes both keyword and semantic matches before ranking.
 The biggest losses in the top ten were on preferences and multi-session questions.
 
+### Sentence search on one large index
+
+The table above gives each question its own 48 chats, where the candidate pool already holds almost everything.
+Here all 246,738 messages sit in one index and each of the 479 questions is asked of the whole pile (2026-12-22).
+The figures are the share of marked evidence turns among the first results.
+
+| | @5 | @10 | @20 | @30 | @40 |
+|---|--:|--:|--:|--:|--:|
+| one vector per passage (before) | 35.2 | 43.1 | 49.2 | 52.3 | 52.5 |
+| one bit vector per sentence | **40.3** | **47.0** | **55.6** | **61.0** | **63.1** |
+
+A default search returned 20 hits before and returns 30 now, so it went from 49.2% to 61.0%: 100 questions better,
+6 worse (paired bootstrap 95% CI +9.6 to +14.6 points). The reply still shrank. On the 259 questions with a short
+answer it went from 20,325 to 14,449 characters, because a long message shows only its sentences nearest the question,
+and it showed that answer inside an evidence turn for 43.6% of them, against 37.5%.
+
+With each question on its own 48 chats the two tie: 78.3 against 76.3 at 5, 88.3 against 87.6 at 10 and 94.2 against
+94.9 at 20, none of them significant. The gain comes with the size of the index.
+
+Here is how 1.22 and 1.23 compare on the full index:
+
+| | 1.22 | 1.23 |
+|---|--:|--:|
+| Vectors searched | 313,597 passages | 2,582,881 sentences |
+| Size per vector | 3,072 bytes | 96 bytes |
+| Search index in RAM, default search | 972 MB | 268 MB |
+| Short-text indexing on an RTX 5070 Ti | 177 per second | 825 per second |
+
+That indexing speed was measured on 3,144 sentences, sent as 4 requests of 64 across 32 server slots instead of one request of 200 across 4 slots.
+Passages of 1,200 characters or more still index at 47 per second, and 1.23 indexes every sentence in addition to the passages, so building a whole index from scratch is not 4.7 times faster.
+
+Whole-message search (`depth: "whole"`) ranks by passage and adds the messages the sentences found. Marked messages
+returned within 20 KiB, of 896:
+
+| Ranked by | Own 48 chats | One index |
+|---|--:|--:|
+| passage (1.22) | 888 | 462 |
+| sentence | 885 | 553 |
+| **passage, plus the sentences' extra messages** | **888** | **548** |
+
+On one index that is 88 questions better and 9 worse than passages alone. The three do not differ significantly on
+48 chats. It reads both kinds of vector, so the first whole-message search takes the search memory on this index from
+268 MB to 1,231 MB, against 972 MB for passages alone.
+
 ### Head to head, session level
 
+**memhole puts a right chat in the first five for 495 of 500 questions (99.0%).** This is the measure MemPalace leads with
+(`recall_any@5`), where it reports 96.6% for plain search. It also reports 98.4% for a tuned hybrid mode on 450 questions
+and at least 99% once an LLM reranks the results ([its README](https://github.com/MemPalace/mempalace#readme), read
+2026-12-22). memhole calls no LLM. All the right chats are in the first five for 464 of 500. Counting only the 479
+questions with a marked message, as `npm run bench:lme:recall` does, it is 474 of 479 (99.0%).
+
+The table below is an earlier test we ran on both tools ourselves.
 A question counts as a hit if at least one marked conversation appears in the first
 five or ten sessions. For memhole we grouped the first 50 matching turns by session.
 
@@ -411,7 +488,7 @@ before whole-message search. Neither lead over the runner-up was statistically s
 (p = 0.146 on 23,867 chats and 0.227 on real coding sessions). The smaller LongMemEval-S
 comparison tied memhole 1.8.0 with MemPalace 3.11.0. These rankings apply only to the runs shown.
 
-![Average time, model cost and correct answers across 90 coding attempts, with the separately regraded subset of 21 changed decisions.](assets/decisions.png)
+<img alt="Seven changed decisions in real coding sessions, each asked three times. Right answers out of 21: memhole 21, MemPalace 18, agentmemory 21, deja-vu 18, Claude Code on chats 14, Claude Code on the repo 21." src="assets/decisions.png" width="1720" height="976">
 
 **Speed and cost.** We counted the first three passes for each method, using elapsed
 wall time per run and the reader's reported model cost. Long waits skewed the mean for

@@ -1,7 +1,7 @@
 {
   "name": "memhole",
-  "version": "1.22.1",
-  "description": "Search coding-agent history by meaning and keyword, locally. Shared memory tools; setup, private, checkpoint, save, repeats and search skills; Codex lifecycle hooks for continuity and indexing.",
+  "version": "1.23.0",
+  "description": "Search your coding-agent chats locally by meaning and keyword. Includes shared memory tools, skills for setup, private chats, checkpoints, repeats and search, plus Codex hooks that keep indexing as you chat.",
   "author": {
     "name": "nanafy"
   },
@@ -22,7 +22,7 @@
   "interface": {
     "displayName": "memhole",
     "shortDescription": "Local hybrid memory with receipts across coding agents.",
-    "longDescription": "Search every Claude Code, Codex, Antigravity, pi, and opencode chat locally with SQLite FTS5, embeddings, and cross-encoder reranking. No account, no API key, no write-time LLM.",
+    "longDescription": "Search every Claude Code, Codex, Antigravity, Hermes, pi, and opencode chat locally with SQLite FTS5, embeddings, and cross-encoder reranking. Runs on your machine with no account, no API key, and no LLM at write time.",
     "developerName": "nanafy",
     "category": "Productivity",
     "capabilities": ["Interactive", "Read"],

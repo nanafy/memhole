@@ -15,6 +15,7 @@ releaseOnSignal(getConfig().dbPath);
 
 try {
   await runIngest({
+    sentenceMs: process.argv.includes("--fill") ? Infinity : undefined,
     before: adoptStep,
     after: async (be, log) => {
       await settleClosed(be, getConfig().projectsDir);

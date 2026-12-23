@@ -41,9 +41,9 @@ export const SETTINGS: readonly Setting[] = [
   { key: "syncNotes", env: "MEMHOLE_SYNC_NOTES", kind: "flag", fileSettable: true, fallback: "off", doc: "on also syncs notes folders and their PDFs; leave it off when the folder is synced already, by Dropbox or Obsidian" },
   { key: "syncTools", env: "MEMHOLE_SYNC_TOOLS", kind: "flag", fileSettable: true, fallback: "off", doc: "on also syncs tool output, and only while index.redactSecrets is on, because tool output can hold secrets" },
   { key: "checkpointLevel", env: "CHECKPOINT_LEVEL", kind: "choice", choices: ["skim", "balanced", "heavy"], fileSettable: true, fallback: "balanced", doc: "how much of the last session the SessionStart beam carries" },
-  { key: "deepResults", env: "MEMHOLE_DEEP_K", kind: "number", min: 1, max: 30, fileSettable: true, fallback: "20", doc: "how many hits a search returns when it asks for no count (depth deep, the default); 30 is the most a search may ask for" },
+  { key: "deepResults", env: "MEMHOLE_DEEP_K", kind: "number", min: 1, max: 30, fileSettable: true, fallback: "30, or 20 until sentence search is filled", doc: "how many hits a search returns when it asks for no count (depth deep, the default); 30 is the most a search may ask for" },
   { key: "normalResults", env: "MEMHOLE_NORMAL_K", kind: "number", min: 1, max: 30, fileSettable: true, fallback: "8", doc: "how many hits a search returns at depth normal when it asks for no count" },
-  { key: "snippetChars", env: "MEMHOLE_SNIPPET_CHARS", kind: "number", min: 100, max: 20000, fileSettable: true, fallback: "1200", doc: "how many characters of a hit a search shows before it cuts the text with an ellipsis; zoom shows the whole turn" },
+  { key: "snippetChars", env: "MEMHOLE_SNIPPET_CHARS", kind: "number", min: 100, max: 20000, fileSettable: true, fallback: "400, or 1200 until sentence search is filled", doc: "how many characters of a hit a search shows before it cuts the text with an ellipsis; zoom shows the whole turn" },
   { key: "aboutLines", env: "MEMHOLE_ABOUT_LINES", kind: "number", min: 1, max: 200, fileSettable: true, fallback: "15", doc: "how many lines of a file memory_about shows on each side of the line you name" },
   { key: "tracePath", env: "MEMHOLE_TRACE", kind: "path", fileSettable: true, fallback: "(off)", doc: "append the ids each search returned to this file, for evals" },
 ];

@@ -3,6 +3,7 @@ import { EMBED_DIM, FIRST_INDEX, openDb, hasAgentShape, type Database_ } from ".
 import { getConfig } from "./config.ts";
 import { denseKnnFast, windowClauses } from "./dense-fast.ts";
 import { ALL_LANES, CONVERSATION_LANE, isLaneSource, laneOf, type LaneSource } from "./lanes.ts";
+import { bestSentences, fillSentences, sentenceKnn, sentencesReady } from "./sentences.ts";
 import { syncScope, syncs, type SyncScope } from "./sync-rows.ts";
 import { MIRROR_SOURCES as MIRROR } from "./names.mjs";
 import type { Row } from "./readers/types.ts";
@@ -12,6 +13,7 @@ export type Filters = {
   excludeProjects?: string[];
   since?: string; until?: string;
   gate?: (ids: number[]) => Set<number>;
+  byPassage?: boolean;
 };
 export type DocMeta = { id: number; hash: string; project: string; session_id: string | null; ts: string | null };
 export type MarkerRow = { session_id: string | null; path: string; ts: string | null; text: string };
@@ -98,6 +100,22 @@ export class SqliteBackend {
     const { vec } = laneTables(f);
     if (isLaneSource(f.source) && !this.hasLaneChunks(vec)) return [];
     return denseKnnFast(this.db, vec, qvec, k, f);
+  }
+
+  hasSentences(f: Filters = {}): boolean {
+    return !f.byPassage && !isLaneSource(f.source) && sentencesReady(this.db);
+  }
+
+  sentenceKnn(qvec: Float32Array, k: number, f: Filters): number[] {
+    return sentenceKnn(this.db, qvec, k, f);
+  }
+
+  bestSentences(...args: Parameters<typeof bestSentences> extends [unknown, ...infer R] ? R : never): ReturnType<typeof bestSentences> {
+    return bestSentences(this.db, ...args);
+  }
+
+  fillSentences(...args: Parameters<typeof fillSentences> extends [unknown, ...infer R] ? R : never): Promise<number> {
+    return fillSentences(this.db, ...args);
   }
 
   private hasLaneChunks(vec: string): boolean {
@@ -557,6 +575,7 @@ export class SqliteBackend {
     const out = this.db.prepare("INSERT INTO sync_out(op, hash, body) VALUES ('del', ?, ?)");
     const mv = this.db.prepare("UPDATE docs SET session_id = ?, path = ?, project = ? WHERE id = ?");
     const chunks = this.db.prepare("SELECT id FROM chunks WHERE doc_id = ?");
+    const revise = this.db.prepare("INSERT OR REPLACE INTO sentences(chunk_id, bits) SELECT chunk_id, bits FROM sentences WHERE chunk_id = ?");
     const vecProject = ALL_LANES.map((l) => this.db.prepare(`UPDATE ${l.vec} SET project = ? WHERE rowid = ?`));
     this.db.transaction(() => {
       const syncing = this.syncOn();
@@ -566,7 +585,7 @@ export class SqliteBackend {
       this.purgeDocs(purge, "local");
       for (const m of move) {
         mv.run(m.session, m.path, m.project, m.id);
-        for (const { id: cid } of chunks.all(m.id) as { id: number }[]) for (const v of vecProject) v.run(m.project, BigInt(cid));
+        for (const { id: cid } of chunks.all(m.id) as { id: number }[]) { for (const v of vecProject) v.run(m.project, BigInt(cid)); revise.run(cid); }
       }
     })();
   }

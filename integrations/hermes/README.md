@@ -58,7 +58,7 @@ The chat stays open and Hermes keeps its messages.
 Each call names the Hermes session, so private mode is kept per chat: `memory_private` with `start` or `chat`
 lets that chat see private turns until `end`. The call itself is stored in Hermes's `state.db`, and memhole hides
 the marked turns from every other search, as it does for a Claude Code chat. Compression, `/branch` and a delegated
-task start a new session id; memhole reads which session continues which from Hermes's `state.db` and carries the
+task start a new session id. memhole reads which session continues which from Hermes's `state.db` and carries the
 private mark over, so a private chat stays private, after a Hermes restart too. `/new` starts a public
 conversation. An older memhole, which cannot tell Hermes chats apart, gets no calls: each one answers with the
 command to update.
@@ -94,7 +94,7 @@ what to change.
   standard input and output while Hermes runs, and each turn runs `memhole index`. On Windows the plugin reads the
   Node script path out of memhole's `.cmd` shim and runs it directly, so `cmd.exe` never starts. A call that
   outlasts 90 s (180 s for `memory_refresh`) keeps running in the server until it ends. A server that stops starts
-  again on the next call; one that fails to start is tried again after 30 s.
+  again on the next call, and one that fails to start is tried again after 30 s.
 - **Off on messaging gateways.** Outside Hermes's `cli`, `tui`, `gui` and `acp` surfaces (a chat platform, a
   fork of a gateway chat, or any surface it does not know), the plugin offers no tools and adds nothing to the
   prompt, because the index holds the machine owner's private coding chats. It still indexes after each turn.
@@ -115,7 +115,7 @@ what to change.
   memhole's `index.gpu` setting on `auto` (the default), the first index also downloads a llama.cpp build
   from GitHub to look for a GPU. Searching and indexing send nothing anywhere. memhole sync uploads your index
   only to a server you log in to with `memhole sync login`.
-- **No credentials, no telemetry, no self-updater.** The plugin reads no secret and writes no file; memhole
+- **No credentials, no telemetry, no self-updater.** The plugin reads no secret and writes no file. memhole
   writes its own index, config and private-mode records under `~/.memhole`. Two tools write outside it: a verdict
   from `memory_repeats_mark` rewrites `~/.claude/rules/repeats.md`, the list of saved repeats Claude Code loads in
   every session, and `memory_setup` with the drop-in folder on creates `~/mem`. Update memhole with npm and this

@@ -3,6 +3,13 @@
 What changed in each release of memhole (mem before 1.7.0), newest first. Each release tag publishes
 its section here as the GitHub release notes.
 
+## 1.23.0 (2026-12-22)
+
+- **Sentence-level search for large histories.** memhole now stores one 96-byte bit vector per sentence and searches those instead of 1,800-character blocks. On a 246,738-message index, default searches return 30 hits instead of 20 (raising evidence recall from 49.2% to 61.0%), shrink the search index in RAM from 972 MB to 268 MB, and trim short-answer replies from 20,325 to 14,449 characters by showing the sentences nearest your question. Existing indexes fill sentences in the background over upcoming sweeps with no reindex needed. (#648, #649, #650)
+- **Faster GPU batching for short texts.** Short-text indexing on an RTX 5070 Ti goes from 177 to 825 sentences per second by spreading smaller batches across more server slots. (#649)
+- **Fixed broken plugin README links and missing Hermes entries.** The Codex plugin and npm README now rewrite relative image and doc links to full GitHub URLs so dark-theme and phone images load everywhere. Package manifests, the refusal shield, and sync docs now list all six agents including Hermes. (#653, #654)
+- **Rebuilt the README with sharp SVG recordings and new benchmark runs.** Replaced the multi-megabyte GIFs with small SVG clips of real terminal sessions, added the 246,738-message archive animation and 1.23 gains charts, and published the 23,867-chat archive comparison against MemPalace. (#651, #655, #656, #657, #658, #659)
+
 ## 1.22.1 (2026-12-21)
 
 - **A smaller plugin icon.** It is 44 KB instead of 172 KB at the same 1024 px, so it fits the 50 KB limit of the community Codex plugin list.

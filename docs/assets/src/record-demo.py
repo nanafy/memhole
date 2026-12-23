@@ -1,6 +1,6 @@
-"""Record docs/assets/demo.gif from the landing page: the search bar types a question and the old chat comes back.
+"""Record a GIF of the landing page: the search bar types a question and the old chat comes back.
 
-Run: python docs/assets/src/record-demo.py [url]    (needs playwright, and ffmpeg on the PATH)
+Run: python docs/assets/src/record-demo.py <out.gif> [url]    (needs playwright, and ffmpeg on the PATH)
 The page's scene follows the scroll position, so each frame is one scroll step and the clip is the same on every run.
 """
 import subprocess
@@ -9,8 +9,10 @@ import tempfile
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
-URL = sys.argv[1] if len(sys.argv) > 1 else "https://memhole.dev/"
-OUT = Path(__file__).parent.parent / "demo.gif"
+if len(sys.argv) < 2:
+    raise SystemExit("usage: python record-demo.py <out.gif> [url]")
+OUT = Path(sys.argv[1])
+URL = sys.argv[2] if len(sys.argv) > 2 else "https://memhole.dev/"
 VIEW = {"width": 1200, "height": 620}
 # Where the clip starts and ends, as a share of the page's scroll length, and how the frames are spread.
 START, END, FRAMES, FPS, HOLD = 0.094, 0.218, 100, 12, 26

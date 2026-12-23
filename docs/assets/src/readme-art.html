@@ -1,50 +1,27 @@
 <!doctype html>
-<html lang="en" data-theme="light">
+<html lang="en">
 <head>
 <meta charset="utf-8" />
 <title>README art</title>
-<!-- Every picture in the README except the demo clip. render.py saves each .shot as a PNG.
+<!-- The charts of docs/BENCHMARKS.md, the plugin listing's picture (recall) and one of the blog (native-mcp, which goes to
+     site/public/blog). render.py saves each .shot as a PNG.
+     The README's own pictures take their words from words.ini and are drawn by the scripts beside it.
      Colours, type and the terminal card come from site/src/hero (data.js, Terminal.jsx). -->
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Sora:wght@300;400;500;600;700&family=Fragment+Mono&display=swap" rel="stylesheet" />
 <style>
   :root {
-    --fg: #0E0D0C; --mut: #5F5B55; --acc: #B8480D; --line: rgba(14, 13, 12, 0.16); --box: #FFFFFF;
     --hot: #FF8F3F; --night: #0B0C0F; --text: #EDE9E2; --dim: #8E8A83; --rest: #6A665F;
     --mono: 'Fragment Mono', ui-monospace, monospace;
   }
-  [data-theme="dark"] { --fg: #EDE9E2; --mut: #A8A49C; --acc: #FF8F3F; --line: rgba(237, 233, 226, 0.2); --box: #0E0F12; }
   * { box-sizing: border-box; }
   html, body { margin: 0; background: transparent; font-family: Sora, ui-sans-serif, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
   body { padding: 40px; display: flex; flex-direction: column; gap: 60px; align-items: flex-start; }
   .mono { font-family: var(--mono); }
 
-  /* The banner: the top of the landing page. */
-  .banner { position: relative; width: 760px; height: 320px; overflow: hidden; color: var(--fg); }
   .logo { position: absolute; left: 4px; top: 6px; display: flex; align-items: center; gap: 4px; font-weight: 700; font-size: 22px; letter-spacing: -0.04em; }
   .logo i { display: inline-block; width: 10px; height: 20px; background: var(--hot); }
-  .banner .status {
-    margin-left: 10px;
-    padding: 4px 10px;
-    border: 1px solid #55d99066;
-    border-radius: 999px;
-    background: var(--night);
-    color: #55d990;
-    font: 14px/1.1 var(--mono);
-    letter-spacing: normal
-  }
-  .kick { position: absolute; left: 4px; top: 104px; font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.14em; color: var(--mut); }
-  .banner h1 { position: absolute; left: 2px; top: 128px; margin: 0; width: 470px; font-weight: 600; font-size: 52px; line-height: 1.02; letter-spacing: -0.05em; }
-  .banner h1 span { background: var(--hot); color: #0E0D0C; padding: 0 0.08em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-  .hole { position: absolute; right: 78px; top: 78px; width: 164px; height: 164px; --speck: #C2540F; }
-  [data-theme="dark"] .hole { --speck: #FF8F3F; }
-  .hole .glow { position: absolute; inset: -46%; background: radial-gradient(closest-side, rgba(255, 143, 63, 0.66) 0%, rgba(255, 143, 63, 0.44) 40%, rgba(255, 143, 63, 0.15) 68%, rgba(255, 143, 63, 0) 100%); }
-  .hole .disc { position: absolute; inset: 0; border-radius: 50%; background: #000; transform: scaleY(0.93); }
-  .hole .dust { position: absolute; inset: 0; border-radius: 50%; transform: scaleY(0.93); overflow: hidden; }
-  .hole .halo { position: absolute; inset: 0; }
-  .hole i { position: absolute; border-radius: 50%; background: var(--speck); }
-  .hole .dust i { background: #FF8F3F; }
 
   /* The terminal card. One picture serves both GitHub themes, as the dark cards do on the paper page. */
   .term { width: 760px; border-radius: 12px; border: 1px solid rgba(237, 233, 226, 0.16); background: var(--night); overflow: hidden; color: var(--text); }
@@ -57,41 +34,17 @@
   .term .body { padding: 6px 22px 20px; }
   .grp { margin-top: 18px; }
   .grp .head { display: flex; align-items: baseline; gap: 10px; }
-  .grp .num { font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em; color: var(--hot); }
   .grp .name { font-weight: 600; font-size: 16px; letter-spacing: -0.03em; }
   .grp .sub { margin-left: auto; font-family: var(--mono); font-size: 10px; letter-spacing: 0.12em; color: var(--dim); }
   .row { display: grid; grid-template-columns: 104px 1fr 92px; align-items: center; gap: 12px; margin-top: 7px; font-family: var(--mono); font-size: 12.5px; }
-  .row .who { color: var(--dim); }
   .row .track { height: 12px; }
   .row .fill { display: block; height: 100%; border-radius: 0 4px 4px 0; background: var(--rest); }
   .row .val { font-family: Sora, sans-serif; font-weight: 600; font-size: 14px; letter-spacing: -0.02em; color: var(--dim); }
-  .row .val small { margin-left: 7px; font-family: var(--mono); font-weight: 400; font-size: 9.5px; letter-spacing: 0.12em; }
-  .row.us .who { color: var(--text); }
   .row.us .fill { background: var(--hot); }
   .row.us .val { color: var(--text); }
-  .foot { margin-top: 20px; padding-top: 12px; border-top: 1px solid rgba(237, 233, 226, 0.08); font-family: var(--mono); font-size: 10px; letter-spacing: 0.12em; color: var(--dim); }
   .one .row { grid-template-columns: 1fr 92px; margin-top: 9px; }
   .one .grp .sub { margin-left: 0; display: block; margin-top: 5px; }
   .one .grp .head { display: block; }
-
-  /* The receipts: four measured wins, one proof number each (library part "giant proof number"). */
-  .wins { width: 760px; }
-  .wins .cells { display: grid; grid-template-columns: 1fr 1fr; }
-  .wins .cell { padding: 20px 22px 18px; border-bottom: 1px solid rgba(237, 233, 226, 0.08); }
-  .wins .cell:nth-child(odd) { border-right: 1px solid rgba(237, 233, 226, 0.08); }
-  .wins .k { font-family: var(--mono); font-size: 10px; letter-spacing: 0.14em; color: var(--dim); }
-  .wins .k .num { color: var(--hot); margin-right: 10px; }
-  .wins .big { margin-top: 10px; font-weight: 600; font-size: 54px; line-height: 1; letter-spacing: -0.05em; color: var(--hot); }
-  .wins .big small { margin-left: 8px; font-size: 18px; font-weight: 500; letter-spacing: -0.02em; color: var(--text); }
-  .wins .vs { margin-top: 10px; min-height: 36px; font-size: 12.5px; line-height: 1.45; color: var(--dim); }
-  .wins .pair { margin-top: 8px; }
-  .wins .row { grid-template-columns: 96px 1fr 84px; font-size: 11.5px; margin-top: 6px; }
-  .wins .row .track { height: 9px; position: relative; }
-  .wins .tick { position: absolute; top: -3px; width: 2px; height: 15px; margin-left: -1px; background: var(--text); }
-  .wins .row .val { font-size: 12.5px; white-space: nowrap; }
-  .wins .row .val small { margin-left: 3px; font-family: Sora, sans-serif; font-size: 11px; letter-spacing: 0; color: var(--dim); }
-  .wins .how { margin-top: 12px; font-family: var(--mono); font-size: 9px; letter-spacing: 0.12em; color: var(--rest); }
-  .wins .foot { margin: 0; padding: 12px 22px 14px; border-top: 0; font-size: 9px; }
 
   .duel { width: 860px; padding: 30px 36px 24px; background: var(--night); color: var(--text); position: relative; overflow: hidden; }
   .duel header, .duel footer { display: flex; align-items: center; justify-content: space-between; }
@@ -134,21 +87,10 @@
   .duel .highlights b { font-size: 36px; font-weight: 600; line-height: 1.1; letter-spacing: -.06em; }
   .duel .results { font-size: 20px; }
   .results td, .results th { padding: 9px 0; }
-  .results .bar { height: 13px; display: inline-block; margin-right: 14px; text-align: left; vertical-align: 1px; }
-  .results .bar i { height: 100%; display: block; background: currentColor; }
   .paper { color: var(--night); background: var(--text); }
   .paper .logo i { background: #bc4208; }
   .paper .mono { color: #534c44; }
-  .paper tr { border-color: #bcb4aa; }
-  .paper tbody tr:first-child, .paper .datum { color: #a53700; }
-  .orange { background: var(--hot); }
-  .orange .logo i, .orange .results tbody tr:first-child { background: var(--night); }
-  .orange .results tbody tr:first-child { color: white; }
-  .orange tr { border-color: #a4521b; }
-  .orange .mono { color: #39210f; }
-  .orange th, .orange td { padding: 8px 10px; }
-  .orange .datum { color: var(--night); }
-  .orange table { margin-top: 8px; }
+  .paper .datum { color: #a53700; }
   .duel .lead { display: flex; align-items: center; gap: 24px; margin: 28px 0 22px; }
   .duel .lead h3 { margin: 0; font-size: 33px; }
   .duel .evidence { display: grid; grid-template-columns: repeat(32, 6px); gap: 2px; margin-left: auto; }
@@ -165,42 +107,9 @@
   .duel .versus b { text-align: right; }
   .duel .versus + .versus { margin-top: 10px; }
 
-  /* How it works. */
-  .flow { width: 860px; color: var(--fg); }
-  .flow svg { display: block; }
-  .flow .src rect { fill: var(--box); stroke: var(--line); }
-  .flow .src text { fill: var(--fg); font-size: 13px; letter-spacing: -0.01em; }
-  .flow .wire { fill: none; stroke: var(--mut); stroke-width: 1.2; opacity: 0.75; }
-  .flow .core { fill: #0B0C0F; stroke: #FF8F3F; stroke-width: 1.5; }
-  .flow .lane { fill: rgba(237, 233, 226, 0.05); stroke: rgba(237, 233, 226, 0.14); }
-  .flow .t1 { fill: #EDE9E2; font-weight: 600; font-size: 18px; letter-spacing: -0.03em; }
-  .flow .t2 { fill: #8E8A83; font-family: 'Fragment Mono', monospace; font-size: 10px; letter-spacing: 0.1em; }
-  .flow .t3 { fill: #FF8F3F; font-family: 'Fragment Mono', monospace; font-size: 11px; letter-spacing: 0.14em; }
-  .flow .cap { fill: var(--mut); font-family: 'Fragment Mono', monospace; font-size: 10.5px; letter-spacing: 0.12em; }
-  .podium { background: var(--hot); color: var(--night); padding-bottom: 30px; }
-  .podium .logo i { background: var(--night); }
-  .podium .mono { color: #48240c; }
-  .podium h3 { margin-bottom: 25px; font-size: 43px; }
-  .podium .rank { display: grid; grid-template-columns: 165px 1fr 58px 94px; gap: 12px;
-    align-items: center; padding: 12px 0; font-size: 21px; font-weight: 500; letter-spacing: -.045em;
-    font-variant-numeric: tabular-nums; border-top: 1px solid #b15a20; }
-  .podium .rank > :nth-child(n+3) { text-align: right; }
-  .podium .rank.mono { font-size: 12px; letter-spacing: .05em; padding: 0 0 10px; border: none; }
-  .podium .rank.best { margin: 0 -14px; padding: 15px 14px; background: var(--night); color: #fff; font-weight: 600; }
-  .podium .matrix { display: grid; grid-auto-flow: column; grid-template-rows: repeat(4, 4px); gap: 1px; }
-  .podium .matrix i { background: currentColor; }
-  .podium .matrix .miss { opacity: .17; }
-  .podium .highlights { margin-top: 16px; border-top: 2px solid var(--night); padding-top: 19px; }
 </style>
 </head>
 <body>
-
-<section class="shot banner" data-shot="banner" data-themes="light dark">
-  <div class="hole"><div class="glow"></div><div class="halo"></div><div class="disc"></div><div class="dust"></div></div>
-  <div class="logo">memhole<i></i><span class="status">mem ✓</span></div>
-  <div class="kick">SEARCH FOR CLAUDE CODE, CODEX, PI AND OPENCODE</div>
-  <h1>Your coding agents' memory, <span>with receipts.</span></h1>
-</section>
 
 <div class="series">
 <section class="shot duel" data-shot="head-to-head" id="head-to-head">
@@ -245,58 +154,6 @@ for (const [label, total, fresh, replay] of [
   document.querySelector('.replay .groups').append(group);
 }
 </script>
-
-<section class="shot duel podium" data-shot="accuracy">
-  <header><div class="logo">memhole<i></i></div><span class="mono">/ &nbsp; NOVEMBER 2026 &nbsp; / &nbsp; 120 CASES &times; 3 PASSES</span></header>
-  <h3>First in accuracy on all three passes.</h3>
-  <div class="rank mono"><span>TOOL</span><span>ONE SQUARE PER ATTEMPT</span><span>RIGHT</span><span>ACCURACY</span></div>
-  <div class="ranks"></div>
-  <div class="highlights">
-    <div><b>+22</b>Answers over runner-up</div>
-    <div><b>93 / 120</b>Cases right all three times</div>
-    <div><b>4.00</b>Correct answers per minute</div>
-  </div>
-</section>
-<script>
-  // Totals from docs/four-tool-scores.csv, grouped by tool across all three tests.
-  const attempts = 360;
-  const ranks = document.querySelector('.podium .ranks');
-  for (const [tool, right] of [['memhole', 302], ['MemPalace', 280], ['deja-vu', 266], ['agentmemory', 239]]) {
-    const row = document.createElement('div');
-    row.className = ranks.childElementCount ? 'rank' : 'rank best';
-    const cells = '<i></i>'.repeat(right) + '<i class="miss"></i>'.repeat(attempts - right);
-    row.innerHTML = `<span>${tool}</span><span class="matrix">${cells}</span>
-      <span>${right}</span><span>${(100 * right / attempts).toFixed(2)}%</span>`;
-    ranks.append(row);
-  }
-</script>
-
-<section class="shot duel paper orange" data-shot="four-tools">
-  <header><div class="logo">memhole<i></i></div><span class="mono">/ &nbsp; THE SCOREBOARD &nbsp; / &nbsp; CORRECT ANSWERS</span></header>
-  <div class="lead"><div class="datum">436/450</div><h3>31 more right answers.<br>36% fewer reader tokens.</h3></div>
-  <div class="mono">LONGMEMEVAL &nbsp; / &nbsp; BEST OF 4 FRESH RUNS &nbsp; / &nbsp; VS. ARCHIVED MEMPALACE</div>
-  <table class="results">
-    <thead><tr><th>History</th><th>memhole</th><th>MemPalace</th></tr></thead>
-    <tbody>
-      <tr><td>All attempts</td><td>436 / 450</td><td>405 / 450</td></tr>
-      <tr><td>Long histories</td><td>179 / 180</td><td>171 / 180</td></tr>
-      <tr><td>Short histories</td><td>178 / 180</td><td>173 / 180</td></tr>
-      <tr><td>23,867 chats</td><td>79 / 90</td><td>61 / 90</td></tr>
-    </tbody>
-  </table>
-  <h3 style="font-size:31px;margin-top:32px">First out of four memory tools.</h3>
-  <div class="mono">NOVEMBER &nbsp; / &nbsp; THREE TESTS &nbsp; / &nbsp; 360 ATTEMPTS PER TOOL</div>
-  <table class="results field">
-    <thead class="mono"><tr><th>TOOL</th><th>CODING</th><th>MIXED</th><th>LME-S</th><th>RIGHT / 360</th></tr></thead>
-    <tbody>
-      <tr><td>memhole</td><td>80</td><td>56</td><td>166</td><td></td></tr>
-      <tr><td>MemPalace</td><td>73</td><td>41</td><td>166</td><td></td></tr>
-      <tr><td>deja-vu</td><td>64</td><td>43</td><td>159</td><td></td></tr>
-      <tr><td>agentmemory</td><td>68</td><td>36</td><td>135</td><td></td></tr>
-    </tbody>
-  </table>
-  <footer class="mono">90 coding attempts · 90 mixed archive attempts · 180 LongMemEval-S attempts</footer>
-</section>
 
 <section class="shot duel" data-shot="one-search">
   <header><div class="logo">memhole<i></i></div><span class="mono">/ &nbsp; ONE SEARCH PER QUESTION &nbsp; / &nbsp; LONGMEMEVAL-S</span></header>
@@ -399,48 +256,6 @@ for (const [label, total, fresh, replay] of [
 </section>
 </div>
 
-<section class="shot term wins" data-shot="scoreboard">
-  <div class="bar"><span class="dots"><i></i><i></i><i></i></span><b>memhole · the receipts</b></div>
-  <div class="cells">
-    <div class="cell">
-      <div class="k"><span class="num">01</span>SPEED</div>
-      <div class="big">10<small>&times; faster</small></div>
-      <div class="vs">14 s an answer. Claude Code searching the same chats on its own took 145 s.</div>
-      <div class="pair" data-max="145"><div class="row us"><span class="who">memhole</span><span class="track"><span class="fill" data-v="14"></span></span><span class="val">14 s</span></div>
-        <div class="row"><span class="who">Claude alone</span><span class="track"><span class="fill" data-v="145"></span></span><span class="val">145 s</span></div></div>
-      <div class="how">YOUR OWN CODING CHATS · 30 QUESTIONS x 3</div>
-    </div>
-    <div class="cell">
-      <div class="k"><span class="num">02</span>COST</div>
-      <div class="big">36%<small>cheaper</small></div>
-      <div class="vs">$0.068 an answer against $0.106.</div>
-      <div class="pair" data-max="0.106"><div class="row us"><span class="who">memhole</span><span class="track"><span class="fill" data-v="0.068"></span></span><span class="val">$0.068</span></div>
-        <div class="row"><span class="who">Claude alone</span><span class="track"><span class="fill" data-v="0.106"></span></span><span class="val">$0.106</span></div></div>
-      <div class="how">SAME TEST · SAME MODEL · COST PER ANSWER</div>
-    </div>
-    <div class="cell">
-      <div class="k"><span class="num">03</span>THE BIGGEST INDEX</div>
-      <div class="big">+30%<small>right answers</small></div>
-      <div class="vs">23,867 chats in one index. memhole got 56 right; the next best tool got 43.</div>
-      <div class="pair" data-max="90"><div class="row us"><span class="who">memhole</span><span class="track"><span class="fill" data-v="56"></span></span><span class="val">56</span></div>
-        <div class="row"><span class="who">deja-vu</span><span class="track"><span class="fill" data-v="43"></span></span><span class="val">43</span></div>
-        <div class="row"><span class="who">MemPalace</span><span class="track"><span class="fill" data-v="41"></span></span><span class="val">41</span></div>
-        <div class="row"><span class="who">agentmemory</span><span class="track"><span class="fill" data-v="36"></span></span><span class="val">36</span></div></div>
-      <div class="how">30 QUESTIONS x 3 · OUT OF 90</div>
-    </div>
-    <div class="cell">
-      <div class="k"><span class="num">04</span>RECALL AT SCALE</div>
-      <div class="big">3<small>/ 3 big tests won</small></div>
-      <div class="vs">More right answers than the next best tool, which is the white tick on each bar.</div>
-      <div class="pair"><div class="row us"><span class="who">23,867 chats</span><span class="track"><span class="fill" data-v="56" data-m="90" data-r="43"></span></span><span class="val">56 <small>vs 43</small></span></div>
-        <div class="row us"><span class="who">LongMemEval-M</span><span class="track"><span class="fill" data-v="172" data-m="180" data-r="164"></span></span><span class="val">172 <small>vs 164</small></span></div>
-        <div class="row us"><span class="who">coding chats</span><span class="track"><span class="fill" data-v="80" data-m="90" data-r="73"></span></span><span class="val">80 <small>vs 73</small></span></div></div>
-      <div class="how">NEXT BEST: DEJA-VU · MEMPALACE · MEMPALACE</div>
-    </div>
-  </div>
-  <div class="foot">SAME QUESTIONS FOR EVERY TOOL · CLAUDE ALONE = CLAUDE CODE WITH ONLY ITS OWN SEARCH</div>
-</section>
-
 <section class="shot term one" data-shot="recall">
   <div class="bar"><span class="dots"><i></i><i></i><i></i></span><b>memhole · longmemeval</b><em>HOW WELL IT REMEMBERS</em></div>
   <div class="body">
@@ -457,33 +272,6 @@ for (const [label, total, fresh, replay] of [
       <div class="row us"><span class="track"><span class="fill" style="width:94%"></span></span><span class="val">94 / 100</span></div>
     </div>
   </div>
-</section>
-
-<section class="shot flow" data-shot="how-it-works" data-themes="light dark">
-  <svg xmlns="http://www.w3.org/2000/svg" width="860" height="325" viewBox="0 0 900 340">
-    <g class="src">
-      <rect x="4" y="30" width="226" height="42" rx="10" /><text x="117" y="56" text-anchor="middle">Claude Code chats</text>
-      <rect x="4" y="88" width="226" height="42" rx="10" /><text x="117" y="114" text-anchor="middle">Codex, pi and opencode chats</text>
-      <rect x="4" y="146" width="226" height="42" rx="10" /><text x="117" y="172" text-anchor="middle">Your notes folders</text>
-      <rect x="4" y="204" width="226" height="42" rx="10" /><text x="117" y="230" text-anchor="middle">PDFs (own lane)</text>
-      <rect x="4" y="262" width="226" height="42" rx="10" /><text x="117" y="288" text-anchor="middle">Tool output (opt-in lane)</text>
-      <rect x="672" y="82" width="218" height="42" rx="10" /><text x="781" y="108" text-anchor="middle">Claude Code</text>
-      <rect x="672" y="144" width="218" height="42" rx="10" /><text x="781" y="170" text-anchor="middle">Codex</text>
-      <rect x="672" y="206" width="218" height="42" rx="10" /><text x="781" y="232" text-anchor="middle">Any agent, via memhole mcp</text>
-    </g>
-    <path class="wire" d="M232,51 C272,51 270,165 320,165" /><path class="wire" d="M232,109 C272,109 270,165 320,165" />
-    <path class="wire" d="M232,167 C272,167 270,165 320,165" /><path class="wire" d="M232,225 C272,225 270,165 320,165" />
-    <path class="wire" d="M232,283 C272,283 270,165 320,165" />
-    <path class="wire" d="M580,165 C625,165 625,103 670,103" /><path class="wire" d="M580,165 L670,165" /><path class="wire" d="M580,165 C625,165 625,227 670,227" />
-    <rect class="core" x="322" y="62" width="256" height="206" rx="12" />
-    <text class="t1" x="450" y="100" text-anchor="middle">one SQLite file</text>
-    <text class="t2" x="450" y="120" text-anchor="middle">ON YOUR MACHINE · EVERY WORD KEPT</text>
-    <rect class="lane" x="344" y="140" width="212" height="46" rx="8" />
-    <text class="t3" x="450" y="160" text-anchor="middle">MEANING</text><text class="t2" x="450" y="176" text-anchor="middle">EMBEDDINGGEMMA VECTORS</text>
-    <rect class="lane" x="344" y="198" width="212" height="46" rx="8" />
-    <text class="t3" x="450" y="218" text-anchor="middle">KEYWORDS</text><text class="t2" x="450" y="234" text-anchor="middle">BM25 · EXACT STRINGS</text>
-    <text class="cap" x="450" y="330" text-anchor="middle">SEARCH RUNS ON YOUR CPU, IN ONE PROCESS · NO SERVER · NO API KEY</text>
-  </svg>
 </section>
 
 <script>
@@ -528,10 +316,6 @@ for (const [label, total, fresh, replay] of [
   }
 })();
 
-for (const row of document.querySelectorAll('.field tbody tr')) {
-  const total = Array.from(row.cells).slice(1, 4).reduce((sum, cell) => sum + Number(cell.textContent), 0);
-  row.cells[4].innerHTML = '<span class="bar" style="width:180px"><i style="width:' + total / 360 * 100 + '%"></i></span>' + total;
-}
 document.querySelector('.duel .evidence').innerHTML = '<i></i>'.repeat(896);
 for (const row of document.querySelectorAll('.versus')) {
   const [hits, total] = row.querySelector('b').textContent.split('/').map(Number);
@@ -539,27 +323,6 @@ for (const row of document.querySelectorAll('.versus')) {
   row.querySelector('i').innerHTML = '<span></span>'.repeat(hits);
 }
 
-// The receipts: each bar's width is its value over the cell's max, so no width is typed by hand.
-document.querySelectorAll('.wins .pair').forEach(p => p.querySelectorAll('.fill').forEach(f => {
-  const m = +(f.dataset.m ?? p.dataset.max);
-  f.style.width = (100 * +f.dataset.v / m).toFixed(1) + '%';
-  // The next best tool's score, as a tick on the same track.
-  if (f.dataset.r) { const t = document.createElement('i'); t.className = 'tick'; t.style.left = (100 * +f.dataset.r / m).toFixed(1) + '%'; f.parentNode.append(t); }
-}));
-</script>
-<script>
-// The dust in and around the hole, from a fixed seed, so every render gives the same picture.
-(() => {
-  let s = 11;
-  const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
-  const dot = (el, x, y, size, a) => { const i = document.createElement('i'); i.style.cssText = `left:${x}%;top:${y}%;width:${size}px;height:${size}px;opacity:${a}`; el.appendChild(i); };
-  const hole = document.querySelector('.hole');
-  for (let k = 0; k < 260; k++) dot(hole.querySelector('.dust'), r() * 100, 54 + ((r() + r() + r()) / 3) * 40, 0.8 + r() * 1.1, 0.2 + r() * 0.7);
-  for (let k = 0; k < 210; k++) {
-    const ang = r() * Math.PI * 2, rad = 56 + r() ** 1.6 * 44;
-    dot(hole.querySelector('.halo'), 50 + Math.cos(ang) * rad, 50 + Math.sin(ang) * rad * 0.42, 0.8 + r() * 1.2, (0.15 + r() * 0.55) * (1 - (rad - 56) / 60));
-  }
-})();
 </script>
 
 </body>

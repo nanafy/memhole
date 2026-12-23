@@ -104,9 +104,9 @@ server.addTool({
   name: "memory_search",
   annotations: READ_ONLY,
   description:
-    "Hybrid search (embeddings + BM25, RRF-fused, cross-encoder reranked) over Claude Code, Codex, pi, opencode, Antigravity and Hermes chats, hand-written notes/folders, and recovered history.jsonl prompts.\n" +
+    "Hybrid search (sentence embeddings + BM25) over Claude Code, Codex, pi, opencode, Antigravity and Hermes chats, hand-written notes/folders, and recovered history.jsonl prompts.\n" +
     "PICK THE RIGHT TOOL FIRST: use memory_timeline (3-" + ANGLES_MAX + " short queries, or numeric `chat`) for history, decisions, reversals, worries, or where work stands; use memory_about (`identifier` + `project`) for a file, `file.ts:123`, ticket, or PR; use memory_search here for one fact, exact wording, or broad candidate gathering. Snippets are cut — pass `id` or `ids` (up to " + ZOOM_MAX + ") to memory_zoom to read key hits in full instead of guessing from snippets.\n" +
-    "RETURNS: hits with source (memory|transcript|history|tool|document), agent (claude|codex|pi|opencode|antigravity|hermes|notes), project, role, text snippet, path, and `identifiers` (pass to memory_about). Shared fields sit once in `same_for_every_hit` (each `path` follows its `folder`). Deep relevance searches also return `since_top` (later turns on the topic, newest first) — read hits and `since_top` in date order to see what changed; newest is not automatically true. Set sort='recent'|'oldest' to order one search's hits by time. Codex workspace context comes from hooks/session metadata; if unavailable, bind with memory_setup workspacePath.\n\n" +
+    "RETURNS: hits with source (memory|transcript|history|tool|document), agent (claude|codex|pi|opencode|antigravity|hermes|notes), project, role, text (a long message's sentences nearest the query), `chat` (hits with one number share a chat) or a note's `path`, and `identifiers` the text does not show (pass to memory_about). Shared fields sit once in `same_for_every_hit` (each `path` follows its `folder`). Deep relevance searches also return `since_top` (later turns on the topic, newest first) — read hits and `since_top` in date order to see what changed; newest is not automatically true. Set sort='recent'|'oldest' to order one search's hits by time. Codex workspace context comes from hooks/session metadata; if unavailable, bind with memory_setup workspacePath.\n\n" +
     "SEPARATE LANES (never mixed into normal search):\n" +
     "  source='tool' — verbatim file reads, command output and app results. Search chats first, read handles, then branch into source='tool' (enabled via config.json index.tools / memory_setup).\n" +
     "  source='document' — PDF text in notes folders (datasheets, papers, manuals). Also search here when a question names a part, paper or manual.\n\n" +
@@ -118,7 +118,7 @@ server.addTool({
     "  (4) To weigh hits across searches, run with rerank:false and pass kept ids to memory_rerank with the real question (also set rerank:false for code). For exact dates, totals or past advice, use depth:'whole' and check with memory_rerank.",
   parameters: z.object({
     query: z.string().describe("What to recall — natural language question or keywords."),
-    k: z.number().int().min(1).max(K_MAX).optional().describe("How many results (the deepResults setting, 20 unless changed; the normalResults setting, 8 unless changed, at depth 'normal')."),
+    k: z.number().int().min(1).max(K_MAX).optional().describe("How many results (the deepResults setting, 30 unless changed; the normalResults setting, 8 unless changed, at depth 'normal')."),
     source: z.enum(SOURCES).optional().describe(
       "Filter by where the row came from. 'memory' = hand-written notes. 'transcript' = full " +
       "conversations. 'history' = the user's PROMPTS ONLY, recovered from history.jsonl for days " +

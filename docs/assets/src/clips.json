@@ -1,0 +1,22 @@
+{
+  "forgot-the-name": {"parts": [
+    {"cast": "n2-forgot", "window": "new", "ring": ["It was Trieline, dropped on September 24.", "mem ✓ 15:34"], "mark": 4.3}]},
+  "forgot-the-name-phone": {"parts": [
+    {"cast": "n5-forgot", "window": "new", "ring": ["It was Trieline, dropped on 24 September 2026:", "mem ✓ 17:36"], "mark": 4.3}]},
+  "saves-itself": {"parts": [
+    {"cast": "n-aside", "window": "claude", "ring": ["staging moved to port 8443 btw.", "mem ✓ 15:27"], "zoom": 1.5, "watch": true, "mark": 4.3},
+    {"cast": "n-port", "window": "new", "ring": ["Staging is on port 8443; you mentioned the move earlier today,"]}]},
+  "same-bug-again": {"rows": 20, "from": 5.5, "parts": [
+    {"cast": "n2-bug", "window": "new", "ring": ["On October 4, setting the HTTP agent's keepAliveTimeout to 4000 ms,"]}]},
+  "fixed-in-codex": {"rows": 20, "parts": [
+    {"cast": "n3-codex", "window": "codex", "ring": ["I set client_max_body_size 20m in the /uploads location and reloaded nginx,"], "foot": false, "type": 2.6, "wait": 1.2},
+    {"cast": "n3-413", "window": "new", "ring": ["You set client_max_body_size 20m in nginx's /uploads location and reloaded it,"]}]},
+  "not-just-code": {"rows": 21, "parts": [
+    {"cast": "n2-ramen", "window": "new", "ring": ["On December 7 you did 90, called the broth great, and said you'd go 100 next time."]}]},
+  "one-line-in-a-pile": {"rows": 21, "from": 5.5, "parts": [
+    {"cast": "n-playlist", "window": "pile", "ring": ["Probably \"Summer Vibes\","]}]},
+  "new-chat-picks-up": {"rows": 24, "from": 5.5, "parts": [
+    {"cast": "n4-recap", "window": "new", "ring": ["Left: show the card's remaining balance after the order, and add the gift card to the email receipt."]}]},
+  "learns-your-habits": {"rows": 24, "parts": [
+    {"cast": "n-habits", "window": "claude", "ring": ["I drafted two rules, each from 11 chats:"]}]}
+}

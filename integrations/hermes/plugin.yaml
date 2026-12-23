@@ -1,5 +1,5 @@
 name: memhole
-version: 1.22.1
+version: 1.23.0
 description: "Local search over every coding-agent chat on this machine (Hermes, Claude Code, Codex, pi, opencode, Antigravity). No API key, no cloud."
 requires_hermes: ">=0.21.6"
 license: Apache-2.0

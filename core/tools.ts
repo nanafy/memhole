@@ -12,6 +12,8 @@ import { resolveProjectKeys } from "./projects.ts";
 import { getConfig, readIndexSettings } from "./config.ts";
 import { SqliteBackend, type Filters } from "./backend.ts";
 import type { Encoder } from "./encoder.ts";
+import { excerpt, gather } from "./excerpt.ts";
+import { WINDOW } from "./sentences.ts";
 import { SINCE_TOP_K, depthK, deepResponse, sinceTopNote } from "./deep-directive.ts";
 import { settingNumber, settingText } from "./settings.ts";
 import { UNREADABLE, currentGate, makeGate, privateMode, readRules, type Gate } from "./visibility.ts";
@@ -24,10 +26,16 @@ import { dropDraft, keepDraft, readDraft, savePath } from "./repeat-drafts.ts";
 import { answerOffer, draftOffer } from "./repeat-answer.ts";
 import { moveSaved, removeSaved, samePath, savedPlaces, savedRows, type Place, type SavedReply, type SavedRow } from "./saved.ts";
 
+const sessionsOf = (be: SqliteBackend, rows: { id: number }[]): Map<number, string> =>
+  new Map(be.docMeta(rows.map((r) => r.id)).flatMap((m) => (m.session_id ? [[m.id, m.session_id]] : [])));
+
 export type ReadMode = { private?: boolean; folder?: string; publicOnly?: boolean };
 
 export const SNIPPET_CHARS = 1200;
-const snippetChars = () => settingNumber("snippetChars", SNIPPET_CHARS);
+const snippet = (text: string, passage: string | undefined, sentences?: [number, number][]) => {
+  const limit = settingNumber("snippetChars", sentences ? WINDOW : SNIPPET_CHARS);
+  return text.length <= limit ? text : sentences ? gather(text, sentences, limit) : excerpt(text, passage, limit);
+};
 
 export type SearchArgs = {
   query: string;
@@ -58,7 +66,7 @@ function bound(text: string, endOfDay: boolean): string | null {
 
 export type SearchHit = {
   id: number; source: string; agent: string; project: string; role: string | null; ts: string | null;
-  path: string; score: number; identifiers: string[]; text: string; machine?: string;
+  path: string; session?: string; score: number; identifiers: string[]; text: string; machine?: string;
 };
 
 export const sentBy = (names: Map<string, string>, machine: string | null): { machine?: string } =>
@@ -174,8 +182,9 @@ export async function searchTool(backend: SqliteBackend, args: SearchArgs, mode:
     };
   }
   const deep = args.depth !== "normal";
-  const { hits, dense } = await searchWithPool(backend, args.query, whole ? args.k ?? RERANK_TOP : depthK(args.depth, args.k), {
-    ...filters, source: whole ? "transcript" : args.source,
+  const byPassage = whole && args.k === undefined;
+  const { hits, dense } = await searchWithPool(backend, args.query, whole ? args.k ?? RERANK_TOP : depthK(args.depth, args.k, backend.hasSentences({ source: args.source })), {
+    ...filters, source: whole ? "transcript" : args.source, byPassage,
   }, args.sort ?? "relevance", args.rerank ?? true, encoder);
   const trace = settingText("tracePath");
   if (trace) {
@@ -184,14 +193,14 @@ export async function searchTool(backend: SqliteBackend, args: SearchArgs, mode:
         JSON.stringify({ q: args.query, project: args.project ?? null, ids: hits.map((h) => h.id) }) + "\n");
     } catch {  }
   }
-  const limit = snippetChars();
   const names = backend.machineNames();
-  const shape = (h: Hit): SearchHit => ({
+  const shaped = (list: Hit[]): SearchHit[] => { const sessions = sessionsOf(backend, list); return list.map((h) => shape(h, sessions)); };
+  const shape = (h: Hit, sessions: Map<number, string>): SearchHit => ({
     id: h.id,
     source: h.source, agent: h.agent, project: h.project, role: h.role, ts: h.ts,
-    path: h.path, score: Number(h.rrf.toFixed(4)),
+    path: h.path, session: sessions.get(h.id), score: Number(h.rrf.toFixed(4)),
     identifiers: scanIdentifiers(h.text),
-    text: h.text.length > limit ? h.text.slice(0, limit) + "…" : h.text,
+    text: snippet(h.text, h.passage, h.sentences),
     ...sentBy(names, h.machine),
   });
   const partial = backend.firstIndexPending();
@@ -206,7 +215,7 @@ export async function searchTool(backend: SqliteBackend, args: SearchArgs, mode:
   }
   if (whole) return wholeReply(backend, args.query, hits, gate.visible, (m) => sentBy(names, m),
     filters.since, filters.until, partial ? FIRST_INDEX_NOTE : undefined, args.k === undefined ? dense : []);
-  const results: SearchHit[] = hits.map(shape);
+  const results: SearchHit[] = shaped(hits);
   if (!deep) return results;
   const reply: DeepReply = deepResponse(results, partial ? FIRST_INDEX_NOTE : undefined);
   const top = results[0]?.ts;
@@ -216,10 +225,11 @@ export async function searchTool(backend: SqliteBackend, args: SearchArgs, mode:
     }, "recent", false, encoder);
     const shown = new Set(results.map((r) => r.id));
     const after = later.filter((h) => h.id !== results[0].id && h.ts !== null && h.ts > top).slice(0, SINCE_TOP_K);
+    const fresh = new Map(shaped(after.filter((h) => !shown.has(h.id))).map((h) => [h.id, h]));
     const today = new Date();
     reply.since_top = {
       from: top, today: today.toISOString().slice(0, 10), note: sinceTopNote(today, top, after.length, filters.until),
-      results: after.map((h) => shown.has(h.id) ? { id: h.id, ts: h.ts, in_results: true as const } : shape(h)),
+      results: after.map((h) => fresh.get(h.id) ?? { id: h.id, ts: h.ts, in_results: true as const }),
     };
   }
   return reply;
@@ -242,15 +252,15 @@ export async function rerankTool(backend: SqliteBackend, args: RerankArgs, mode:
   if (!gate) return { error: UNREADABLE };
   const ids = [...new Set(args.ids)];
   if (ids.length === 0 || ids.length > MAX_POOLED) return { error: `pass 1 to ${MAX_POOLED} distinct ids, not ${ids.length}` };
-  const { docs, reranked } = await rerankDocs(backend, args.query, ids, gate.visible, encoder);
-  const limit = snippetChars();
+  const { docs, passages, reranked } = await rerankDocs(backend, args.query, ids, gate.visible, encoder);
   const names = backend.machineNames();
+  const sessions = sessionsOf(backend, docs);
   const results: RerankHit[] = docs.slice(0, depthK(undefined, args.k)).map((d, i) => ({
     id: d.id,
     source: d.source, agent: d.agent, project: d.project, role: d.role, ts: d.ts,
-    path: d.path, rank: i + 1,
+    path: d.path, session: sessions.get(d.id), rank: i + 1,
     identifiers: scanIdentifiers(d.text),
-    text: d.text.length > limit ? d.text.slice(0, limit) + "…" : d.text,
+    text: snippet(d.text, passages.get(d.id)),
     ...sentBy(names, d.machine),
   }));
   return { results, not_found: ids.length - docs.length, ...(reranked ? {} : { note: "the reranker failed, so the hits keep the order given" }) };

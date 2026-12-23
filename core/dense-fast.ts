@@ -93,7 +93,7 @@ export function windowClauses(f: Filters): { clauses: string[]; args: string[] }
   return { clauses, args };
 }
 
-function chunksInWindow(db: Database_, f: Filters): Set<number> {
+export function chunksInWindow(db: Database_, f: Filters): Set<number> {
   const { clauses, args } = windowClauses(f);
   const sql = `SELECT c.id FROM chunks c JOIN docs d ON d.id = c.doc_id WHERE ${clauses.map((w) => `d.${w}`).join(" AND ")}`;
   const ids = new Set<number>();

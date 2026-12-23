@@ -14,11 +14,22 @@ const deep = { depth: "deep", keep_going: "advice", results: [hit(1, "a.jsonl"),
 const out = JSON.parse(leanReply(deep));
 check("shared fields are written once", out.same_for_every_hit.source === "transcript" && out.same_for_every_hit.project === "-work-x"
   && out.results.every((h: Record<string, unknown>) => !("source" in h) && !("agent" in h) && !("project" in h)));
-check("folder plus path gives back each full path",
-  out.results.map((h: { path: string }) => out.same_for_every_hit.folder + h.path).join() === deep.results.map((h) => h.path).join());
+const notes = [hit(1, "a.md", { source: "memory" }), hit(2, "b.md", { source: "memory" }), hit(3, "c.jsonl")];
+const noted = JSON.parse(leanReply({ results: notes }));
+check("folder plus path gives back each note's full path",
+  noted.results.slice(0, 2).map((h: { path: string }) => noted.same_for_every_hit.folder + h.path).join() === notes.slice(0, 2).map((h) => h.path).join());
+const chats = JSON.parse(leanReply({ results: [hit(1, "a.jsonl"), hit(2, "b.jsonl"), hit(3, "a.jsonl")], since_top: { results: [hit(4, "b.jsonl"), { id: 1, in_results: true }] } }));
+check("a chat hit carries its chat's number in place of the file's path, the same one in both lists",
+  chats.results.map((h: { chat: number }) => h.chat).join() === "1,2,1" && chats.since_top.results[0].chat === 2 && !JSON.stringify(chats).includes(".jsonl"));
+const oneFile = JSON.parse(leanReply({ results: [hit(1, "opencode.db", { session: "a" }), hit(2, "opencode.db", { session: "b" }), hit(3, "s/subagents/agent-1.jsonl")] }));
+check("two chats kept in one file get two numbers", oneFile.results[0].chat === 1 && oneFile.results[1].chat === 2 && !("session" in oneFile.results[0]));
+check("a prompt an agent wrote for its helper is not the user's", oneFile.results[0].role === "user" && oneFile.results[2].role === "agent-prompt");
+check("a time keeps its minutes", out.results[0].ts === "2026-10-01T00:00Z");
 check("every hit's text is unchanged", out.results.map((h: { text: string }) => h.text).join() === "turn 1,turn 2");
-check("an empty identifier list goes, a full one stays", !("identifiers" in out.results[0]) && out.results[1].identifiers[0] === "core/x.ts");
-check("the advice and other fields stay", out.keep_going === "advice" && out.depth === "deep" && out.results[0].score === 0.03);
+check("only identifiers the text does not show are listed", !("identifiers" in out.results[0]) && out.results[1].identifiers[0] === "core/x.ts"
+  && !("identifiers" in JSON.parse(leanReply([hit(1, "a.jsonl", { text: "see core/x.ts", identifiers: ["core/x.ts"] })]))[0])
+  && JSON.parse(leanReply([hit(1, "a.jsonl", { text: "see #164", identifiers: ["#16", "#164"] })]))[0].identifiers.join() === "#16");
+check("the advice and other fields stay, the score goes", out.keep_going === "advice" && out.depth === "deep" && !("score" in out.results[0]));
 check("no indenting", !leanReply(deep).includes("\n"));
 
 check("the hits come before the advice, with and without shared fields",
@@ -39,10 +50,10 @@ check("a field that differs stays on each hit", mixed.results[0].source === "tra
   && !("source" in mixed.same_for_every_hit));
 
 const one = JSON.parse(leanReply({ results: [hit(1, "a.jsonl")] }));
-check("a single hit keeps its own fields", one.results[0].path.startsWith("C:/") && !("same_for_every_hit" in one));
+check("a single hit keeps its own fields", one.results[0].source === "transcript" && !("same_for_every_hit" in one));
 
 const bare = JSON.parse(leanReply([hit(1, "a.jsonl"), hit(2, "b.jsonl")]));
-check("a bare list keeps its shape", Array.isArray(bare) && bare[0].source === "transcript" && bare[0].path.startsWith("C:/"));
+check("a bare list keeps its shape", Array.isArray(bare) && bare[0].source === "transcript" && bare[1].chat === 2);
 
 const err = JSON.parse(leanReply({ error: "no project matches" }));
 check("an error passes through", err.error === "no project matches");
@@ -52,6 +63,6 @@ const wire = leanReply({ whole: true, results: turns });
 check("Codex keeps whole ids from MCP content", hitIds({ content: [{ type: "text", text: wire }] }).join() === "1,2,3");
 check("whole results group equal times only within a chat", JSON.parse(wire).conversations.length === 2);
 check("compaction restores ids, dates, speakers and exact messages", JSON.stringify(parseHits(wire)) ===
-  JSON.stringify(turns.map(({ id, role, text, ts }) => ({ id, role, text, ts }))));
+  JSON.stringify(turns.map(({ id, role, text }) => ({ id, role, text, ts: "2026-10-01T00:00Z" }))));
 
 if (failed) { console.error(`${failed} failed`); process.exit(1); }

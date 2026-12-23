@@ -50,6 +50,18 @@ function copySkills(paths, out) {
  });
 }
 
+function linkHome(out, page) {
+ const home=json(join(root,'package.json')).repository.url.replace(/^git\+|\.git$/g,''),path=join(out,page);
+ const address=link=>{
+  const file=link.split(/[#?]/)[0];
+  if(/^(https?|mailto):/.test(link) || existsSync(join(out,file)))return link;
+  if(!existsSync(join(root,file)))throw Error(`${page} links to ${link}, which is not in the repository`);
+  return `${home}/${/\.(svg|png|gif|jpe?g|webp)$/.test(file)?'raw':'blob'}/HEAD/${link}`;
+ };
+ writeFileSync(path,readFileSync(path,'utf8').replace(/\b(src|srcset|href)="([^"]*)"|\]\(([^)\s]*)/g,
+  (_,name,tag,md)=>name?`${name}="${address(tag)}"`:`](${address(md)}`));
+}
+
 async function codexPlugin(out) {
  const manifest=json(join(root,'.codex-plugin/plugin.json'));
  manifest.skills=copySkills(manifest.skills,out);
@@ -60,6 +72,7 @@ async function codexPlugin(out) {
  manifest.interface={...manifest.interface,composerIcon:'./assets/icon.png',logo:'./assets/icon.png',screenshots:['./assets/screenshot.png']};
  write(join(out,'.codex-plugin/plugin.json'),manifest);
  for(const doc of ['LICENSE','README.md','SECURITY.md','.codexignore']){cpSync(join(root,doc),join(out,doc));lf(join(out,doc));}
+ linkHome(out,'README.md');
  const hooks=json(join(root,'hooks/codex.json'));
  for(const groups of Object.values(hooks.hooks))for(const group of groups)for(const hook of group.hooks)
   hook.command=hook.command.replace('/scripts/codex-hook.mjs','/hooks/codex-hook.mjs');

@@ -428,7 +428,7 @@ export const SETTINGS = [
   {
     key: 'deepResults',
     env: 'MEMHOLE_DEEP_K',
-    def: '20',
+    def: '30',
     what: "How many hits a search returns when it gets no count. 1 to 30.",
   },
   {
@@ -440,7 +440,7 @@ export const SETTINGS = [
   {
     key: 'snippetChars',
     env: 'MEMHOLE_SNIPPET_CHARS',
-    def: '1200',
+    def: '400',
     what: "How many characters of a hit search shows. Zoom shows all of it. 100 to 20000.",
   },
   {

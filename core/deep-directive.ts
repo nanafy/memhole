@@ -2,9 +2,10 @@ import { settingNumber } from "./settings.ts";
 
 export const DEEP_K = 20;
 export const NORMAL_K = 8;
+export const SENTENCE_K = 30;
 
-export function depthK(depth: string | undefined, k: number | undefined): number {
-  return k ?? (depth === "normal" ? settingNumber("normalResults", NORMAL_K) : settingNumber("deepResults", DEEP_K));
+export function depthK(depth: string | undefined, k: number | undefined, sentences = false): number {
+  return k ?? (depth === "normal" ? settingNumber("normalResults", NORMAL_K) : settingNumber("deepResults", sentences ? SENTENCE_K : DEEP_K));
 }
 
 export const DEEP_DIRECTIVE =

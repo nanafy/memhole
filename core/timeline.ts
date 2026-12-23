@@ -1,5 +1,6 @@
 import { isHelperFile, mainFile, type DocRow, type SqliteBackend } from "./backend.ts";
 import type { Encoder } from "./encoder.ts";
+import { excerpt } from "./excerpt.ts";
 import { hybridSearch } from "./search.ts";
 import { LINES_MAX } from "./names.mjs";
 import { FIRST_INDEX_NOTE, searchFilters, sentBy, type ReadMode, type SearchError } from "./tools.ts";
@@ -17,19 +18,14 @@ type Row = Pick<DocRow, "id" | "ts" | "source" | "role" | "agent" | "project" | 
 
 const whoSaid = (r: Row) => (r.role === "user" ? (isHelperFile(r.path) ? "agent-prompt" : "user") : r.source === "memory" ? "note" : r.agent);
 
-export function excerpt(message: string, passage: string | undefined, width: number): string {
-  const flat = (s: string) => s.replace(/\s+/g, " ").trim();
-  const all = flat(message), from = passage === undefined ? 0 : all.indexOf(flat(passage));
-  if (from < 0) return `…${flat(passage!).slice(0, width)}…`;
-  return (from ? "…" : "") + all.slice(from, from + width) + (from + width < all.length ? "…" : "");
-}
+const flat = (s: string) => s.replace(/\s+/g, " ").trim();
 
 function shape(be: SqliteBackend, rows: Row[]): TimelineLine[] {
   const names = be.machineNames();
   const width = Math.min(LINE_MAX, Math.floor(REPLY_CHARS / Math.max(1, rows.length)));
   return rows.map((r) => {
     const { machine } = sentBy(names, r.machine);
-    return { id: r.id, ts: r.ts, who: whoSaid(r), where: machine ? `${r.project} on ${machine}` : r.project, text: excerpt(r.text, r.passage, width) };
+    return { id: r.id, ts: r.ts, who: whoSaid(r), where: machine ? `${r.project} on ${machine}` : r.project, text: excerpt(flat(r.text), r.passage && flat(r.passage), width) };
   });
 }
 

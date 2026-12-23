@@ -2,18 +2,18 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.nanafy/memhole",
   "title": "memhole",
-  "description": "Search every chat with your coding agents by meaning and keyword. Local, no LLM at write time.",
+  "description": "Search every coding-agent chat by meaning and keyword. Runs locally with no LLM at write time.",
   "websiteUrl": "https://memhole.dev",
   "repository": {
     "url": "https://github.com/nanafy/memhole",
     "source": "github"
   },
-  "version": "1.22.1",
+  "version": "1.23.0",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "memhole",
-      "version": "1.22.1",
+      "version": "1.23.0",
       "transport": {
         "type": "stdio"
       },
