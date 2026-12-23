@@ -28,7 +28,10 @@ README, word for word.
 
 - **`memory_search`** is a hybrid search (meaning and exact keyword) over the whole corpus. Filters:
   `project`, `agent` (claude | codex), `source` (memory | transcript | history | tool), `sort`
-  (relevance | recent | oldest), `k`, `rerank`. Every hit names its agent. **`depth: 'deep'` is the
+  (relevance | recent | oldest), `k`, `rerank`. A `project` takes in the chats started in a worktree or
+  another folder inside it whose name starts with a symbol (`.claude/worktrees/x`, `.out`, `_bench`),
+  here, in `memory_timeline` and in `memory_about`. A subfolder with a plain name is a project of its
+  own, and a neighbour named like `app (old)` comes along with `app`, because its key looks the same. Every hit names its agent. **`depth: 'deep'` is the
   default.** It pulls a wider set of results and returns a directive that keeps an agent looping. The
   agent rephrases toward what the evidence says, walks the timeline, and **collects every candidate
   before it judges which ones qualify**. Without this, an agent answers after one search. Pass
@@ -686,7 +689,9 @@ its text leaves that chat's file when the chat closes, with no second command. I
 forgotten copy does (below). A chat whose window was killed
 gives no sign that it closed, so its file waits for the first sweep after a quiet minute. The copies Claude Code
 keeps go too: the ones on other lines of the same file, the saved file of a large tool output, and your line in its
-list of typed prompts (`history.jsonl`) with any text you pasted there. With sync off it refuses a Codex, pi or opencode turn. `unhide` and `unprivate` undo the other two. Both lists live in `config.json`. Private
+list of typed prompts (`history.jsonl`) with any text you pasted there. With sync off it refuses a Codex, pi or opencode turn. `unhide` and `unprivate` undo the other two. Both lists live in `config.json`. A
+chat started in a worktree or a subfolder of a private folder is stored as a project of its own, so mark
+that folder too. Private
 mode means a session that runs inside a private folder, or `--private` on a search or a zoom. If
 `config.json` does not parse, search shows no results at all. An unread private list is not the same
 as an empty one.
@@ -953,7 +958,7 @@ the HTTPS certificate by itself. You need a server with Docker and its compose p
 points at it, and ports 80 and 443 open to the internet, which Caddy needs to get the certificate.
 
 ```bash
-git clone --depth 1 --branch v1.24.0 https://github.com/nanafy/memhole
+git clone --depth 1 --branch v1.25.0 https://github.com/nanafy/memhole
 cd memhole/deploy
 echo "DOMAIN=sync.example.com" > .env
 mkdir backups && sudo chown 1000:1000 backups    # the server runs as UID 1000

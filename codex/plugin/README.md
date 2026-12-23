@@ -11,8 +11,8 @@
 <h2 align="center">Stop writing handoff notes.</h2>
 
 <p align="center">
-  Every time you open a new chat or switch agents, you have to explain everything again.<br>
-  memhole saves your coding agent chats on your PC word for word, so your agent can pull up the exact&nbsp;message&nbsp;with&nbsp;its&nbsp;date.
+  Every time you start a new chat or switch agents, you end up re-explaining everything.<br>
+  memhole saves your chats on your PC word for word so any agent can search them and pull up what was actually&nbsp;said,&nbsp;with&nbsp;the&nbsp;date.
 </p>
 
 <p align="center">
@@ -144,7 +144,7 @@ On Linux x64, use `ONNXRUNTIME_NODE_INSTALL=skip npm i -g memhole` for the globa
 
 ## See `mem ✓`, sit back and relax
 
-After every reply, your footer switches from `mem: indexing` to `mem ✓` with the time. Once you see the checkmark, that reply is saved. Close the terminal, run `/clear`, or switch agents. No handoff note needed.
+After each reply, your footer changes from `mem: indexing` to `mem ✓` with the time. Once that checkmark shows up, the reply is saved. You can close the terminal, run `/clear`, or switch agents without writing a handoff note.
 
 <p align="center">
   <img alt="Real Claude Code. The person says in passing that staging moved to port 8443 and asks about something else. The footer changes from mem: indexing to mem with a tick and the time. Then a new chat is asked which port staging is on, and answers: 8443, you mentioned the move earlier today." src="https://github.com/nanafy/memhole/raw/HEAD/docs/assets/clips/saves-itself.svg" width="544">
@@ -171,7 +171,7 @@ These are real Claude Code and Codex sessions, sped up, with answers kept short.
 
 ## Use it
 
-You can ask for the original message and whatever changed after it, so you can always check the answer against the actual chat.
+You can ask for the original message and anything that changed later, then check the real chat yourself.
 
 | When | Ask your agent |
 |---|---|
@@ -187,7 +187,7 @@ You can ask for the original message and whatever changed after it, so you can a
 **Try this in a fresh chat:**
 
 > Pick up where we left off. Check the branch against our last chat. Show me the last
-> failing test, the exact command to rerun it, and the fixes we already ruled out.
+> failing test, how to rerun it, and what we already tried.
 
 Claude Code and Codex open with a timeline of your last session when the hooks are on.
 The checkpoint skill compares your branch and working tree against it.
@@ -195,7 +195,7 @@ If a long chat gets summarized, the hooks bring back references to your earlier 
 
 ## Built for a huge history
 
-Your chat history grows every day, and the answer you need is usually buried in one line.
+After a few months you have thousands of chats, and what you need is usually one line in an old session.
 Here is a real search across every chat in LongMemEval-S, a public benchmark.
 
 <p>
@@ -205,7 +205,7 @@ Here is a real search across every chat in LongMemEval-S, a public benchmark.
   </picture>
 </p>
 
-memhole used to search chats in blocks of up to 1,800 characters, so a quick mention got lost in everything around it.
+Before 1.23, memhole searched 1,800-character chunks, which buried short mentions inside long messages.
 Now it searches sentence by sentence.
 
 <p>
@@ -256,12 +256,12 @@ That was one try per question, and I built the search on these same chats. [How 
   </picture>
 </p>
 
-**When two chats disagree**, your agent sees both with their dates. Say you picked Redis on Monday, rolled back to SQLite on Tuesday,
-and on Wednesday someone asked if you should try Redis again. SQLite is still the decision, even though the Redis question is newer.
-memhole checks for later messages on the same topic by default, so your agent can see who said what.
+**When you change your mind**, your agent sees both messages with their dates. If you switched from Redis to SQLite,
+a later chat asking about Redis won't overwrite that. memhole pulls newer messages on the same topic by default so the
+agent sees what actually won out.
 On questions where a fact changed later, whole-message search on each question's own chats got **77 of 78** right ([full breakdown](https://github.com/nanafy/memhole/blob/HEAD/docs/BENCHMARKS.md#whole-messages-on-longmemeval-s)).
 
-**Why not grep your chat files?** Grep needs exact wording, only checks one agent's folder, and drowns in tool output.
+**Why not grep your chat files?** Grep only finds exact matches in one agent's folder, and half the hits are raw tool output.
 memhole searches across all your agents from whatever rough wording you remember, and skips tool output unless you turn it on.
 
 ## The scoreboard
@@ -280,9 +280,9 @@ This is the score each project reports.
 | Mem0 | [94.4%](https://github.com/mem0ai/mem0) | Not stated there |
 | Supermemory | [94.0%](https://supermemory.ai/research/) | Claude Sonnet 5.5 |
 
-Scores checked on 2026-12-22. Every project ran its own test with its own answering model and grading, memhole included. A gap of a point or two can come from the setup alone.
-agentmemory ran on an easier version of the benchmark that [holds only the chats with the evidence](https://github.com/xiaowu0162/LongMemEval#readme).
-Supermemory answered with the same model as memhole. It also posted about 99% in March 2026, [counting a question as right if any of eight prompts got it](https://buttondown.com/nicoloboschi/archive/thats-not-how-you-do-business/), so I left that one out. If you know of a higher score, open an issue and I'll add it.
+Checked 2026-12-22. Each project used its own answering model and grading setup (memhole included), so a point or two either way is mostly setup noise.
+agentmemory ran on the easier oracle split that [only includes chats with the answer](https://github.com/xiaowu0162/LongMemEval#readme).
+Supermemory used the same answering model as memhole, and I left out their March 2026 ~99% number because it [counted a question right if any of eight prompts passed](https://buttondown.com/nicoloboschi/archive/thats-not-how-you-do-business/). Open an issue if I missed a higher score.
 
 <details>
 <summary>Every number against MemPalace</summary>
@@ -306,32 +306,32 @@ Supermemory answered with the same model as memhole. It also posted about 99% in
 The 20 KiB rows ran on memhole 1.12 and the uncapped and 97.4% rows ran on 1.13, all answered by Claude Sonnet 5.5. The 1.23 rows were answered by Claude Sonnet 5.6.
 
 - Under the same 20 KiB reply limit on histories up to 485 chats, memhole won all 15 disagreements (`p = 0.000061`). Local search took 278 ms median on memhole vs 150 ms on MemPalace.
-- With no reply limit and follow-up calls allowed, accuracy closes to 91.8% vs 90.0%, which is within statistical noise. To get there, MemPalace burns **56% more reader tokens** and **37% more tool calls**. memhole came out cheaper in **94.7%** of cases.
+- With no reply limit and follow-up calls allowed, accuracy closes to 91.8% vs 90.0%, which is within statistical noise. MemPalace needed **56% more reader tokens** and **37% more tool calls** to match that, and memhole was cheaper in **94.7%** of cases.
 - MemPalace's own headline test checks if a right chat lands in the top five. Its plain search gets **96.6%**, while memhole gets **99.0%** (495 of 500) with no LLM in the search. MemPalace also reports 98.4% for a tuned hybrid mode on 450 of the questions, and needs an LLM reranker to reach 99%.
 - On a stricter check, one memhole search returns **99.1%** of every message marked as evidence.
 
 </details>
 
-All the numbers on this page come from the plugin itself, with no extra answer-checking wrapper. The benchmark file also includes runs with an outside answer checker.
-You can [rerun the search test](https://github.com/nanafy/memhole/blob/HEAD/docs/BENCHMARKS.md#repeat-the-search) yourself with no LLM calls.
-Methods, caveats, raw CSVs and earlier tests are in [docs/BENCHMARKS.md](https://github.com/nanafy/memhole/blob/HEAD/docs/BENCHMARKS.md).
+Every number here comes straight from the plugin, with no extra answer-checking wrapper (runs using an external answer checker are in the benchmark doc).
+You can [rerun the search test](https://github.com/nanafy/memhole/blob/HEAD/docs/BENCHMARKS.md#repeat-the-search) yourself with zero LLM calls.
+Full methodology, caveats, raw CSVs, and earlier tests are in [docs/BENCHMARKS.md](https://github.com/nanafy/memhole/blob/HEAD/docs/BENCHMARKS.md).
 
 ## Everything else it does
 
 | Feature | What you get |
 |---|---|
 | **Forget a chat or part of it** | Ask your agent to forget this chat, one topic or the last few minutes. You see a preview before anything is deleted. In Claude Code the messages are removed from the chat file too, while most other agents keep their own copy. [What each agent keeps](https://github.com/nanafy/memhole/blob/HEAD/docs/REFERENCE.md#forgetting-and-private-turns) |
-| **Decisions in order** | Ask how a project got where it is. It pulls the chats oldest first, with dates. |
+| **Decisions in order** | Ask how a decision changed over time. It pulls the matching chats oldest first, with dates. |
 | **A file across a project** | Give it a path, a line number, a ticket or a PR inside one project. It shows the first 12 messages that mention it, the total count, and the git history. |
-| **Repeats** | Ask for the same thing in ten or more chats and it can save it as a skill, a rule or a note. At most once a week, Claude Code drafts the files for you and lets you know. Codex with trusted hooks shows a reminder and waits for you to ask. In other agents, ask whenever you want. [Repeats](https://github.com/nanafy/memhole/blob/HEAD/docs/REFERENCE.md#repeats) |
-| **Refusal shield** | Sometimes a model refuses for no reason. memhole keeps that reply and the retries around it out of search, so one bad refusal doesn't derail your next chat. [Refusal shield](https://github.com/nanafy/memhole/blob/HEAD/docs/REFERENCE.md#refusal-shield) |
+| **Repeats** | Ask for the same thing in 10+ chats and memhole can save it as a skill, rule, or note. Claude Code drafts them up to once a week for you to approve. Codex with trusted hooks shows a reminder, and other agents can run it when you ask. [Repeats](https://github.com/nanafy/memhole/blob/HEAD/docs/REFERENCE.md#repeats) |
+| **Refusal shield** | Models throw false refusals sometimes, and you end up arguing with them. memhole strips those replies and retry loops out of search so they don't poison your next chat. [Refusal shield](https://github.com/nanafy/memhole/blob/HEAD/docs/REFERENCE.md#refusal-shield) |
 | **Notes and PDFs** | Point it at a notes folder or an Obsidian vault and your agent searches it with your chats. PDFs get searched separately. |
-| **All your machines** | Keep your chats synced across every PC you own using a sync server you host yourself. [Sync](https://github.com/nanafy/memhole/blob/HEAD/docs/REFERENCE.md#sync-across-machines) |
+| **All your machines** | Sync your index across your machines with a self-hosted sync server. [Sync](https://github.com/nanafy/memhole/blob/HEAD/docs/REFERENCE.md#sync-across-machines) |
 | **Local** | The index stays on your machine with no account and no API key. [Privacy](https://github.com/nanafy/memhole/blob/HEAD/docs/REFERENCE.md#privacy) |
-| **Nothing to maintain** | No memory file to edit by hand, and no LLM needed to save or search your chats. |
+| **Nothing to maintain** | No markdown memory files to edit by hand, and no LLM calls to save or search your chats. |
 
 ## License
 
-Free for everyone, companies included, under the [Apache License 2.0](LICENSE). Use it, modify it, and share it at home or at work.
+Apache 2.0, free for personal or commercial use. See [LICENSE](LICENSE).
 
 I built this solo and use it every day. Pull requests are welcome.

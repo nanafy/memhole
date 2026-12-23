@@ -1,5 +1,5 @@
 name: memhole
-version: 1.24.0
+version: 1.25.0
 description: "Local CPU search over this Hermes profile's chats (isolated by default, opt-in shared index across profiles and other coding agents). No API key, no cloud."
 requires_hermes: ">=0.21.6"
 license: Apache-2.0

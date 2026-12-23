@@ -8,7 +8,7 @@ import { RERANK_TOP, hybridSearch, searchWithPool, rerankDocs, zoom, type Hit, t
 import { MAX_POOLED, SOURCES } from "./names.mjs";
 import { scanIdentifiers } from "./about.ts";
 import { assertSchema, createIndex, hasDocs, openDb } from "./db.ts";
-import { resolveProjectKeys } from "./projects.ts";
+import { projectScope } from "./projects.ts";
 import { getConfig, readIndexSettings } from "./config.ts";
 import { SqliteBackend, type Filters } from "./backend.ts";
 import type { Encoder } from "./encoder.ts";
@@ -113,7 +113,7 @@ export function searchFilters(backend: SqliteBackend, args: Pick<SearchArgs, "pr
   let projectKeys: string[] | undefined;
   if (args.project) {
     const shown = backend.distinctProjects().filter((p) => !gate.excludeProjects.includes(p));
-    const { keys, suggestions } = resolveProjectKeys(shown, args.project);
+    const { keys, suggestions } = projectScope(shown, args.project, gate.excludeProjects);
     if (keys.length === 0) {
       return {
         error: `no project matches "${args.project}"`,

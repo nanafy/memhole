@@ -1,6 +1,6 @@
 {
   "name": "memhole",
-  "version": "1.24.0",
+  "version": "1.25.0",
   "mcpName": "io.github.nanafy/memhole",
   "type": "module",
   "description": "Search every chat with your coding agents (Claude Code, Codex, Antigravity, Hermes, pi, opencode) by meaning and keyword. Runs locally, keeps exact words, and uses no LLM at write time.",

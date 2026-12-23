@@ -1,6 +1,6 @@
 import { readFileSync, existsSync } from "node:fs";
 import { run } from "./exec-guard.ts";
-import { repoRootFor, projectGroup, resolveProjectKeys } from "./projects.ts";
+import { repoRootFor, projectGroup, projectScope } from "./projects.ts";
 import { getConfig } from "./config.ts";
 import { settingNumber } from "./settings.ts";
 import type { Backend } from "./backend.ts";
@@ -145,7 +145,7 @@ function resolveFile(res: AboutResult, root: string, rel: string, id: Identifier
 }
 
 function resolveIndex(res: AboutResult, be: Backend, raw: string, project: string, gate?: Gate): void {
-  const resolved = resolveProjectKeys(be.distinctProjects(), project).keys;
+  const resolved = projectScope(be.distinctProjects(), project, gate?.excludeProjects).keys;
   const keys = (resolved.length ? resolved : projectGroup(project)).filter((k) => !gate?.excludeProjects.includes(k));
   if (!keys.length) { res.index = { rows: [], total: 0, projects: [] }; res.sources_unavailable.push("index"); return; }
   const like = `%${raw.replace(/[\\%_]/g, (c) => "\\" + c)}%`;

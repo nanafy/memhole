@@ -82,7 +82,7 @@ export function makeGate(be: Backend, rules: Rules, privateOn: boolean): Gate {
   const sessions = new Set(privateOn ? [] : rules.private.sessions);
   const keys = privateOn ? [] : [...rules.private.folders.map((f) => projectKey(resolve(f))), ...rules.private.projects];
   const known = keys.length ? be.distinctProjects() : [];
-  const excludeProjects = [...new Set(keys.flatMap((k) => resolveProjectKeys(known, k).keys))];
+  const excludeProjects = [...new Set(keys.flatMap((k) => [k, ...resolveProjectKeys(known, k).keys]))];
   const projects = new Set(excludeProjects);
   const spans = privateOn ? new Map<string, Span[]>() : spansOf(be);
   if (!hidden.size && !forgotten.size && !cuts.size && !rules.parts?.size && !turns.size && !sessions.size && !projects.size && !spans.size) return { excludeProjects, visible: (ids) => new Set(ids) };

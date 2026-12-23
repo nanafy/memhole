@@ -1,5 +1,6 @@
 import type { DocRow, SqliteBackend } from "./backend.ts";
 import { ftsQuery, OVERFETCH, POOL } from "./search.ts";
+import { isInside } from "./names.mjs";
 
 export type AnswerCheck = {
   draft: string; revision?: string; days?: { day: number; id: number }[];
@@ -7,7 +8,8 @@ export type AnswerCheck = {
 };
 
 type Evidence = DocRow & { ts: string };
-const sameScope = (a: DocRow, b: DocRow) => a.project === b.project && a.agent === b.agent && a.machine === b.machine;
+const oneScope = (rows: DocRow[], known: string[]) => rows.every((r) => r.agent === rows[0].agent && r.machine === rows[0].machine) &&
+  known.some((p) => rows.every((r) => r.project === p || isInside(r.project, p)));
 const months = "january february march april may june july august september october november december".split(" ");
 
 function explicitDate(text: string, year: number, month: string, day: number) {
@@ -84,12 +86,12 @@ function compatible(value: number, estimate: number) {
   return Math.abs(value - estimate) * 2 <= 10 ** zeros;
 }
 
-function counts(query: string, draft: string, rows: Evidence[]) {
+function counts(query: string, draft: string, rows: Evidence[], known: string[]) {
   const match = /^how many ([a-z -]+?) (?:do I|does my [a-z -]+?) (?:currently )?have\b/i.exec(query);
   if (!match || !current.test(query) || !/\b(conflict\w*|contradic\w*|inconsisten\w*|incompatible|different (?:accounts|people|users)|one consistent history|don.t fit)\b/i.test(draft)) return;
   const unit = [...topic(match[1])].at(-1);
   const terms = [...topic(query)].filter(t => !/^(how|many|do|doe|i|my|have|on|in|at|the|moment|present|currently|current|now)$/.test(t));
-  if (!unit || terms.length < 2 || !rows.every(r => sameScope(r, rows[0]))) return;
+  if (!unit || terms.length < 2 || !oneScope(rows, known)) return;
   const related = rows.filter(r => {
     const tokens = topic(r.text);
     return terms.every(t => tokens.has(t));
@@ -161,16 +163,16 @@ export function checkAnswer(be: SqliteBackend, query: string, ids: number[], che
       r.source === "transcript" && r.role === "user" && !!r.ts && Number.isFinite(Date.parse(r.ts)) &&
       (!since || r.ts >= since) && r.ts < until);
   };
-  const rows = read(ids);
+  const rows = read(ids), known = be.distinctProjects();
   const first = rows[0];
   const lookup = (terms: string, start = since) => {
-    if (!first || rows.some(r => !sameScope(r, first))) return [];
+    if (!first || !oneScope(rows, known)) return [];
     const limit = POOL * OVERFETCH;
     const chunks = be.bm25(ftsQuery(terms), limit, {
-      source: "transcript", projectKeys: [first.project], agent: first.agent, since: start, until,
+      source: "transcript", projectKeys: [...new Set(rows.map(r => r.project))], agent: first.agent, since: start, until,
     });
     if (chunks.length === limit) return [];
-    return read([...new Set(be.chunkDocs(chunks).values())]).filter(r => sameScope(r, first));
+    return read([...new Set(be.chunkDocs(chunks).values())]).filter(r => oneScope([...rows, r], known));
   };
   const recommend = advice.test(query);
   const extra = recommend && check.singleHistory && rows.length === ids.length
@@ -195,7 +197,7 @@ export function checkAnswer(be: SqliteBackend, query: string, ids: number[], che
     results, not_found: ids.length - rows.length,
     calendar: dates,
     related: related.length ? { ids: related, review: "Zoom these additional reports from the cutoff day. Check history and activity before counting. Cite the verified ids and check again." } : undefined,
-    counts: counts(query, check.draft, rows),
+    counts: counts(query, check.draft, rows, known),
     dropped: recommend && check.revision !== undefined ? dropped(query, check.draft, check.revision, rows) : undefined,
     possible_goal: extra && { id: extra.id, review: "Use memory_zoom on this id. Check whether the user's earlier goal still fits the request." },
   };

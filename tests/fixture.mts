@@ -466,6 +466,11 @@ check("L1", under.index?.total === 1 && under.index.rows[0]?.text.includes("my_f
   const recount = review({ query, ids: [race], check: { ...when, days } });
   check("AC2", recount.calendar?.candidate_days?.join() === "28,29" && recount.calendar.distinct === 2,
     "count a leap day once, dropping impossible days and dates from a different month");
+  const inTree = record(90, "2024-01-16T09:30", "I ran a race in the worktree chat.", ALPHA + "--claude-worktrees-1"), nextDoor = record(91, "2024-01-17T09:30", "I ran a race next door.", ALPHA + "-old");
+  const across = (id: number) => review({ query, ids: [early, id], check: { ...when, days: [{ day: 12, id: early }] } }).related?.ids.join();
+  check("AC2b", across(inTree) === String(race) && across(nextDoor) === undefined, "ids from a project and its worktree still get the cutoff day's report, ids from two projects do not");
+  const sibling = record(92, "2024-03-01T10:30", "I ran a race on the 27th of February.", ALPHA + "--claude-worktrees-2"), other = record(93, "2024-01-18T09:30", "I ran a race in the other worktree.", ALPHA + "--claude-worktrees-2");
+  check("AC2c", review({ query, ids: [inTree, other], check: { ...when, days: [{ day: 12, id: inTree }] } }).related?.ids.join() === String(sibling), "ids from two worktrees of one project are one history");
   const bad = checkTool(sbe, { query, ids: [race], check: { ...when, until: "2024-13-01" } });
   check("AC3", "error" in bad, "reject malformed dates without opening a broader window");
   const exact = record(3, "2024-03-02T09:30", "I currently have 849 cedar seedlings.");

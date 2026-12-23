@@ -131,7 +131,7 @@ server.addTool({
       "and until then it returns an error that says so. 'document' = the separate document lane: the text " +
       "of PDFs in the user's notes folders; a search without source never returns it either.",
     ),
-    project: z.string().optional().describe("Filter to one project (e.g. 'C--code-acme')."),
+    project: z.string().optional().describe("Filter to one project (e.g. 'C--code-acme'), with the worktrees and other dot folders inside it."),
     agent: z.string().optional().describe(
       "Filter to the source that wrote the row: 'claude' (Claude Code), 'codex' (Codex CLI), 'pi' (the pi coding agent), 'opencode', 'antigravity' (Antigravity CLI, agy), 'hermes' (Hermes Agent) or 'notes' (the user's notes folders). " +
       "Every hit names its agent; an agent with no rows returns the agents this index holds.",
@@ -194,7 +194,7 @@ server.addTool({
   parameters: z.object({
     queries: z.array(z.string().min(1)).min(1).max(ANGLES_MAX).optional().describe("Short queries, one angle each, e.g. ['rogue body rig', 'head does not fit body', 'walk animation retarget']."),
     chat: z.number().int().optional().describe("Instead of queries: the id of any turn in the chat whose typed messages you want."),
-    project: z.string().optional().describe("With queries: only one project (e.g. 'C--code-acme')."),
+    project: z.string().optional().describe("With queries: only one project (e.g. 'C--code-acme'), with the worktrees and other dot folders inside it."),
     agent: z.string().optional().describe("With queries: only one agent, as in memory_search."),
     since: z.string().optional().describe("With queries: only turns from this date on, e.g. '2026-09-01' (UTC)."),
     until: z.string().optional().describe("With queries: only turns before the end of this date, e.g. '2026-09-30' (UTC)."),
@@ -229,7 +229,7 @@ server.addTool({
     ),
     project: z.string().describe(
       "Project key the identifier belongs to, e.g. 'C--code-acme'. Legacy keys for the same " +
-      "project are searched automatically.",
+      "project, and the worktrees inside it, are searched automatically.",
     ),
   }),
   execute: (args, context) => runIndexTool("memory_about", args, context.requestId),

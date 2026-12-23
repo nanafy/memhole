@@ -3,6 +3,10 @@
 What changed in each release of memhole (mem before 1.7.0), newest first. Each release tag publishes
 its section here as the GitHub release notes.
 
+## 1.25.0 (2026-12-23)
+
+- **A search on a project now finds the chats started inside its worktrees.** A chat started in a worktree or a folder such as `.out` is stored under a name of its own, so a search on the project skipped it without saying so. `memory_search`, `memory_timeline` and `memory_about` now include those folders, and never those of a private project. A subfolder with a plain name is still a project of its own. (#668)
+
 ## 1.24.0 (2026-12-23)
 
 - **Isolated Hermes profiles by default.** Each Hermes profile now keeps its own memhole index and config under `<hermes_home>/memhole-data` (`hermesProfileOnly` on, `index.agents` defaulting to `["hermes"]`, `MEMHOLE_DB` pinned) while sharing downloaded models via `MEMHOLE_CACHE_DIR` (`cacheDir`) with locked atomic GPU runtime unpacks. Profile owners can opt in to a shared index across profiles and other coding agents during `hermes memory setup`. Cloning resets the clone to a clean isolated store, renaming checks prior ownership, and Hermes forgets carry across upgrades and mode switches. (#661, #663, #664)

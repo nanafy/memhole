@@ -18,3 +18,8 @@ export const askedCount = (input) => new Set(Array.isArray(input?.queries) ? inp
 
 export const ANGLES_MAX = 8;
 export const ZOOM_MAX = 10;
+
+export const isInside = (key, parent) => {
+  const at = parent.length + 2;
+  return parent.length > 1 && key.slice(0, at).toLowerCase() === parent.toLowerCase() + "--" && /[a-z0-9]/i.test(key[at] ?? "");
+};

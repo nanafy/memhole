@@ -27,7 +27,7 @@
      ]
     },
     "project": {
-     "description": "Filter to one project (e.g. 'C--code-acme').",
+     "description": "Filter to one project (e.g. 'C--code-acme'), with the worktrees and other dot folders inside it.",
      "type": "string"
     },
     "agent": {
@@ -94,7 +94,7 @@
      "maximum": 9007199254740991
     },
     "project": {
-     "description": "With queries: only one project (e.g. 'C--code-acme').",
+     "description": "With queries: only one project (e.g. 'C--code-acme'), with the worktrees and other dot folders inside it.",
      "type": "string"
     },
     "agent": {
@@ -131,7 +131,7 @@
     },
     "project": {
      "type": "string",
-     "description": "Project key the identifier belongs to, e.g. 'C--code-acme'. Legacy keys for the same project are searched automatically."
+     "description": "Project key the identifier belongs to, e.g. 'C--code-acme'. Legacy keys for the same project, and the worktrees inside it, are searched automatically."
     }
    },
    "required": [

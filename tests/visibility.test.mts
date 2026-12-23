@@ -228,6 +228,49 @@ ok(/opens the span/.test(outPrivate), "a session in a private folder beams the s
 ok("turns" in publicDraftZoom && publicDraftZoom.turns.map((turn) => turn.id).join() === [beforeId, afterId].join(),
   "public-only zoom drops private replies even in a private workspace");
 
+const { isInside } = await import("../core/names.mjs");
+const { PROJECT_ALIASES, projectScope } = await import("../core/projects.ts");
+const { sessionRecap } = await import("../core/session-recap.ts");
+ok(isInside(projectKey("/w/app/.claude/worktrees/7-x"), projectKey("/w/app")) && isInside(projectKey("/w/app/.out/lab"), projectKey("/w/app"))
+  && !["/w/app", "/w/app-old", "/w/app/sub", "/w/app - old", "/w/.app"].some((f) => isInside(projectKey(f), projectKey("/w/app"))),
+  "a worktree and a scratch dot folder are inside the project; the project itself, a plain subfolder and neighbours are not");
+ok(isInside("c--app--claude-worktrees-x", "C--app") && !isInside("C--app", "C"), "a drive letter's case makes no difference, and a bare drive letter holds nothing");
+PROJECT_ALIASES["C--code-app"] = PROJECT_ALIASES["C--old-app"] = ["C--code-app", "C--old-app"];
+ok([["C--code-app"], []].every((k) => projectScope([...k, "C--old-app--claude-worktrees-1"], "c--code-app").keys.length === k.length + 1), "a moved project keeps the worktrees of its old folder, whatever the letter case asked for");
+ok(!projectScope(["C--old-app--claude-worktrees-1"], "C--code-app", ["C--code-app"]).keys.length, "a private project that was moved keeps the worktrees of its old folder closed too");
+delete PROJECT_ALIASES["C--code-app"]; delete PROJECT_ALIASES["C--old-app"];
+ok(projectScope(["C--app", "C--app--out", "C--app--secret-notes"], "C--app", ["C--app--secret"]).keys.join() === "C--app,C--app--out", "a public project leaves out every folder inside a private one within it, a plain subfolder too");
+const tree = join(root, "pub", ".claude", "worktrees", "7-trees"), lab = join(lifeDir, ".out", "lab"), bare = join(root, "bare");
+write(projectKey(join(bare, ".claude", "worktrees", "1")), "W3", ["orchard bare report in trees.md"]);
+mkdirSync(join(projects, projectKey(tree)), { recursive: true });
+writeFileSync(join(projects, projectKey(tree), "W1.jsonl"), line({ type: "user", uuid: "w1", sessionId: "W1", timestamp: "2026-09-05T10:00:00.000Z", message: { role: "user", content: "orchard worktree report in trees.md" } }));
+write(pub + "-old", "O1", ["orchard neighbour report in trees.md"]);
+write(projectKey(lab), "W2", ["orchard lab result in trees.md"]);
+await runIngest({ log: () => {} });
+const inner = openReadBackend();
+const [treeId, oldId, labId, bareId] = ["worktree report", "neighbour report", "lab result", "bare report"].map(idOf2);
+const found = async (args: object, mode = {}) => {
+  const s = await searchTool(inner, { query: "orchard", k: 30, rerank: false, depth: "normal", ...args }, mode, fakeEncoder), t = await timelineTool(inner, { queries: ["orchard"], ...args }, mode, fakeEncoder);
+  return [Array.isArray(s) ? s.map((h) => h.id) : [], "error" in t ? [] : t.lines.map((l) => l.id)];
+};
+const discussed = (project: string) => about(inner, "trees.md", project, currentGate(inner)!).index!.rows.map((r) => r.id);
+ok((await found({ project: pub })).every((r) => r.includes(treeId) && r.includes(pubId) && !r.includes(oldId)) && discussed(pub).join() === `${treeId}`,
+  "a search, a timeline and about on a project reach a chat in its worktree, and not its neighbour's");
+ok((await found({ project: projectKey(tree) })).every((r) => r.includes(treeId) && !r.includes(pubId)), "the worktree's own key still means the worktree alone");
+ok((await found({ project: life })).every((r) => r.includes(labId)), "before the mark the lab chat shows under its project");
+ok((await found({ project: projectKey(bare) })).every((r) => r.includes(bareId)) && discussed(projectKey(bare)).join() === `${bareId}`, "a project whose every chat ran in a worktree is found by its own name");
+applyMark(inner, { verb: "private", ids: [], session: false, folder: lifeDir });
+applyMark(inner, { verb: "private", ids: [], session: false, folder: bare });
+ok((await Promise.all([life, projectKey(bare)].map((project) => found({ project })))).flat().every((r) => !r.length) && !discussed(life).length && !discussed(projectKey(bare)).length,
+  "asking for a private project shows nothing, the folders inside it included, even when it has no chat of its own");
+ok((await found({ project: life }, { folder: lab })).every((r) => r.includes(labId) && r.includes(lifeId)), "a session inside it still reaches both");
+const recapDb = new Database(getConfig().dbPath, { readonly: true });
+const recap = sessionRecap(recapDb, inner, currentGate(inner)!, join(root, "pub"), "new", "vis-test").join();
+ok(recap.includes("Previous session") && !recap.includes("worktree report"), "the start recap stays on the exact folder");
+recapDb.close();
+rmSync(join(tmpdir(), "vis-test-last-session"), { recursive: true, force: true });
+inner.close();
+
 writeFileSync(config, "{ not json");
 const broken = await ids();
 ok(!Array.isArray(broken) && (broken as any).error === UNREADABLE, "a broken config.json returns no hits");

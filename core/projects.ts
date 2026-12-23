@@ -1,4 +1,5 @@
 import { getConfig } from "./config.ts";
+import { isInside } from "./names.mjs";
 
 export const REPO_ROOTS: Record<string, string> = getConfig().repoRoots;
 
@@ -51,4 +52,13 @@ export function repoRootFor(project: string): string | null {
     if (root) return root;
   }
   return null;
+}
+
+export function projectScope(known: string[], project: string, closed: string[] = []): { keys: string[]; suggestions: string[] } {
+  const { keys, suggestions } = resolveProjectKeys(known, project), fold = (s: string) => s.toLowerCase();
+  const aliases = Object.entries(PROJECT_ALIASES);
+  const everyName = (k: string) => [k, ...aliases.filter(([a]) => fold(a) === fold(k)).flatMap(([, group]) => group)];
+  const own = new Set(keys), names = [project, ...keys].flatMap(everyName);
+  const shut = closed.flatMap(everyName).map((k) => fold(k) + "-");
+  return { keys: known.filter((k) => own.has(k) || (names.some((n) => isInside(k, n)) && !shut.some((p) => (fold(k) + "-").startsWith(p)))), suggestions };
 }
