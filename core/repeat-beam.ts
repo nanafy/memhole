@@ -4,6 +4,7 @@ import { AGY_RULE_HEAD, places, ruleText } from "./agent-places.ts";
 import { renameRetrying } from "./rename.mjs";
 import type { RepeatMark } from "./repeat-marks.ts";
 import { asksSince, cut, type Group } from "./repeats.ts";
+import { settingFlag } from "./settings.ts";
 
 export const BEAM_MARK = "<!-- memhole:repeats. memhole rewrites this file after each verdict on a repeats group, so edit the saved files and not this one. -->";
 export const BEAM_LINES = 10;
@@ -35,6 +36,7 @@ export function beamText(groups: Group[], marks: ReadonlyMap<string, RepeatMark>
 }
 
 export function writeBeam(groups: Group[], marks: ReadonlyMap<string, RepeatMark>, path = beamPath()): string {
+  if (settingFlag("hermesProfileOnly")) return "";
   if (!existsSync(dirname(dirname(path)))) return "";
   const body = beamText(groups, marks), text = body === null ? null : ruleText(body);
   const had = existsSync(path) ? readFileSync(path, "utf8") : null;

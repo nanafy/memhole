@@ -179,16 +179,20 @@ Reading an agent's saved chats and adding features inside that agent are separat
 | Memory-usage indication | 2.1.287+ footer | [Optional CLI footer](#codex-footer) and trusted Stop hook | Status line tick (`mem ✓ HH:MM` / `mem: indexing`); no per-reply search count | Live footer tick (`mem ✓ HH:MM` / `mem: indexing`) via `pi` `ctx.ui.setStatus` and OpenCode V2 `prompt.footer` / `home.footer.status` slots (OpenCode V1 has no session footer slot) | No |
 | Deletes the agent's own copy | Whole chats and parts | Optional for standalone chats after close | Whole chats only | No | No reader |
 
-**Hermes Agent** gets a memory provider plugin (`integrations/hermes`). It runs one `memhole mcp` per Hermes
-process and offers all 13 tools in local chats. Forget needs memhole 1.22.0. Each call names the Hermes
-session (`_meta.requestId` `mem-hermes:<session>`), and memhole reads the session's lineage from Hermes's `state.db`,
-so private mode is kept per chat and survives compression, `/branch` and delegated tasks. After every primary reply
-and at session end it runs `memhole index`. memhole reads Hermes's chats from `state.db` in the Hermes home and every
-profile under it. In a messaging-gateway session it offers no tools, because the index holds the owner's private
-chats. Hermes has no previous-session timeline, compaction restore, `@mem:` references, skills or panes. The plugin's
-tests run it under Python against a stub Hermes base class and a fake server, and it was run against the real
-`memhole mcp` on a temp index. Inside a live Hermes 1.0.7 on Windows (`hermes -z`, two chats at once, `--resume`, and
-ACP `/compress` and `/reset`) each call named its own chat; that run used a stand-in model and a fake server.
+**Hermes Agent** gets a memory provider plugin (`integrations/hermes`). By default, each Hermes profile gets
+its own isolated `memhole mcp` server and data folder (`<hermes_home>/memhole-data`, with `hermesProfileOnly`
+on, `MEMHOLE_DB` pinned, and `index.agents` defaulting to `["hermes"]`) while sharing downloaded models via
+`MEMHOLE_CACHE_DIR`. Owners can opt a profile into the machine-wide shared index via `hermes memory setup`.
+The plugin checks `memhole --version` before launching `mcp` or `index` (requiring `1.24.0` or newer), passes
+only a minimal allowlisted environment without Hermes provider keys or bot tokens, and registers a `pre_tool_call`
+hook that asks Hermes's human approval gate (with a per-action `rule_key`) before `memory_forget` deletes or
+`memory_setup` / `memory_config` changes settings. Each call names the Hermes session (`_meta.requestId`
+`mem-hermes:<session>`), and memhole reads the session's lineage from Hermes's `state.db`, so private mode stays
+per chat and survives compression, `/branch` and delegated tasks. After every primary reply and at session end it
+runs `memhole index`. In a messaging-gateway session it offers no tools. Hermes has no previous-session timeline,
+compaction restore, `@mem:` references, skills or panes. The plugin is verified under Python against a stub Hermes
+base class, against built `dist/memhole.mjs` for end-to-end profile DB isolation, and against Hermes's real plugin
+validator and interactive approval gate.
 
 **What has been tested:** Claude Code has plugin/mod tests and daily use. See [Codex status](#codex-status)
 for Windows checks of the installed plugin, the repeats inbox, and trusted lifecycle hooks.
@@ -949,7 +953,7 @@ the HTTPS certificate by itself. You need a server with Docker and its compose p
 points at it, and ports 80 and 443 open to the internet, which Caddy needs to get the certificate.
 
 ```bash
-git clone --depth 1 --branch v1.23.0 https://github.com/nanafy/memhole
+git clone --depth 1 --branch v1.24.0 https://github.com/nanafy/memhole
 cd memhole/deploy
 echo "DOMAIN=sync.example.com" > .env
 mkdir backups && sudo chown 1000:1000 backups    # the server runs as UID 1000
@@ -1142,11 +1146,15 @@ Code's `settings.json`; the `server` setting below is the switch that belongs to
 | `piHome` | `PI_CODING_AGENT_DIR` | `~/.pi/agent` | pi's home, holding `sessions/` |
 | `piSessionsDir` | `PI_CODING_AGENT_SESSION_DIR` | `<piHome>/sessions` | pi sessions to index; set it when pi's `sessionDir` setting moved them |
 | `opencodeDb` | `OPENCODE_DB` | `$XDG_DATA_HOME/opencode/opencode.db`, or `~/.local/share/opencode/opencode.db` | opencode's database to index; a bare file name is a file in opencode's data folder, as opencode reads it |
+| `antigravityHome` | `MEMHOLE_ANTIGRAVITY_HOME` | `~/.gemini/antigravity-cli` | Antigravity CLI (agy) data folder, holding `brain/` with each chat's log |
+| `hermesHome` | `HERMES_HOME` | `~/.hermes` | Hermes Agent's home, holding `state.db` |
+| `hermesProfileOnly` | `MEMHOLE_HERMES_PROFILE_ONLY` | `off` | `on` keeps Hermes indexing and lineage inside `hermesHome` alone, without scanning other profiles, and defaults `index.agents` to `hermes` |
 | `historyFile` | `CLAUDE_HISTORY_FILE` | `<claudeHome>/history.jsonl` | the prompt history file |
 | `embedUrl` | `EMBED_URL` | `http://127.0.0.1:8090/v1/embeddings` | embed server |
+| `cacheDir` | `MEMHOLE_CACHE_DIR` | `<home>` | shared folder for downloaded ONNX models, GGUF weights and `llama.cpp` runtime |
 | `llamaServerBin` | `LLAMA_SERVER_BIN` | (none, `index.gpu` downloads one) | `llama-server` binary |
-| `embedModelPath` | `EMBED_MODEL_PATH` | `<home>/models/<the model's GGUF>` | GGUF weights for the GPU write path |
-| `onnxCacheDir` | `ONNX_CACHE_DIR` | `<home>/models/onnx` | where the ONNX embedder and reranker download to |
+| `embedModelPath` | `EMBED_MODEL_PATH` | `<cacheDir>/models/<the model's GGUF>` | GGUF weights for the GPU write path |
+| `onnxCacheDir` | `ONNX_CACHE_DIR` | `<cacheDir>/models/onnx` | where the ONNX embedder and reranker download to |
 | `embedBackend` | `EMBED_BACKEND` | `auto` | what indexing embeds with: `auto`, `server`, `onnx` |
 | `embedModel` | `MEMHOLE_EMBED_MODEL` | `embeddinggemma-300m` | the registered embedding model. A change needs `npm run migrate:reembed` in a clone of the repo |
 | `server` | `MEMHOLE_SERVER` | `on` | `off` keeps the plugin enabled, but its search server starts nothing and every tool answers that mem is off; the hooks and the add-on still run; `memhole mcp` does not read it |

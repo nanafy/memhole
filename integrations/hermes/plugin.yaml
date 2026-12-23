@@ -1,6 +1,6 @@
 name: memhole
-version: 1.23.0
-description: "Local search over every coding-agent chat on this machine (Hermes, Claude Code, Codex, pi, opencode, Antigravity). No API key, no cloud."
+version: 1.24.0
+description: "Local CPU search over this Hermes profile's chats (isolated by default, opt-in shared index across profiles and other coding agents). No API key, no cloud."
 requires_hermes: ">=0.21.6"
 license: Apache-2.0
 homepage: https://github.com/nanafy/memhole
@@ -21,6 +21,7 @@ provides_tools:
   - memory_config
 provides_hooks:
   - pre_llm_call
+  - pre_tool_call
 provides_middleware: []
 requires_env: []
 hooks:

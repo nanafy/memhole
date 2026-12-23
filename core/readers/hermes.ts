@@ -14,8 +14,14 @@ function isRegularFile(p: string): boolean {
   try { return statSync(p, { throwIfNoEntry: false })?.isFile() === true; } catch { return false; }
 }
 
-function hermesDbPaths(home: string): string[] {
+function hermesDbPaths(home: string, profileOnly = false): string[] {
   if (!home) return [];
+  if (profileOnly) {
+    const main = join(home, "state.db");
+    try {
+      return statSync(main, { throwIfNoEntry: false })?.isDirectory() ? [] : [main];
+    } catch { return [main]; }
+  }
   if (basename(dirname(home)) === "profiles") home = dirname(dirname(home));
   const out: string[] = [];
   const main = join(home, "state.db");
@@ -129,8 +135,8 @@ function inheritedPrivate(db: Database.Database): Map<string, Inherited> {
   return out;
 }
 
-export function hermesStartState(home: string, session: string): Inherited | null | undefined {
-  for (const fp of hermesDbPaths(home)) {
+export function hermesStartState(home: string, session: string, profileOnly = false): Inherited | null | undefined {
+  for (const fp of hermesDbPaths(home, profileOnly)) {
     let db: Database.Database;
     try { db = openHermes(fp); } catch { continue; }
     try {
@@ -141,9 +147,9 @@ export function hermesStartState(home: string, session: string): Inherited | nul
   return undefined;
 }
 
-export function hermesChat(home: string, session: string): { sessions: string[]; open: boolean } | undefined {
+export function hermesChat(home: string, session: string, profileOnly = false): { sessions: string[]; open: boolean } | undefined {
   let failure: unknown;
-  for (const fp of hermesDbPaths(home)) {
+  for (const fp of hermesDbPaths(home, profileOnly)) {
     let db: Database.Database;
     try { db = openHermes(fp); } catch (e) { failure ??= e; continue; }
     try {
@@ -265,6 +271,6 @@ async function rowsForHermes(fp: string, opts: ReadOpts): Promise<Row[]> {
 
 export const hermes: Reader = {
   id: "hermes", kind: "agent", agent: "hermes", keep: "append",
-  roots: (cfg) => hermesDbPaths(cfg.hermesHome),
+  roots: (cfg) => hermesDbPaths(cfg.hermesHome, cfg.hermesProfileOnly),
   match: () => true, units: hermesSessions, rows: rowsForHermes,
 };

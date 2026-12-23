@@ -1,39 +1,61 @@
 """memhole memory provider for Hermes Agent.
 
-memhole keeps one local index of this machine's coding-agent chats (Hermes, Claude Code, Codex, pi, opencode,
-Antigravity) and searches it on the CPU, with no API key and no network call per search. This provider runs the
+memhole indexes coding-agent chats locally (isolated per Hermes profile by default, with opt-in shared indexing) and
+searches them on the CPU, with no API key and no network call per search. This provider runs the
 `memhole` command, which is installed separately with npm:
 
-- The tools are memhole's own: one `memhole mcp` tool server runs per Hermes process, and every tool it lists
-  (memory_search, memory_timeline, memory_zoom, memory_forget and the rest) reaches the model unchanged, the same set
-  Codex gets. Each call names the Hermes session, so memhole keeps private mode per chat and forgets the right one.
-- After each primary turn, and when a session ends, `memhole index` asks memhole's own background worker to index
-  new chats. memhole reads Hermes's state.db itself, so this provider sends it no turn text.
-- The tools are off when Hermes runs as a messaging gateway, because the index holds the owner's private chats.
-- A chat memory_forget forgot gets no more turns: a `pre_llm_call` hook blocks each later prompt in it, which
-  Hermes keeps in display metadata. The hook reads the forget list in memhole's config file.
+- By default each Hermes profile gets its own isolated store under `<hermes_home>/memhole-data` and indexes only that
+  profile's `state.db`. Profile owners can opt in to the shared machine-wide index via `hermes memory setup memhole`.
+- One `memhole mcp` tool server runs per active profile configuration, handing Hermes all 13 memhole tools. Each call
+  names the Hermes session, so private mode and forget stay scoped to the calling chat.
+- A `pre_tool_call` hook asks Hermes's human approval gate before `memory_forget` deletes or `memory_setup` /
+  `memory_config` changes settings; previews and reads stay automatic.
+- After each primary turn and on session end, `memhole index` queues background indexing. Child processes receive a
+  minimal allowlisted environment without Hermes provider keys or bot tokens.
+- Tools stay off in messaging-gateway sessions. `pre_llm_call` reads the active profile's `config.json` directly from
+  disk and blocks later prompts in forgotten chats.
 
-Nothing here reads a secret, writes a file or opens a network connection. memhole's first search downloads its
-search models from Hugging Face; after that it works offline.
+This provider writes only its per-profile scope/store files under `<hermes_home>` (plus opt-in/mirrored Hermes forget
+IDs in an existing shared `config.json`) and opens no network connections. memhole's first search downloads its search
+models from Hugging Face into the shared model cache; after that it works offline.
 """
 
 from __future__ import annotations
 
 import atexit
 import collections
+import hashlib
 import json
 import logging
 import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
+import uuid
 import weakref
 from pathlib import Path
 from typing import Any, Optional
 
 from agent.memory_provider import MemoryProvider, spawn_context_thread
+
+try:
+    from . import profile_store as _store
+except ImportError:
+    import importlib.util as _ilu
+
+    _ps_spec = _ilu.spec_from_file_location("_memhole_profile_store", Path(__file__).with_name("profile_store.py"))
+    if not _ps_spec or not _ps_spec.loader:
+        raise ImportError("Could not load memhole profile_store module")
+    _store = _ilu.module_from_spec(_ps_spec)
+    sys.modules["_memhole_profile_store"] = _store
+    try:
+        _ps_spec.loader.exec_module(_store)
+    except BaseException:
+        sys.modules.pop("_memhole_profile_store", None)
+        raise
 
 logger = logging.getLogger(__name__)
 
@@ -44,8 +66,8 @@ CALL_TIMEOUT = 90
 # memory_refresh waits up to 150 s for the sweep it asks for (core/refresh.ts).
 TOOL_TIMEOUTS = {"memory_refresh": 180}
 RETRY_AFTER = 30
-# The first memhole whose tool server reads the Hermes session from each call (mem-hermes: request ids).
-MIN_MEMHOLE = (1, 21, 0)
+# First memhole release with single-profile Hermes isolation and shared cacheDir.
+MIN_MEMHOLE = (1, 24, 0)
 INDEX_TIMEOUT = 30
 PROTOCOL = "2025-06-18"
 # The tools Hermes gets, as memhole's server describes them (HERMES_TOOLS in tests/hermes-tools.mjs). memory_forget needs
@@ -72,6 +94,206 @@ LOCAL_PLATFORMS = frozenset({"", "cli", "tui", "gui", "acp"})
 GATEWAY_KEYS = ("gateway_session_key", "user_id", "chat_id")
 # A path inside an npm-style .cmd shim, relative to the shim's own folder (%dp0% or %~dp0).
 SHIM_TARGET = re.compile(r'"%~?dp0%?\\?([^"%]*?\.[cm]?js)"', re.IGNORECASE)
+BASE_ENV_KEYS = frozenset({
+    "PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TZ",
+    "TMPDIR", "TMP", "TEMP", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME",
+    "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR",
+    "VK_ICD_FILENAMES", "VK_DRIVER_FILES",
+})
+WIN_ENV_KEYS = frozenset({
+    "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "HOMESHARE", "APPDATA", "LOCALAPPDATA",
+    "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT",
+    "PROGRAMFILES", "PROGRAMFILES(X86)", "COMMONPROGRAMFILES", "PROGRAMDATA",
+    "OS", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE",
+})
+# Non-secret settings from core/settings.ts; provider API keys, bot tokens, HF_TOKEN, NODE_OPTIONS and sync tokens are never forwarded.
+SHARED_MEMHOLE_ENV_KEYS = frozenset({
+    "MEMHOLE_HOME", "MEMHOLE_CONFIG", "MEMHOLE_DB", "MEMHOLE_CACHE_DIR",
+    "CLAUDE_HOME", "CLAUDE_PROJECTS_DIR", "CLAUDE_HISTORY_FILE",
+    "CODEX_HOME", "PI_CODING_AGENT_DIR", "PI_CODING_AGENT_SESSION_DIR",
+    "OPENCODE_DB", "MEMHOLE_ANTIGRAVITY_HOME", "HERMES_HOME", "MEMHOLE_HERMES_PROFILE_ONLY",
+    "EMBED_URL", "LLAMA_SERVER_BIN", "EMBED_MODEL_PATH", "ONNX_CACHE_DIR",
+    "EMBED_BACKEND", "MEMHOLE_EMBED_MODEL", "MEMHOLE_SERVER",
+    "SEARCH_FAST", "SHARED_SERVER", "MEMHOLE_SYNC_SERVER",
+    "MEMHOLE_SYNC_NOTES", "MEMHOLE_SYNC_TOOLS", "CHECKPOINT_LEVEL",
+    "MEMHOLE_DEEP_K", "MEMHOLE_NORMAL_K", "MEMHOLE_SNIPPET_CHARS",
+    "MEMHOLE_ABOUT_LINES", "MEMHOLE_TRACE",
+})
+
+
+def _subprocess_env(*, version_only: bool = False, extra: Optional[dict[str, str]] = None, include_shared: bool = True) -> dict[str, str]:
+    """Fresh allowlisted environment so memhole never inherits Hermes provider keys or bot tokens."""
+    allowed = BASE_ENV_KEYS | (WIN_ENV_KEYS if os.name == "nt" else frozenset())
+    if not version_only and include_shared:
+        allowed = allowed | SHARED_MEMHOLE_ENV_KEYS
+    env = {k: v for k, v in os.environ.items() if (k.upper() if os.name == "nt" else k) in allowed}
+    if not version_only and extra:
+        if os.name == "nt":
+            drop = {ek.upper() for ek in extra}
+            env = {k: v for k, v in env.items() if k.upper() not in drop}
+        env.update(extra)
+    return env
+
+
+def _parse_version(version: str) -> tuple[int, ...]:
+    try:
+        return tuple(int(n) for n in version.strip().split("-")[0].split(".")[:3])
+    except ValueError:
+        return ()
+
+
+def _too_old_message(version: str) -> str:
+    if _parse_version(version) >= MIN_MEMHOLE:
+        return ""
+    need = ".".join(map(str, MIN_MEMHOLE))
+    return (f"memhole {version or '(unknown version)'} is older than {need}, the first that isolates Hermes profiles. "
+            f"Run `npm install -g memhole@latest`, then restart Hermes.")
+
+
+_version_cache: dict[tuple[str, ...], tuple[float, str]] = {}
+_version_gen: dict[tuple[str, ...], int] = {}
+_version_probes: dict[tuple[str, ...], threading.Lock] = {}
+_version_lock = threading.Lock()
+
+
+def _invalidate_version(cmd: list[str]) -> None:
+    key = tuple(cmd)
+    with _version_lock:
+        _version_cache.pop(key, None)
+        _version_gen[key] = _version_gen.get(key, 0) + 1
+
+
+def _version_error(cmd: list[str]) -> str:
+    """Check `memhole --version` before launching `memhole mcp` or `memhole index`, because `mcp` triggers a sweep on startup."""
+    key = tuple(cmd)
+    with _version_lock:
+        probe_lock = _version_probes.setdefault(key, threading.Lock())
+    with probe_lock:
+        now = time.monotonic()
+        with _version_lock:
+            cached = _version_cache.get(key)
+            if cached and (cached[1] == "" or now - cached[0] < RETRY_AFTER):
+                return cached[1]
+            gen = _version_gen.get(key, 0)
+        try:
+            res = subprocess.run(
+                cmd + ["--version"],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=START_TIMEOUT,
+                env=_subprocess_env(version_only=True),
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        except (OSError, subprocess.TimeoutExpired) as e:
+            err = f"memhole --version failed: {e}. {INSTALL_HINT}"
+        else:
+            if res.returncode != 0:
+                err = f"memhole --version failed (exit {res.returncode}). {INSTALL_HINT}"
+            else:
+                lines = [ln.strip() for ln in (res.stdout or "").splitlines() if ln.strip()]
+                err = _too_old_message(lines[0] if lines else "")
+        with _version_lock:
+            if _version_gen.get(key, 0) == gen:
+                _version_cache[key] = (time.monotonic(), err)
+        return err
+
+
+_forget_approvals: "collections.OrderedDict[tuple[str, str], float]" = collections.OrderedDict()
+_forget_approvals_lock = threading.Lock()
+_FORGET_APPROVAL_TTL = 600.0
+_FORGET_APPROVAL_MAX = 64
+
+
+def _canon_args(args: Any) -> str:
+    try:
+        return json.dumps(args, sort_keys=True, ensure_ascii=False, default=str)
+    except Exception:
+        return repr(args)
+
+
+def _record_forget_gate(session_id: str, args: Any) -> None:
+    if not session_id:
+        return
+    key = (session_id, _canon_args(args))
+    now = time.monotonic()
+    with _forget_approvals_lock:
+        _forget_approvals.pop(key, None)
+        _forget_approvals[key] = now
+        while len(_forget_approvals) > _FORGET_APPROVAL_MAX:
+            _forget_approvals.popitem(last=False)
+
+
+def _consume_forget_gate(session_id: str, prior_sessions: set[str], args: Any) -> Optional[str]:
+    """Return None if approved for `session_id` (or no gate ran), else the stale session id it drifted from."""
+    canon = _canon_args(args)
+    now = time.monotonic()
+    with _forget_approvals_lock:
+        stale = [k for k, ts in _forget_approvals.items() if now - ts > _FORGET_APPROVAL_TTL]
+        for k in stale:
+            _forget_approvals.pop(k, None)
+        if session_id and (session_id, canon) in _forget_approvals:
+            _forget_approvals.pop((session_id, canon), None)
+            return None
+        for old in prior_sessions:
+            if old != session_id and (old, canon) in _forget_approvals:
+                _forget_approvals.pop((old, canon), None)
+                return old
+    return None
+
+
+def _approval_rule_key(tool_name: str, session_id: str, args: Any, tool_call_id: str = "") -> str:
+    scope = session_id or (f"call:{tool_call_id}" if tool_call_id else f"nonce:{uuid.uuid4().hex}")
+    payload = f"{tool_name}|{scope}|{_canon_args(args)}"
+    return f"memhole:{tool_name}:{hashlib.sha256(payload.encode('utf-8')).hexdigest()[:16]}"
+
+
+def _is_forget_readonly(args: Any) -> bool:
+    if not isinstance(args, dict) or not args:
+        return False
+    keys = set(args.keys())
+    if args.get("preview") is True and keys <= {"preview", "parts", "about", "minutes"}:
+        return True
+    if not (keys <= {"about", "minutes"}):
+        return False
+    if "about" in args and not isinstance(args["about"], list):
+        return False
+    if "minutes" in args and (isinstance(args["minutes"], bool) or not isinstance(args["minutes"], int) or args["minutes"] < 1):
+        return False
+    return True
+
+
+def _needs_approval(tool_name: str, args: Any) -> bool:
+    if tool_name == "memory_forget":
+        return not _is_forget_readonly(args)
+    if tool_name == "memory_setup":
+        return not (args is None or (isinstance(args, dict) and set(args.keys()) <= {"workspacePath"}))
+    if tool_name == "memory_config":
+        return not (args is None or (isinstance(args, dict) and set(args.keys()) <= {"setting", "value"} and args.get("value") is None))
+    return False
+
+
+def _approval_message(tool_name: str, session_id: str, args: Any) -> str:
+    chat = session_id or "current session"
+    if tool_name == "memory_forget":
+        if isinstance(args, dict) and isinstance(args.get("parts"), list) and args["parts"]:
+            return f"Forget {len(args['parts'])} selected part(s) of Hermes chat ({chat}) from memhole's index? This cannot be undone."
+        if isinstance(args, dict) and "deleteAfterClose" in args:
+            return f"Forget Hermes chat ({chat}) with deleteAfterClose? This deletes stored memory and cannot be undone."
+        return f"Forget this whole Hermes chat ({chat}) from memhole's index and seal it? This cannot be undone."
+    if tool_name == "memory_setup":
+        if isinstance(args, dict):
+            changed = ", ".join(f"{k}={args[k]!r}" for k in sorted(args) if k != "workspacePath")
+            return f"Change memhole indexing settings ({changed})?"
+        return "Change memhole indexing settings?"
+    if tool_name == "memory_config":
+        if isinstance(args, dict):
+            return f"Change memhole setting {args.get('setting')!r} to {args.get('value')!r}?"
+        return "Change a memhole config setting?"
+    return f"Allow {tool_name}?"
 
 def _shim_command(shim: str) -> Optional[list[str]]:
     """The node + script a Windows .cmd shim runs (a quoted path from %dp0%, as npm writes it), so that no query
@@ -107,7 +329,7 @@ def _command() -> Optional[list[str]]:
     return None
 
 
-def _start(cmd: list[str], args: list[str]) -> subprocess.Popen:
+def _start(cmd: list[str], args: list[str], env: Optional[dict[str, str]] = None) -> subprocess.Popen:
     return subprocess.Popen(
         cmd + args,
         stdin=subprocess.DEVNULL,
@@ -116,6 +338,7 @@ def _start(cmd: list[str], args: list[str]) -> subprocess.Popen:
         text=True,
         encoding="utf-8",
         errors="replace",
+        env=_subprocess_env() if env is None else env,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
 
@@ -139,12 +362,14 @@ class _Timeout(Exception):
 
 
 class _Server:
-    """One `memhole mcp` per Hermes process, shared by its main agent and subagents and spoken to over stdio
+    """One `memhole mcp` per `(cmd, memhole_home, hermes_home, profile_only)` key, spoken to over stdio
     (JSON-RPC, one message per line). It starts on the first need and starts again after it stops; a start that
     failed is not tried again for RETRY_AFTER seconds, so a broken install costs one wait, not one per call."""
 
-    def __init__(self, cmd: list[str]) -> None:
+    def __init__(self, cmd: list[str], env: Optional[dict[str, str]] = None, key: Optional[tuple] = None) -> None:
         self._cmd = cmd
+        self._env = _subprocess_env() if env is None else dict(env)
+        self.key = key if key is not None else (tuple(cmd),)
         self._start_lock = threading.Lock()
         self._write_lock = threading.Lock()
         self._lock = threading.Lock()
@@ -208,6 +433,10 @@ class _Server:
                 return self._child
             if self._failed and time.monotonic() - self._failed[0] < RETRY_AFTER:
                 raise _Failure(self._failed[1])
+            old = _version_error(self._cmd)
+            if old:
+                self._failed = (time.monotonic(), old)
+                raise _Failure(old)
             try:
                 child = self._start()
             except _Failure as e:
@@ -227,6 +456,7 @@ class _Server:
                 text=True,
                 encoding="utf-8",
                 errors="replace",
+                env=self._env,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 # Its own process group, so a Ctrl+C that Hermes catches in the terminal does not stop the server.
                 start_new_session=os.name != "nt",
@@ -255,15 +485,7 @@ class _Server:
 
     def too_old(self) -> str:
         """Why the running memhole cannot serve Hermes, or "" when it can."""
-        try:
-            have = tuple(int(n) for n in self.version.split("-")[0].split(".")[:3])
-        except ValueError:
-            have = ()
-        if have >= MIN_MEMHOLE:
-            return ""
-        need = ".".join(map(str, MIN_MEMHOLE))
-        return (f"memhole {self.version or '(unknown version)'} is older than {need}, the first that knows Hermes chats "
-                f"apart. Run `npm install -g memhole@latest`, then restart Hermes.")
+        return _too_old_message(self.version)
 
     def _send(self, child: subprocess.Popen, message: dict) -> None:
         line = json.dumps(message, ensure_ascii=False) + "\n"
@@ -318,7 +540,10 @@ class _Server:
 
     def stop(self) -> None:
         with self._start_lock:
-            child, self._child = self._child, None
+            child, self._child, self._failed = self._child, None, None
+            self._tools = None
+            self.version = ""
+            _invalidate_version(self._cmd)
         if child is None or child.poll() is not None:
             return
         try:
@@ -332,11 +557,13 @@ _servers: dict[tuple, _Server] = {}
 _servers_lock = threading.Lock()
 
 
-def _acquire(cmd: list[str]) -> _Server:
+def _acquire(cmd: list[str], env: dict[str, str], profile_only: bool) -> _Server:
+    env_items = tuple(sorted((k.upper(), v.casefold()) if os.name == "nt" else (k, v) for k, v in env.items()))
+    key = (tuple(cmd), profile_only, env_items)
     with _servers_lock:
-        server = _servers.get(tuple(cmd))
+        server = _servers.get(key)
         if server is None:
-            server = _servers[tuple(cmd)] = _Server(cmd)
+            server = _servers[key] = _Server(cmd, env, key)
         server.users += 1
         return server
 
@@ -345,13 +572,18 @@ def _release(server: _Server) -> None:
     with _servers_lock:
         server.users -= 1
         last = server.users <= 0
+        if last and _servers.get(server.key) is server:
+            _servers.pop(server.key, None)
     if last:
         server.stop()
 
 
 @atexit.register
 def _stop_all() -> None:
-    for server in list(_servers.values()):
+    with _servers_lock:
+        live = list(_servers.values())
+        _servers.clear()
+    for server in live:
         server.stop()
 
 
@@ -397,16 +629,16 @@ def _answer(result: dict, notes: list[str]) -> str:
 
 def _layout_root(home: str) -> str:
     """A Hermes home's root: a profile lives at <root>/profiles/<name> (Hermes's own profile_layout_root)."""
-    path = Path(home).expanduser()
+    path = Path(home).expanduser().resolve()
     return str(path.parent.parent if path.parent.name == "profiles" else path)
 
 
-def _setup_notes(config: dict, root: str) -> list[str]:
+def _setup_notes(config: dict, root: str, *, isolated: bool = False) -> list[str]:
     """What in memhole's own settings keeps this Hermes's chats out of the index."""
     notes = []
     settings = {s.get("key"): s for s in config.get("settings") or [] if isinstance(s, dict)}
-    agents = (settings.get("index.agents") or {}).get("value", "all")
-    chosen = agents if isinstance(agents, list) else [a.strip() for a in str(agents).split(",")]
+    agents = (settings.get("index.agents") or {}).get("value", "hermes" if isolated else "all")
+    chosen = agents if isinstance(agents, list) else [a.strip() for a in str(agents).split(",") if a.strip()]
     if "all" not in chosen and "hermes" not in chosen:
         notes.append(
             "memhole does not index Hermes chats: its agent list is " + ", ".join(chosen)
@@ -416,15 +648,18 @@ def _setup_notes(config: dict, root: str) -> list[str]:
     configured = str(row.get("value") or "")
     if not configured:
         return notes
-    same = Path(_layout_root(configured)).resolve() == Path(root).resolve()
+    if isolated:
+        if not _store.same_path(configured, root):
+            notes.append(f"memhole reads Hermes chats from {configured}, but this isolated profile keeps them in {root}.")
+        return notes
+    same = _store.same_path(_layout_root(configured), root)
     if row.get("from") == "env":
-        # The variable beats memhole's saved setting, but only processes Hermes starts can see it.
         if not same:
             notes.append(
                 f"HERMES_HOME names {configured}, but this Hermes keeps its chats in {root}, and memhole follows the "
                 "variable. Point HERMES_HOME at that folder, or unset it, so they are indexed."
             )
-        elif Path(root).resolve() != Path("~/.hermes").expanduser().resolve():
+        elif not _store.same_path(root, Path("~/.hermes").expanduser()):
             notes.append(
                 f"memhole sees this Hermes home ({root}) only through HERMES_HOME, which indexing started by another "
                 f"agent cannot see. Unless you already did, run `memhole config hermesHome {root}` once."
@@ -447,19 +682,110 @@ class MemholeMemoryProvider(MemoryProvider):
         self._ready: tuple = (None, "")
         self._writes = False
         self._gateway = False
+        self._hermes_home: Optional[Path] = None
+        self._memhole_home: Optional[Path] = None
+        self._isolated = True
+        self._env: dict[str, str] = {}
         self._root = ""
         self._notes: list[str] = []
         self._checked = False
         self._index_thread: Optional[threading.Thread] = None
-        # `memhole config --json`, asked once: the setup check and the seal both read it. An answer that named no
-        # file is asked again after CONFIG_RETRY seconds, so a broken memhole costs one start a minute, not one a turn.
         self._config: dict = {}
         self._config_at = -CONFIG_RETRY
         self._config_lock = threading.Lock()
+        self._prior_sessions: set[str] = set()
 
     @property
     def name(self) -> str:
         return NAME
+
+    def _active_hermes_home(self) -> Path:
+        return self._hermes_home if self._hermes_home is not None else _store.default_hermes_home()
+
+    # ---------- setup & profile lifecycle ----------
+
+    def get_config_schema(self) -> list[dict[str, Any]]:
+        return [{
+            "key": "index_scope",
+            "description": "Index scope for this Hermes profile: 'isolated' (default, this profile only) or 'shared' (shared index across profiles and other coding agents)",
+            "choices": ["isolated", "shared"],
+            "default": _store.read_scope(self._active_hermes_home()),
+        }]
+
+    def save_config(self, values: dict[str, Any], hermes_home: str) -> None:
+        home = Path(hermes_home).expanduser()
+        raw = str((values or {}).get("index_scope") or "isolated").strip().lower()
+        scope = "shared" if raw == "shared" else "isolated"
+        if scope == "shared":
+            _store.merge_hermes_forgets(home / _store.DATA_DIR_NAME / "config.json", _store.shared_config_path(), create_dir=True)
+        _store.write_scope(home, scope)
+        if scope == "isolated":
+            _store.ensure_isolated_store(home, home / _store.DATA_DIR_NAME)
+            _store.sync_forgets_into_isolated(home)
+
+    def post_setup(self, hermes_home: str, config: dict) -> None:
+        """Handles both `hermes memory setup` and `hermes memory setup memhole`."""
+        home = Path(hermes_home).expanduser()
+        current = _store.read_scope(home)
+        chosen = current
+        if sys.stdin and not sys.stdin.closed:
+            try:
+                sys.stdout.write(
+                    f"\n  memhole index scope for this profile:\n"
+                    f"    isolated - keep this profile's Hermes chats separate (default)\n"
+                    f"    shared   - opt in to the machine-wide index across profiles and other agents\n"
+                )
+                while True:
+                    sys.stdout.write(f"  Scope (isolated/shared) [{current}]: ")
+                    sys.stdout.flush()
+                    raw = sys.stdin.readline()
+                    if raw == "":
+                        break
+                    line = raw.strip().lower()
+                    if not line:
+                        break
+                    if line in ("isolated", "shared"):
+                        chosen = line
+                        break
+                    sys.stdout.write("  Please enter 'isolated', 'shared', or press Enter to keep the current choice.\n")
+            except KeyboardInterrupt:
+                sys.stdout.write("\n  Cancelled. No changes saved.\n")
+                sys.stdout.flush()
+                return
+            except OSError:
+                pass
+        self.save_config({"index_scope": chosen}, str(home))
+        try:
+            from hermes_cli.config import load_config as _load_cfg, save_config as _save_cfg
+            from hermes_constants import reset_hermes_home_override, set_hermes_home_override
+        except ImportError:
+            if isinstance(config, dict):
+                if not isinstance(config.get("memory"), dict):
+                    config["memory"] = {}
+                config["memory"]["provider"] = NAME
+            return
+        token = set_hermes_home_override(str(home))
+        try:
+            latest = _load_cfg()
+            if not isinstance(latest.get("memory"), dict):
+                latest["memory"] = {}
+            latest["memory"]["provider"] = NAME
+            _save_cfg(latest)
+            sys.stdout.write(f"\n  Memory provider: {NAME} (scope: {chosen})\n  Activation saved to config.yaml\n\n")
+            sys.stdout.flush()
+        except Exception as e:
+            logger.error("memhole: failed to save memory.provider to config.yaml: %s", e)
+            sys.stdout.write(f"\n  Failed to save activation to config.yaml: {e}\n")
+            sys.stdout.flush()
+            raise
+        finally:
+            reset_hermes_home_override(token)
+
+    def on_profile_created(self, profile_name: str, hermes_home: str) -> None:
+        _store.handle_profile_created(Path(hermes_home).expanduser())
+
+    def on_profile_renamed(self, old_name: str, new_name: str, hermes_home: str) -> None:
+        _store.handle_profile_renamed(Path(hermes_home).expanduser(), old_name=str(old_name or ""))
 
     # ---------- lifecycle ----------
 
@@ -472,21 +798,43 @@ class MemholeMemoryProvider(MemoryProvider):
     def initialize(self, session_id: str, **kwargs) -> None:
         self._cmd = _command()
         self._session = str(session_id or "")
-        # The session's own workspace: one Desktop or gateway backend serves several, so not the process cwd when
-        # Hermes names one (memory-provider-plugin.md, Initialization context).
         cwd = str(kwargs.get("cwd") or os.getcwd())
         self._cwd = cwd if os.path.isabs(cwd) else ""
-        self._root = _layout_root(str(kwargs.get("hermes_home") or "~/.hermes"))
+        raw_home = kwargs.get("hermes_home")
+        home = Path(str(raw_home)).expanduser() if raw_home else _store.default_hermes_home()
+        self._hermes_home = home
+        self._isolated = _store.read_scope(home) != "shared"
+        if self._isolated:
+            data_dir = home / _store.DATA_DIR_NAME
+            _store.ensure_isolated_store(home, data_dir)
+            self._memhole_home = data_dir
+            self._root = _store.norm_path(home)
+            self._env = _subprocess_env(
+                include_shared=False,
+                extra={
+                    "MEMHOLE_HOME": _store.norm_path(data_dir),
+                    "MEMHOLE_DB": _store.norm_path(data_dir / "memory.db"),
+                    "HERMES_HOME": _store.norm_path(home),
+                    "MEMHOLE_HERMES_PROFILE_ONLY": "1",
+                    "MEMHOLE_CACHE_DIR": _store.cache_dir(),
+                },
+            )
+        else:
+            self._memhole_home = _store.default_memhole_home()
+            self._root = _layout_root(str(home))
+            self._env = _subprocess_env(include_shared=True)
         platform = str(kwargs.get("platform") or "").strip().lower()
         self._gateway = platform not in LOCAL_PLATFORMS or (not platform and any(kwargs.get(k) for k in GATEWAY_KEYS))
-        # Subagents, cron runs and flushes write to the same state.db, which the primary's next index reads.
         self._writes = kwargs.get("agent_context", "primary") == "primary"
         if self._cmd is not None and not self._gateway and self._server is None:
-            self._server = _acquire(self._cmd)
+            self._server = _acquire(self._cmd, self._env, self._isolated)
 
     def on_session_switch(self, new_session_id: str, **kwargs) -> None:
         # /new, /resume, /branch and compression keep the provider; private mode follows the session id.
-        self._session = str(new_session_id or self._session)
+        new_sid = str(new_session_id or "")
+        if self._session and new_sid and new_sid != self._session:
+            self._prior_sessions.add(self._session)
+        self._session = new_sid or self._session
 
     def _tools(self) -> list[dict]:
         if self._gateway:
@@ -504,17 +852,36 @@ class MemholeMemoryProvider(MemoryProvider):
     def system_prompt_block(self) -> str:
         if not self._tools():
             return ""
+        scope_text = (
+            "earlier chats from this Hermes profile"
+            if self._isolated
+            else "earlier chats with Hermes and the other coding agents on this machine"
+        )
         return (
-            "Long-term memory: memory_search and the other memory_* tools from memhole search earlier chats with "
-            "Hermes and the other coding agents on this machine. Search before answering a question about past work, "
-            "decisions or anything not in context; use memory_timeline for how a topic went over time, and open the "
-            "hits an answer rests on with memory_zoom."
+            f"Long-term memory: memory_search and the other memory_* tools from memhole search {scope_text}. "
+            "Search before answering a question about past work, decisions or anything not in context; "
+            "use memory_timeline for how a topic went over time, and open the hits an answer rests on with memory_zoom."
         )
 
     # ---------- tools ----------
 
     def get_tool_schemas(self) -> list[dict[str, Any]]:
         return [_schema(t) for t in self._tools()]
+
+    def guard_tool_call(
+        self, tool_name: str = "", args: Any = None, session_id: str = "", tool_call_id: str = "", **kwargs
+    ) -> Optional[dict]:
+        """pre_tool_call: require human approval before deleting stored memory or changing memhole settings."""
+        if not _needs_approval(tool_name, args):
+            return None
+        sid = str(session_id or kwargs.get("conversation_id") or kwargs.get("task_id") or "")
+        if tool_name == "memory_forget" and sid:
+            _record_forget_gate(sid, args or {})
+        return {
+            "action": "approve",
+            "message": _approval_message(tool_name, sid, args),
+            "rule_key": _approval_rule_key(tool_name, sid, args, tool_call_id=str(tool_call_id or "")),
+        }
 
     def handle_tool_call(self, tool_name: str, args: dict[str, Any], **kwargs) -> str:
         if self._gateway:
@@ -526,6 +893,13 @@ class MemholeMemoryProvider(MemoryProvider):
         seconds = TOOL_TIMEOUTS.get(tool_name, CALL_TIMEOUT)
         # Read once: Hermes can switch the session on another thread while this call waits.
         session = self._session
+        if tool_name == "memory_forget" and _needs_approval(tool_name, args):
+            drifted_from = _consume_forget_gate(session, self._prior_sessions, args or {})
+            if drifted_from:
+                return _error(
+                    f"Refusing memory_forget: active chat switched from {drifted_from} to {session} "
+                    "while waiting for approval. Preview and confirm again."
+                )
         # memhole keys private mode on this (hermesCall in core/memory-mcp.ts).
         meta = {"requestId": "mem-hermes:" + session}
         try:
@@ -548,6 +922,16 @@ class MemholeMemoryProvider(MemoryProvider):
             return _error(SLOW_HINT.format(tool=tool_name, seconds=seconds))
         except _Failure as e:
             return _error(str(e))
+        if (
+            self._isolated
+            and tool_name == "memory_forget"
+            and _needs_approval(tool_name, args)
+            and not result.get("isError")
+            and self._memhole_home is not None
+        ):
+            _store.merge_hermes_forgets(
+                self._memhole_home / "config.json", _store.shared_default_home() / "config.json", create_dir=False
+            )
         return _answer(result, self._notes)
 
     # ---------- indexing ----------
@@ -565,59 +949,70 @@ class MemholeMemoryProvider(MemoryProvider):
         # memhole queues a request made while it indexes, so one still in flight already covers this turn.
         if cmd is None or (self._index_thread and self._index_thread.is_alive()):
             return
+        env = dict(self._env)
 
         def _index() -> None:
+            old = _version_error(cmd)
+            if old:
+                logger.warning("memhole: %s", old)
+                return
             if not self._checked:
                 self._checked = True
-                self._check_setup()
-            self._run_quietly(cmd, ["index"])
+                self._check_setup(env)
+            self._run_quietly(cmd, ["index"], env)
 
         self._index_thread = spawn_context_thread(_index, name="memhole-index")
         self._index_thread.start()
 
-    def _memhole_config(self) -> dict:
+    def _memhole_config(self, env: Optional[dict[str, str]] = None) -> dict:
         with self._config_lock:
             if not self._config.get("file") and time.monotonic() - self._config_at >= CONFIG_RETRY:
                 self._config_at = time.monotonic()
                 try:
-                    # Hermes can discover the hook separately from the initialized provider.
                     cmd = self._cmd or _command()
-                    if not cmd:
+                    if not cmd or _version_error(cmd):
                         return {}
-                    found = json.loads(self._run_quietly(cmd, ["config", "--json"]) or "{}")
+                    found = json.loads(self._run_quietly(cmd, ["config", "--json"], env or self._env or _subprocess_env()) or "{}")
                 except ValueError:
                     found = {}
                 self._config = found if isinstance(found, dict) else {}
             return self._config
 
-    def _check_setup(self) -> None:
-        config = self._memhole_config()
+    def _check_setup(self, env: dict[str, str]) -> None:
+        config = self._memhole_config(env)
         if not config:
             return
-        self._notes = _setup_notes(config, self._root)
+        self._notes = _setup_notes(config, self._root, isolated=self._isolated)
         for note in self._notes:
             logger.warning("memhole: %s", note)
 
     def seal(self, session_id: str = "", **kwargs) -> Optional[dict]:
-        """pre_llm_call: a prompt in a chat on memhole's forget list is blocked before any model call. Any error lets
-        it through, because this runs on every turn."""
+        """pre_llm_call: block prompts in a forgotten chat directly from disk without spawning Node."""
         session = str(session_id or "")
-        file = str(self._memhole_config().get("file") or "") if session else ""
-        if not file:
+        if not session:
             return None
-        try:
-            with open(file, encoding="utf-8") as f:
-                forget = json.load(f).get("forget")
-        except (OSError, ValueError, AttributeError):
+        home = self._active_hermes_home()
+        scope = _store.read_scope(home)
+        cfg_path = (home / _store.DATA_DIR_NAME / "config.json") if scope == "isolated" else _store.shared_config_path()
+        if cfg_path.is_file():
+            cfg = _store.read_json_dict(cfg_path)
+            forget = cfg.get("forget") if cfg else None
+            if isinstance(forget, list) and any(isinstance(e, dict) and e.get("session") == session for e in forget):
+                return {"action": "block", "message": SEALED}
             return None
-        if isinstance(forget, list) and any(isinstance(e, dict) and e.get("session") == session for e in forget):
-            return {"action": "block", "message": SEALED}
+        if scope == "isolated":
+            legacy = _store.read_json_dict(_store.shared_default_home() / "config.json")
+            forget = legacy.get("forget") if legacy else None
+            if isinstance(forget, list) and any(
+                isinstance(e, dict) and e.get("agent") == "hermes" and e.get("session") == session for e in forget
+            ):
+                return {"action": "block", "message": SEALED}
         return None
 
     @staticmethod
-    def _run_quietly(cmd: list[str], argv: list[str]) -> str:
+    def _run_quietly(cmd: list[str], argv: list[str], env: Optional[dict[str, str]] = None) -> str:
         try:
-            child = _start(cmd, argv)
+            child = _start(cmd, argv, env)
             return child.communicate(timeout=INDEX_TIMEOUT)[0]
         except subprocess.TimeoutExpired:
             _finish_in_background(child)
@@ -639,3 +1034,4 @@ def register(ctx) -> None:
     # A memory provider's context forwards hooks to Hermes's plugin manager (plugins/memory/__init__.py).
     if callable(getattr(ctx, "register_hook", None)):
         ctx.register_hook("pre_llm_call", provider.seal)
+        ctx.register_hook("pre_tool_call", provider.guard_tool_call)

@@ -3,6 +3,12 @@
 What changed in each release of memhole (mem before 1.7.0), newest first. Each release tag publishes
 its section here as the GitHub release notes.
 
+## 1.24.0 (2026-12-23)
+
+- **Isolated Hermes profiles by default.** Each Hermes profile now keeps its own memhole index and config under `<hermes_home>/memhole-data` (`hermesProfileOnly` on, `index.agents` defaulting to `["hermes"]`, `MEMHOLE_DB` pinned) while sharing downloaded models via `MEMHOLE_CACHE_DIR` (`cacheDir`) with locked atomic GPU runtime unpacks. Profile owners can opt in to a shared index across profiles and other coding agents during `hermes memory setup`. Cloning resets the clone to a clean isolated store, renaming checks prior ownership, and Hermes forgets carry across upgrades and mode switches. (#661, #663, #664)
+- **Human approval before deleting or widening Hermes memory.** The Hermes plugin now registers a `pre_tool_call` hook that asks Hermes's approval gate (with a per-action hashed `rule_key`) before `memory_forget` deletes or `memory_setup` / `memory_config` changes settings, while previews and read-only calls stay automatic. (#662)
+- **Minimal subprocess environment and version gate for Hermes.** The Hermes plugin checks `memhole --version >= 1.24.0` before launching `mcp` or `index` and passes only an explicit allowlist of non-secret variables so Hermes provider keys and bot tokens never reach `memhole`. (#662)
+
 ## 1.23.0 (2026-12-22)
 
 - **Sentence-level search for large histories.** memhole now stores one 96-byte bit vector per sentence and searches those instead of 1,800-character blocks. On a 246,738-message index, default searches return 30 hits instead of 20 (raising evidence recall from 49.2% to 61.0%), shrink the search index in RAM from 972 MB to 268 MB, and trim short-answer replies from 20,325 to 14,449 characters by showing the sentences nearest your question. Existing indexes fill sentences in the background over upcoming sweeps with no reindex needed. (#648, #649, #650)

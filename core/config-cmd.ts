@@ -1,4 +1,4 @@
-import { SETTINGS, parseSetting, settingOf, settingSource } from "./settings.ts";
+import { SETTINGS, parseSetting, settingFlag, settingOf, settingSource } from "./settings.ts";
 import { configPath, envSetName, readUserConfig, writeUserConfig } from "./user-config.mjs";
 
 const setEnvName = (key: string): string => { const env = settingOf(key).env; return envSetName(env) ?? env; };
@@ -40,9 +40,13 @@ const indexRefusal = (key: string) => `${key} is a setup answer; set it with \`$
 export function configStatus(): ConfigStatus {
   const file = readUserConfig() as Record<string, unknown>;
   const index = (file.index && typeof file.index === "object" ? file.index : {}) as Record<string, unknown>;
+  const profileOnly = settingFlag("hermesProfileOnly");
   const indexRows: SettingRow[] = INDEX_ROWS.map((r) => {
     const v = index[r.key.slice("index.".length)];
-    return { key: r.key, env: "", value: v === undefined ? r.fallback : r.show(v), from: v === undefined ? "default" : "file", doc: r.doc, settable: false, via: r.via };
+    const fallback = r.key === "index.agents" && profileOnly ? "hermes" : r.fallback;
+    const present = r.key === "index.agents" ? (v === "all" || Array.isArray(v)) : v !== undefined;
+    const shown = r.key === "index.agents" && Array.isArray(v) ? v.filter((s): s is string => typeof s === "string").join(",") : r.show(v);
+    return { key: r.key, env: "", value: present ? shown : fallback, from: present ? "file" : "default", doc: r.doc, settable: false, via: r.via };
   });
   return {
     file: configPath(),

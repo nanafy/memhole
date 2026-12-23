@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { GPU_ABOVE, GPU_MODES, MAX_KEEP_DAYS, expandHome, getConfig, hasIndexSettings, isAbsoluteFolder, isGpuAbove, isGpuMode, isKeepDays, readIndexSettings, readRawFolders, sameFolder, userConfigPath, writeIndexSettings, type GpuMode } from "./config.ts";
 import { READERS } from "./harnesses.ts";
+import { settingFlag } from "./settings.ts";
 
 export const TOOL_CHOICES: Record<"none" | "apps" | "all", string[]> = { none: [], apps: ["mcp__*"], all: ["*"] };
 export type ToolChoice = keyof typeof TOOL_CHOICES;
@@ -168,7 +169,7 @@ export function applySetup(a: SetupAnswers): SetupStatus {
     if (a.workspace === false) folders = folders.filter((p) => !isDropIn(p));
   }
   const found = foundAgents();
-  const all = a.agents !== undefined && found.length > 0 && found.every((f) => a.agents!.includes(f));
+  const all = !settingFlag("hermesProfileOnly") && a.agents !== undefined && found.length > 0 && found.every((f) => a.agents!.includes(f));
   const agents = a.agents === undefined ? s.agents : all ? null : [...new Set(a.agents)];
   writeIndexSettings({
     agents,

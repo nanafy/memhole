@@ -2,8 +2,8 @@ import { homedir } from "node:os";
 import { join, dirname, isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { EMBED } from "./models.ts";
-import { settingText } from "./settings.ts";
-import { configHome, configPath, homePath, readUserConfig, readUserConfigOrNull, writeUserConfig } from "./user-config.mjs";
+import { flagText, settingFlag, settingText } from "./settings.ts";
+import { configHome, configPath, envValue, homePath, readUserConfig, readUserConfigOrNull, writeUserConfig } from "./user-config.mjs";
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -18,6 +18,8 @@ export type MemoryConfig = {
   opencodeDb: string;
   antigravityHome: string;
   hermesHome: string;
+  hermesProfileOnly: boolean;
+  cacheDir: string;
   historyFile: string;
   embedUrl: string;
   embedPort: number;
@@ -34,6 +36,7 @@ type UserConfig = {
   repoRoots?: Record<string, string>;
   aliasPairs?: [string, string][];
   ticketPrefixes?: string[];
+  hermesProfileOnly?: unknown;
   index?: { tools?: unknown; agents?: unknown; redactSecrets?: unknown; keepToolDays?: unknown; gpu?: unknown; gpuAbove?: unknown; folders?: unknown };
 };
 
@@ -51,6 +54,13 @@ export const isGpuAbove = (v: unknown): v is number => Number.isSafeInteger(v) &
 export type IndexSettings = { tools: string[]; agents: string[] | null; redactSecrets: boolean; keepToolDays: number | null; gpu: GpuMode; gpuAbove: number; folders: string[] | null };
 
 const strings = (v: unknown) => (Array.isArray(v) ? v.filter((s): s is string => typeof s === "string") : null);
+
+const parseAgents = (v: unknown, profileOnly: boolean): string[] | null => {
+  if (v === "all") return null;
+  const list = strings(v);
+  if (list !== null) return list;
+  return profileOnly ? ["hermes"] : null;
+};
 
 const fromHome = (p: string) => p === "~" || /^~[\\/]/.test(p);
 
@@ -85,10 +95,14 @@ export const isKeepDays = (v: unknown): v is number => Number.isInteger(v) && (v
 export function readIndexSettings(): IndexSettings {
   const home = getConfig().home;
   const file = readUserConfigOrNull(home) as UserConfig | null;
-  const index = (file ?? loadUserConfig(home)).index;
+  const parsed = file ?? loadUserConfig(home);
+  const index = parsed.index;
+  const envIso = envValue("MEMHOLE_HERMES_PROFILE_ONLY");
+  const rawIso = envIso !== undefined ? envIso : parsed.hermesProfileOnly;
+  const profileOnly = rawIso !== undefined && rawIso !== null && flagText(rawIso);
   return {
     tools: strings(index?.tools) ?? [],
-    agents: strings(index?.agents),
+    agents: parseAgents(index?.agents, profileOnly),
     redactSecrets: index?.redactSecrets === true,
     keepToolDays: isKeepDays(index?.keepToolDays) ? index.keepToolDays : null,
     gpu: isGpuMode(index?.gpu) ? index.gpu : "auto",
@@ -146,6 +160,7 @@ export function getConfig(): MemoryConfig {
   }
   const user = loadUserConfig(home);
   const dbPath = settingText("dbPath") ?? join(home, "memory.db");
+  const cacheDir = settingText("cacheDir") ?? home;
   const piHome = piDir("piHome") ?? join(homedir(), ".pi", "agent");
   _cfg = {
     repoRoot: REPO_ROOT,
@@ -158,12 +173,14 @@ export function getConfig(): MemoryConfig {
     opencodeDb: opencodeDbPath(settingText("opencodeDb")),
     antigravityHome: settingText("antigravityHome") ?? join(homedir(), ".gemini", "antigravity-cli"),
     hermesHome: settingText("hermesHome") ?? join(homedir(), ".hermes"),
+    hermesProfileOnly: settingFlag("hermesProfileOnly"),
+    cacheDir,
     historyFile: settingText("historyFile") ?? join(claudeHome, "history.jsonl"),
     embedUrl,
     embedPort,
     llamaServerBin: settingText("llamaServerBin"),
-    embedModelPath: settingText("embedModelPath") ?? join(home, "models", EMBED.ggufFile),
-    onnxCacheDir: settingText("onnxCacheDir") ?? join(home, "models", "onnx"),
+    embedModelPath: settingText("embedModelPath") ?? join(cacheDir, "models", EMBED.ggufFile),
+    onnxCacheDir: settingText("onnxCacheDir") ?? join(cacheDir, "models", "onnx"),
     home,
     repoRoots: user.repoRoots ?? {},
     aliasPairs: user.aliasPairs ?? [],

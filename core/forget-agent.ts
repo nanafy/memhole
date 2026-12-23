@@ -49,8 +49,9 @@ export async function chatOf(caller: Caller): Promise<{ sessions: string[]; nati
     return sessions.every(valid) ? { sessions } : { error: `the ${NAME[caller.agent]} call named no chat id memhole can use` };
   }
   const { hermesChat } = await import("./readers/hermes.ts");
+  const cfg = getConfig();
   let chat;
-  try { chat = hermesChat(getConfig().hermesHome, caller.chat); } catch (e) { return { error: `Hermes's state.db could not be read: ${(e as Error).message}` }; }
+  try { chat = hermesChat(cfg.hermesHome, caller.chat, cfg.hermesProfileOnly); } catch (e) { return { error: `Hermes's state.db could not be read: ${(e as Error).message}` }; }
   if (!chat) return { error: "Hermes's state.db does not hold this session yet; ask again after this turn" };
   if (!chat.open) return { error: "this Hermes chat has ended, or Hermes is still switching to a new one; ask again in a moment" };
   return chat.sessions.every(isChatId) ? { sessions: chat.sessions } : { error: "a Hermes session in this chat has an id memhole cannot use" };

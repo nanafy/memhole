@@ -1,39 +1,39 @@
 # memhole for Hermes Agent
 
-memhole is local search over every coding-agent chat on your machine: Hermes, Claude Code, Codex, pi,
-opencode and Antigravity. It keeps the turns word for word in one SQLite file and searches them by
-meaning and keyword on the CPU. You need no API key and no cloud account, and no model runs when a chat
-is saved.
+memhole is local search over your coding-agent chats. It keeps the turns word for word in SQLite and
+searches them by meaning and keyword on the CPU, with no API key and no cloud account.
 
-This plugin makes memhole Hermes's memory provider. It gives local Hermes chats all 13 tools,
-including `memory_forget`, and keeps the index up to date after each turn.
+This plugin makes memhole Hermes's memory provider. By default, each Hermes profile keeps its own
+isolated index of that profile's Hermes chats alone. Owners who want one shared index across profiles
+and other coding agents (Claude Code, Codex, pi, opencode, Antigravity) can opt in during setup.
 
 ## Install
 
-1. Install memhole itself, version 1.22.0 or newer for forget (Node 22 or newer):
+1. Install memhole version 1.24.0 or newer (Node 22 or newer):
 
    ```
    npm install -g memhole
    ```
 
-2. Install the plugin and choose it as the memory provider:
+2. Install the plugin and run memory setup:
 
    ```
    hermes plugins install nanafy/memhole/integrations/hermes
    hermes memory setup
    ```
 
-   Pick `memhole` in the list. It asks for no settings.
+   Pick `memhole`, then choose `isolated` (default, this profile only) or `shared` (opt in to the
+   machine-wide index). You can also run `hermes memory setup memhole` directly for the active profile.
 
-3. Restart Hermes. The first search downloads memhole's search models (a few hundred MB). If that takes longer
-   than 90 s the tool says so, the download keeps going in the background, and a later search works.
+3. Restart Hermes. The first search downloads memhole's search models (a few hundred MB) into a shared
+   model cache (`~/.memhole` or `~/.memory-search`). If that takes longer than 90 s the tool says so,
+   the download keeps going in the background, and a later search works.
 
 ## Tools
 
-The plugin starts one `memhole mcp`, memhole's own tool server, per Hermes process and hands Hermes every tool it
-lists, with memhole's own descriptions and inputs. Every chat in that process shares the server,
-and each call names its own chat. Hermes builds a `delegate_task` subagent without a memory provider, so a subagent
-gets no memhole tools.
+The plugin runs one `memhole mcp` tool server per active profile configuration and hands Hermes all
+13 memhole tools. Each call names the Hermes session (`_meta.requestId` `mem-hermes:<session>`), so
+private mode and forget stay scoped to the calling chat.
 
 | Tool | What it does |
 |---|---|
@@ -45,81 +45,74 @@ gets no memhole tools.
 | `memory_repeats`, `memory_repeats_mark` | What the user keeps asking across chats, and their verdict on each group. |
 | `memory_private` | Marks this Hermes chat, or a stretch of it, private, so it shows only in a private session. |
 | `memory_stats`, `memory_setup`, `memory_config`, `memory_refresh` | What the index holds, what it indexes, every setting, and indexing on demand. |
-| `memory_forget` | Preview and forget the whole chat, a topic or the last few minutes. Requires memhole 1.22.0. |
+| `memory_forget` | Preview and forget the whole chat, a topic or the last few minutes. |
 
-A whole-chat forget hides the current chat, the sessions joined by compression and its delegated tasks.
-A sweep removes the rows and copies memhole finds. The `pre_llm_call` hook blocks later prompts before
-inference. Hermes retains its own copy, including blocked prompts in display metadata. Use `/new` to continue.
+### Approval before deleting or changing settings
 
-For a topic or time window, choose from the visible indexed parts and check the preview. The selected
-parts leave the index. Check for copies in other chats and notes that memhole will also remove.
-The chat stays open and Hermes keeps its messages.
+A `pre_tool_call` hook sends calls that delete stored memory or change what memhole stores to
+Hermes's human approval gate:
 
-Each call names the Hermes session, so private mode is kept per chat: `memory_private` with `start` or `chat`
-lets that chat see private turns until `end`. The call itself is stored in Hermes's `state.db`, and memhole hides
-the marked turns from every other search, as it does for a Claude Code chat. Compression, `/branch` and a delegated
-task start a new session id. memhole reads which session continues which from Hermes's `state.db` and carries the
-private mark over, so a private chat stays private, after a Hermes restart too. `/new` starts a public
-conversation. An older memhole, which cannot tell Hermes chats apart, gets no calls: each one answers with the
-command to update.
+- **Requires approval:** `memory_forget` when executing a whole-chat or part delete, `memory_setup`
+  when passing any setting other than `workspacePath`, and `memory_config` when passing a non-null
+  `value`. Every prompt carries a per-action `rule_key` hashed from the tool name, session ID, and
+  arguments, so approving one call with "always" never approves future forgets or other edits.
+- **Automatic (no prompt):** all read/search tools, `memory_forget` previews (`preview: true`) and
+  part listing (`about` / `minutes`), and read-only calls to `memory_setup` or `memory_config`.
+- **Approval bypass note:** if Hermes itself is run with yolo mode or `approvals.mode: off`, Hermes
+  bypasses interactive approval prompts for plugin hooks as well.
 
-The plugin also adds a short note to the system prompt telling the agent to search before it answers a
-question about past work. `tools.json` is a copy of the tool list for anything that asks before the server runs,
-such as `hermes plugins validate`.
+### Forget and private mode
 
-## How Hermes chats get indexed
+A whole-chat forget hides the current chat, sessions joined by compression, and delegated tasks. A
+sweep removes the rows and copies memhole finds, and the `pre_llm_call` hook blocks later prompts
+before inference. Hermes keeps its own copy in `state.db`, including blocked prompts in display
+metadata. Use `/new` to continue.
 
-memhole reads Hermes's own `state.db` directly: `~/.hermes/state.db` and every
-`~/.hermes/profiles/<name>/state.db`. After each primary turn, and when a session ends, the plugin runs
-`memhole index`, which returns at once and lets memhole's background worker add the new turns. The plugin
-sends memhole no turn text.
+Each call names the Hermes session, so private mode stays per chat and follows compression, `/branch`,
+and delegated tasks across restarts. `/new` starts a public conversation. Before launching `memhole mcp`
+or `memhole index`, the plugin checks `memhole --version` and refuses to start any version older than
+`1.24.0`.
 
-If your Hermes home is not `~/.hermes`, tell memhole where it is once:
+## Profile isolation and shared opt-in
 
-```
-memhole config hermesHome /path/to/hermes-home
-```
-
-memhole always reads the whole Hermes root. A home set to a profile folder (`<root>/profiles/<name>`, which is
-what `hermes -p work` sets) still reads the root and every profile, so all profiles share one index.
-
-At the first turn the plugin runs `memhole config --json` once. If memhole is set to read another Hermes root, its
-agent list (`memhole setup --agents ...`) leaves Hermes out, or it knows a custom Hermes home only from
-`HERMES_HOME` (which indexing started by another agent cannot see), every tool result carries a `notes` line saying
-what to change.
+- **Isolated by default:** each profile stores its plugin choice in `<hermes_home>/memhole.json` and
+  its own memhole index and config in `<hermes_home>/memhole-data` (`MEMHOLE_HOME`, `MEMHOLE_DB`).
+  memhole runs with `hermesProfileOnly` on (`MEMHOLE_HERMES_PROFILE_ONLY=1` and persisted in
+  `config.json`), reads only `<hermes_home>/state.db`, defaults `index.agents` to `["hermes"]`, and
+  never writes Claude Code's global `~/.claude/rules/repeats.md`.
+- **Shared model cache:** isolated profiles share downloaded ONNX models, GGUF weights, and `llama.cpp`
+  binaries via `MEMHOLE_CACHE_DIR` (`~/.memhole` or `~/.memory-search`), so profiles do not duplicate
+  model downloads.
+- **Cloning and renaming profiles:** `<hermes_home>/memhole.json` and `<hermes_home>/memhole-data/.hermes-owner`
+  record the profile path that owns them. Cloning a profile (`--clone` or `--clone-all`) resets the
+  clone to a clean isolated store and purges copied index files and directories. Renaming a profile
+  verifies prior ownership before re-keying so genuine renames keep their index and scope while
+  unnotified clones fall back to isolated.
+- **Forget continuity:** brand-new isolated profiles start clean without inheriting global folder
+  rules. When migrating an existing profile that already has a `state.db`, its prior Hermes forget,
+  part-cut, hidden, and private rules carry over (IDs and hashes only, no chat text) so forgotten
+  chats stay forgotten. Switching between `isolated` and `shared` merges Hermes forgets both ways,
+  and new isolated forgets mirror their session IDs to an existing shared store if present.
+- **Opt-in shared index:** run `hermes memory setup` (or `hermes memory setup memhole`) and choose
+  `shared` for any profile you want linked to the machine-wide index across all Hermes profiles and
+  other coding agents.
 
 ## What it does on your machine
 
-- **Runs a command.** The plugin runs `memhole mcp` as a child process with no shell and speaks to it over its
-  standard input and output while Hermes runs, and each turn runs `memhole index`. On Windows the plugin reads the
-  Node script path out of memhole's `.cmd` shim and runs it directly, so `cmd.exe` never starts. A call that
-  outlasts 90 s (180 s for `memory_refresh`) keeps running in the server until it ends. A server that stops starts
-  again on the next call, and one that fails to start is tried again after 30 s.
-- **Off on messaging gateways.** Outside Hermes's `cli`, `tui`, `gui` and `acp` surfaces (a chat platform, a
-  fork of a gateway chat, or any surface it does not know), the plugin offers no tools and adds nothing to the
-  prompt, because the index holds the machine owner's private coding chats. It still indexes after each turn.
-  Hermes's own CLI runs through its local gateway and passes `cli`, so it counts as local.
-- **Reads outside this plugin.** memhole reads the chat folders of every coding agent it finds on this
-  machine (Hermes's `state.db`, `~/.claude/projects`, `~/.codex/sessions` and the like) and any notes folder
-  you added with `memhole folders add`. Run `memhole setup` to choose which agents it reads. Its index, config
-  and models live in `~/.memhole`.
-- **Reads memhole's config file.** Before each turn the seal reads the forget list in memhole's `config.json`,
-  whose path `memhole config --json` gave once, and blocks the prompt of a chat on it. Any error lets the turn
-  through.
-- **One index for the whole machine.** Every Hermes profile, and every other agent, searches the same index.
-  A search from one profile can return chats from another, and from Claude Code or Codex.
-- **Background work.** `memhole mcp` runs until Hermes shuts the provider down, and it holds the search models
-  in memory after the first search. `memhole index` starts a background indexing process that exits when it has
-  caught up.
-- **Network.** The first search downloads the embedding and reranking models from Hugging Face. With
-  memhole's `index.gpu` setting on `auto` (the default), the first index also downloads a llama.cpp build
-  from GitHub to look for a GPU. Searching and indexing send nothing anywhere. memhole sync uploads your index
-  only to a server you log in to with `memhole sync login`.
-- **No credentials, no telemetry, no self-updater.** The plugin reads no secret and writes no file. memhole
-  writes its own index, config and private-mode records under `~/.memhole`. Two tools write outside it: a verdict
-  from `memory_repeats_mark` rewrites `~/.claude/rules/repeats.md`, the list of saved repeats Claude Code loads in
-  every session, and `memory_setup` with the drop-in folder on creates `~/mem`. Update memhole with npm and this
-  plugin with `hermes plugins update memhole`.
+- **Runs `memhole` with a minimal environment.** Child processes (`memhole --version`, `memhole mcp`,
+  `memhole index`, `memhole config`) run directly with no shell and receive only an explicit allowlist
+  of OS/runtime variables plus scope-only settings when isolated (or non-secret memhole settings when
+  shared). Provider API keys, bot tokens, and other Hermes environment secrets are never passed to `memhole`. On Windows the plugin reads the Node
+  script path out of memhole's `.cmd` shim so `cmd.exe` never starts.
+- **Off on messaging gateways.** Outside Hermes's local surfaces (`cli`, `tui`, `gui`, `acp`), the
+  plugin offers no tools and adds nothing to the system prompt. Primary turns still queue indexing.
+- **Direct config reads for sealing.** Before each turn, `pre_llm_call` reads the active profile's
+  `config.json` directly from disk (never spawning Node) and blocks prompts in forgotten sessions.
+- **Network.** The first search downloads embedding and reranking models from Hugging Face. With
+  `index.gpu` on `auto` (default), the first index also downloads a pinned `llama.cpp` build from
+  GitHub. Searching and indexing send nothing anywhere unless you explicitly configure `memhole sync`.
+- **No credentials, no telemetry, no self-updater.** Update memhole with npm and this plugin with
+  `hermes plugins update memhole`.
 
 ## More
 

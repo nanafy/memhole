@@ -1,10 +1,11 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createWriteStream, existsSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { spawnSync } from "node:child_process";
 import { getConfig } from "./config.ts";
+import { tryLock } from "./file-lock.mjs";
 import { EMBED } from "./models.ts";
 import { renameRetrying } from "./rename.mjs";
 
@@ -23,16 +24,18 @@ export async function download(url: string, dest: string, sha256: string, log: (
   const size = Number(res.headers.get("content-length") ?? 0);
   log(`downloading ${url.split("/").pop()}${size ? ` (${Math.round(size / 1048576)} MB)` : ""}\n`);
   mkdirSync(dirname(dest), { recursive: true });
-  const part = `${dest}.part`;
+  const part = `${dest}.${process.pid}.${randomUUID()}.part`;
   const hash = createHash("sha256");
   const tap = new Transform({ transform(chunk, _enc, done) { hash.update(chunk); done(null, chunk); } });
-  await pipeline(Readable.fromWeb(res.body as never), tap, createWriteStream(part));
-  const got = hash.digest("hex");
-  if (got !== sha256) {
+  try {
+    await pipeline(Readable.fromWeb(res.body as never), tap, createWriteStream(part));
+    const got = hash.digest("hex");
+    if (got !== sha256) throw new Error(`sha256 mismatch for ${url}: expected ${sha256}, got ${got}`);
+    renameRetrying(part, dest);
+  } catch (e) {
     rmSync(part, { force: true });
-    throw new Error(`sha256 mismatch for ${url}: expected ${sha256}, got ${got}`);
+    throw e;
   }
-  renameRetrying(part, dest);
 }
 
 export function parseDevices(stdout: string): string[] {
@@ -42,8 +45,52 @@ export function parseDevices(stdout: string): string[] {
 
 const tar = () => (process.platform === "win32" ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar");
 
+const CACHE_LOCK_WAIT_MS = 300_000;
+
+async function withCacheLock<T>(lockPath: string, fn: () => Promise<T>): Promise<T> {
+  const deadline = Date.now() + CACHE_LOCK_WAIT_MS;
+  let release: (() => void) | null = null;
+  while (!(release = tryLock(lockPath, 0))) {
+    if (Date.now() >= deadline) throw new Error(`timed out waiting for GPU cache lock ${lockPath}`);
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  try { return await fn(); } finally { release(); }
+}
+
+export async function installRuntimeArchive(
+  dir: string, binRel: string, url: string, sha256: string, log: (s: string) => void, lockPath = join(dirname(dir), ".gpu-cache.lock"),
+): Promise<string> {
+  const bin = join(dir, binRel);
+  if (existsSync(bin)) return bin;
+  return withCacheLock(lockPath, async () => {
+    if (existsSync(bin)) return bin;
+    const parent = dirname(dir);
+    mkdirSync(parent, { recursive: true });
+    const tag = `${process.pid}.${randomUUID()}`;
+    const stage = join(parent, `.stage-${tag}`);
+    const archive = join(parent, `.archive-${tag}`);
+    mkdirSync(stage, { recursive: true });
+    try {
+      await download(url, archive, sha256, log);
+      const r = spawnSync(tar(), ["-xf", archive, "-C", stage], { windowsHide: true });
+      if (r.status !== 0 || !existsSync(join(stage, binRel))) {
+        throw new Error(`could not unpack ${url.split("/").pop()}: ${r.stderr?.toString().trim() || `exit ${r.status}`}`);
+      }
+      if (!existsSync(bin)) {
+        rmSync(dir, { recursive: true, force: true });
+        renameRetrying(stage, dir);
+      }
+    } finally {
+      rmSync(archive, { force: true });
+      rmSync(stage, { recursive: true, force: true });
+    }
+    return bin;
+  });
+}
+
 export async function ensureGpuRuntime(log: (s: string) => void): Promise<string | null> {
   const cfg = getConfig();
+  const lockPath = join(cfg.cacheDir, ".gpu-cache.lock");
   let bin = cfg.llamaServerBin;
   if (!bin) {
     const asset = LLAMA_ASSETS[`${process.platform}-${process.arch}`];
@@ -51,15 +98,8 @@ export async function ensureGpuRuntime(log: (s: string) => void): Promise<string
       log(`no pinned llama.cpp build for ${process.platform}-${process.arch}; indexing on CPU\n`);
       return null;
     }
-    const dir = join(cfg.home, "llama.cpp", LLAMA_BUILD);
-    bin = join(dir, asset.bin);
-    if (!existsSync(bin)) {
-      const archive = join(dir, asset.file);
-      await download(`https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_BUILD}/${asset.file}`, archive, asset.sha256, log);
-      const r = spawnSync(tar(), ["-xf", archive, "-C", dir], { windowsHide: true });
-      rmSync(archive, { force: true });
-      if (r.status !== 0 || !existsSync(bin)) throw new Error(`could not unpack ${asset.file}: ${r.stderr?.toString().trim() || `exit ${r.status}`}`);
-    }
+    const dir = join(cfg.cacheDir, "llama.cpp", LLAMA_BUILD);
+    bin = await installRuntimeArchive(dir, asset.bin, `https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_BUILD}/${asset.file}`, asset.sha256, log, lockPath);
     const r = spawnSync(bin, ["--list-devices"], { encoding: "utf8", timeout: 60_000, windowsHide: true });
     const devices = parseDevices(r.stdout ?? "");
     if (!devices.length) {
@@ -74,7 +114,11 @@ export async function ensureGpuRuntime(log: (s: string) => void): Promise<string
       log(`${cfg.embedModelPath} is missing and ${EMBED.id} has no pinned GGUF download; indexing on CPU\n`);
       return null;
     }
-    await download(`https://huggingface.co/${g.repo}/resolve/${g.revision}/${EMBED.ggufFile}`, cfg.embedModelPath, g.sha256, log);
+    await withCacheLock(lockPath, async () => {
+      if (!existsSync(cfg.embedModelPath)) {
+        await download(`https://huggingface.co/${g.repo}/resolve/${g.revision}/${EMBED.ggufFile}`, cfg.embedModelPath, g.sha256, log);
+      }
+    });
   }
   return bin;
 }

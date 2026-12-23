@@ -26,12 +26,14 @@ export const SETTINGS: readonly Setting[] = [
   { key: "opencodeDb", env: "OPENCODE_DB", kind: "path", fileSettable: true, fallback: "$XDG_DATA_HOME/opencode/opencode.db, or ~/.local/share/opencode/opencode.db", doc: "opencode's database to index" },
   { key: "antigravityHome", env: "MEMHOLE_ANTIGRAVITY_HOME", kind: "path", fileSettable: true, fallback: "~/.gemini/antigravity-cli", doc: "Antigravity CLI (agy) data folder, holding brain/ with each chat's log" },
   { key: "hermesHome", env: "HERMES_HOME", kind: "path", fileSettable: true, fallback: "~/.hermes", doc: "Hermes Agent's home, holding state.db" },
+  { key: "hermesProfileOnly", env: "MEMHOLE_HERMES_PROFILE_ONLY", kind: "flag", fileSettable: true, fallback: "off", doc: "on keeps Hermes indexing and lineage inside hermesHome alone, without scanning other profiles, and defaults index.agents to hermes" },
   { key: "saveFor", env: "MEMHOLE_SAVE_FOR", kind: "choice", choices: ["claude", "antigravity"], fileSettable: false, fallback: "claude", doc: "the agent whose skill and rule folders memhole saves into and lists" },
   { key: "historyFile", env: "CLAUDE_HISTORY_FILE", kind: "path", fileSettable: true, fallback: "<claudeHome>/history.jsonl", doc: "the prompt history file" },
   { key: "embedUrl", env: "EMBED_URL", kind: "text", fileSettable: true, fallback: "http://127.0.0.1:8090/v1/embeddings", doc: "where an embed server answers; its port is the one mem starts" },
+  { key: "cacheDir", env: "MEMHOLE_CACHE_DIR", kind: "path", fileSettable: true, fallback: "<home>", doc: "shared folder for downloaded ONNX models, GGUF weights and llama.cpp runtime" },
   { key: "llamaServerBin", env: "LLAMA_SERVER_BIN", kind: "path", fileSettable: true, fallback: "(none, index.gpu downloads one)", doc: "llama-server for the GPU write path" },
-  { key: "embedModelPath", env: "EMBED_MODEL_PATH", kind: "path", fileSettable: true, fallback: "<home>/models/<the model's GGUF>", doc: "GGUF weights for the GPU write path" },
-  { key: "onnxCacheDir", env: "ONNX_CACHE_DIR", kind: "path", fileSettable: true, fallback: "<home>/models/onnx", doc: "where the ONNX embedder and reranker download to" },
+  { key: "embedModelPath", env: "EMBED_MODEL_PATH", kind: "path", fileSettable: true, fallback: "<cacheDir>/models/<the model's GGUF>", doc: "GGUF weights for the GPU write path" },
+  { key: "onnxCacheDir", env: "ONNX_CACHE_DIR", kind: "path", fileSettable: true, fallback: "<cacheDir>/models/onnx", doc: "where the ONNX embedder and reranker download to" },
   { key: "embedBackend", env: "EMBED_BACKEND", kind: "choice", choices: ["auto", "server", "onnx"], fileSettable: true, fallback: "auto", doc: "what indexing embeds with: auto picks a server, then index.gpu, then the CPU" },
   { key: "embedModel", env: "MEMHOLE_EMBED_MODEL", kind: "text", fileSettable: true, fallback: "embeddinggemma-300m", doc: "the registered embedding model; changing it needs the reembed migration, and the index's refusal says how to run it" },
   { key: "server", env: "MEMHOLE_SERVER", kind: "flag", fileSettable: true, fallback: "on", doc: "off keeps the plugin enabled, but its search server starts nothing and every tool answers that mem is off; the hooks and the add-on still run" },
@@ -71,7 +73,7 @@ export const settingText = (key: string): string | null => settingSource(key).va
 
 const TRUE = ["1", "true", "yes", "on"];
 const FALSE = ["0", "false", "no", "off"];
-const flagText = (v: unknown): boolean => (typeof v === "boolean" ? v : TRUE.includes(String(v).toLowerCase()));
+export const flagText = (v: unknown): boolean => (typeof v === "boolean" ? v : TRUE.includes(String(v).toLowerCase()));
 
 export const settingFlag = (key: string): boolean => settingText(key) === "on";
 

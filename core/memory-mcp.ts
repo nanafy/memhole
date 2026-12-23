@@ -36,7 +36,8 @@ async function privateKey(requestId?: string): Promise<string | undefined> {
   if (!hasClaudePrivate(key) && !hermesLooked.has(key)) {
     const { hermesStartState } = await import("./readers/hermes.ts");
     if (hasClaudePrivate(key) || hermesLooked.has(key)) return key;
-    const start = hermesStartState(getConfig().hermesHome, hermes.session);
+    const cfg = getConfig();
+    const start = hermesStartState(cfg.hermesHome, hermes.session, cfg.hermesProfileOnly);
     if (start !== undefined) hermesLooked.add(key);
     if (start) writeClaudePrivate(key, true);
   }
