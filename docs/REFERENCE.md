@@ -55,9 +55,11 @@ README, word for word.
 - **`memory_timeline`** lists turns by date, one line each, up to 120 of them. Pass `queries`, 3 to 8 short
   questions that each take a different angle, and every question gets an equal share of the lines. This
   shows how a topic went: what was decided, dropped or reversed. Or pass `chat`, the id of any turn, to
-  read only what you typed in that chat. `project`, `agent`, `since` and `until` narrow the questions.
+  read only what you typed in that chat, and which subagents Switchboard ran for it. `project`, `agent`,
+  `since` and `until` narrow the questions.
 - **`memory_zoom`** expands one hit into its full text plus the turns around it in that session, in
-  time order. Pass `ids` to open up to 10 hits in one call.
+  time order. Pass `ids` to open up to 10 hits in one call. In a subagent's chat, `subagent` gives its name
+  and `started_after`, the turn of the chat that started it.
 - **`memory_about`** looks up one identifier (a file, `file.ts:127`, a ticket id, a PR such as
   `#164`). It checks the working tree, the git history, and every turn that discussed the identifier.
 - **`memory_stats`** shows what is indexed and what is only archived. Content that the harness
@@ -962,7 +964,7 @@ the HTTPS certificate by itself. You need a server with Docker and its compose p
 points at it, and ports 80 and 443 open to the internet, which Caddy needs to get the certificate.
 
 ```bash
-git clone --depth 1 --branch v1.25.1 https://github.com/nanafy/memhole
+git clone --depth 1 --branch v1.26.0 https://github.com/nanafy/memhole
 cd memhole/deploy
 echo "DOMAIN=sync.example.com" > .env
 mkdir backups && sudo chown 1000:1000 backups    # the server runs as UID 1000
@@ -1157,6 +1159,7 @@ Code's `settings.json`; the `server` setting below is the switch that belongs to
 | `opencodeDb` | `OPENCODE_DB` | `$XDG_DATA_HOME/opencode/opencode.db`, or `~/.local/share/opencode/opencode.db` | opencode's database to index; a bare file name is a file in opencode's data folder, as opencode reads it |
 | `antigravityHome` | `MEMHOLE_ANTIGRAVITY_HOME` | `~/.gemini/antigravity-cli` | Antigravity CLI (agy) data folder, holding `brain/` with each chat's log |
 | `hermesHome` | `HERMES_HOME` | `~/.hermes` | Hermes Agent's home, holding `state.db` |
+| `switchboardHome` | `SWITCHBOARD_HOME` | `~/.switchboard` | Switchboard's home, whose `chats.jsonl` says which chat started which subagent |
 | `hermesProfileOnly` | `MEMHOLE_HERMES_PROFILE_ONLY` | `off` | `on` keeps Hermes indexing and lineage inside `hermesHome` alone, without scanning other profiles, and defaults `index.agents` to `hermes` |
 | `historyFile` | `CLAUDE_HISTORY_FILE` | `<claudeHome>/history.jsonl` | the prompt history file |
 | `embedUrl` | `EMBED_URL` | `http://127.0.0.1:8090/v1/embeddings` | embed server |
@@ -1170,6 +1173,7 @@ Code's `settings.json`; the `server` setting below is the switch that belongs to
 | `searchFast` | `SEARCH_FAST` | `off` | `on` spends about 100 MB per session to save 10-25 ms on each query embed |
 | `sharedServer` | `SHARED_SERVER` | `off` | `on` makes every terminal use one search server, so the models and vectors sit in memory once; it starts on demand and exits after 10 idle minutes |
 | `checkpointLevel` | `CHECKPOINT_LEVEL` | `balanced` | how much of the last session the SessionStart beam carries |
+| `recap` | `MEMHOLE_RECAP` | `on` | `off` starts a chat with no note on the last one, in every agent. A program that starts many chats sets it, so that each begins the same and they share the provider's cache |
 | `tracePath` | `MEMHOLE_TRACE` | (off) | append the ids each search returned to this file, for evals |
 | `deepResults` | `MEMHOLE_DEEP_K` | `30`, or `20` without sentence search | hits a search returns when it asks for no count (depth deep, the default); 1 to 30 |
 | `normalResults` | `MEMHOLE_NORMAL_K` | `8` | hits a search returns at depth normal when it asks for no count; 1 to 30 |

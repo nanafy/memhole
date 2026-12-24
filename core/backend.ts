@@ -4,6 +4,7 @@ import { getConfig } from "./config.ts";
 import { denseKnnFast, windowClauses } from "./dense-fast.ts";
 import { ALL_LANES, CONVERSATION_LANE, isLaneSource, laneOf, type LaneSource } from "./lanes.ts";
 import { bestSentences, fillSentences, sentenceKnn, sentencesReady } from "./sentences.ts";
+import { startedBy, startedChats } from "./started.mjs";
 import { syncScope, syncs, type SyncScope } from "./sync-rows.ts";
 import { MIRROR_SOURCES as MIRROR } from "./names.mjs";
 import type { Row } from "./readers/types.ts";
@@ -46,6 +47,12 @@ export type Passage = { text: string; vec: Float32Array | null };
 const HELPER_FILE = /\/subagents\/(?:.*\/)?agent-[^/]*\.jsonl$/;
 export const isHelperFile = (path: string) => HELPER_FILE.test(path);
 export const mainFile = (path: string) => path.replace(HELPER_FILE, ".jsonl");
+export const chatKey = (path: string, session: string | null | undefined): string =>
+  JSON.stringify([session ? path.slice(path.lastIndexOf("/") + 1).replace(/\.zst$/, "") : path, session]);
+export const typedChatKey = (path: string, session: string): string => {
+  const top = startedChats().get(session)?.by ?? session;
+  return top !== session || startedBy(top).length ? top : chatKey(mainFile(path), session);
+};
 
 const OWN_USER = `kind = 'conversation' AND role = 'user' AND path NOT LIKE '%/subagents/%agent-%.jsonl'
   AND text NOT LIKE '<%' AND text NOT LIKE '[%' AND text NOT LIKE 'Caveat%' AND text NOT LIKE 'This session is being continued%'`;
@@ -171,6 +178,11 @@ export class SqliteBackend {
   hydrateDocs(ids: number[], ownUserOnly = false): Map<number, DocRow> {
     const m = new Map<number, DocRow>();
     if (!ids.length) return m;
+    if (ownUserOnly) {
+      const started = startedChats();
+      ids = this.docMeta(ids).filter((d) => !d.session_id || !started.has(d.session_id)).map((d) => d.id);
+      if (!ids.length) return m;
+    }
     const agent = hasAgentShape(this.db) ? "agent" : "'claude' AS agent";
     const rows = this.db
       .prepare(`SELECT id, source, project, role, path, ts, text, ${agent}, ${this.machineColumn()} FROM docs
@@ -241,10 +253,11 @@ export class SqliteBackend {
 
   typed(excludeProjects: string[]): TypedRow[] {
     const ex = excludeProjects.length ? `WHERE u.project NOT IN (${excludeProjects.map(() => "?").join(",")})` : "";
-    return this.db.prepare(`
+    const started = startedChats();
+    return (this.db.prepare(`
       WITH u AS (SELECT id, ts, COALESCE(session_id, path) AS chat, project, text, hash FROM docs WHERE ${OWN_USER} AND ts IS NOT NULL)
       SELECT u.id, u.ts, u.chat, u.text, u.hash, MIN(c.id) AS cid FROM u JOIN chunks c ON c.doc_id = u.id
-      ${ex} GROUP BY u.id ORDER BY u.id`).all(...excludeProjects) as TypedRow[];
+      ${ex} GROUP BY u.id ORDER BY u.id`).all(...excludeProjects) as TypedRow[]).filter((r) => !started.has(r.chat));
   }
 
   passageVectors(cids: number[]): Float32Array {
@@ -275,15 +288,25 @@ export class SqliteBackend {
   }
 
   sessionSeq(path: string, sessionId: string, withTools: boolean, chatOnly = false): { id: number; ts: string }[] {
-    return this.db
-      .prepare("SELECT id, ts FROM docs WHERE path = ? AND session_id = ? AND ts IS NOT NULL AND kind <> 'refusal' AND (? OR kind <> 'tool')" +
+    const rows = this.db
+      .prepare("SELECT id, ts, path FROM docs WHERE session_id = ? AND ts IS NOT NULL AND kind <> 'refusal' AND (? OR kind <> 'tool')" +
         (chatOnly ? " AND kind = 'conversation' AND source = 'transcript'" : "") + " ORDER BY ts, id")
-      .all(path, sessionId, withTools ? 1 : 0) as { id: number; ts: string }[];
+      .all(sessionId, withTools ? 1 : 0) as { id: number; ts: string; path: string }[];
+    const own = chatKey(path, sessionId);
+    return rows.filter((r) => chatKey(r.path, sessionId) === own).map(({ id, ts }) => ({ id, ts }));
+  }
+
+  sessionTurns(sessionId: string): { id: number; ts: string }[] {
+    return this.db.prepare("SELECT id, ts FROM docs WHERE session_id = ? AND ts IS NOT NULL AND kind = 'conversation' AND path NOT LIKE '%/subagents/%agent-%.jsonl' ORDER BY ts, id")
+      .all(sessionId) as { id: number; ts: string }[];
   }
 
   typedInChat(path: string, sessionId: string): { id: number; ts: string }[] {
-    return this.db.prepare(`SELECT id, ts FROM docs WHERE path = ? AND session_id = ? AND ts IS NOT NULL AND ${OWN_USER} ORDER BY ts, id`)
-      .all(mainFile(path), sessionId) as { id: number; ts: string }[];
+    const session = startedChats().get(sessionId)?.by ?? sessionId;
+    const whole = startedBy(session).length > 0, own = chatKey(mainFile(path), session);
+    return (this.db.prepare(`SELECT id, ts, path FROM docs WHERE session_id = ? AND ts IS NOT NULL AND ${OWN_USER} ORDER BY ts, id`)
+      .all(session) as { id: number; ts: string; path: string }[])
+      .filter((r) => whole || chatKey(r.path, session) === own).map(({ id, ts }) => ({ id, ts }));
   }
 
   sessionTimeline(sessionId: string): { id: number; role: string | null; kind: string; ts: string | null; text: string }[] {

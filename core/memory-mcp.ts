@@ -188,7 +188,7 @@ server.addTool({
     "files and people involved, and what was dropped or went wrong. Every query gets an equal share of the lines, so one " +
     "long query that holds every angle finds less. Set `project` when the topic belongs to one.\n" +
     "  `chat`: the id of any turn. Lists only what the USER typed in that chat, so you can read their decisions, worries " +
-    "and corrections in order without the replies. Use it once a line or a hit shows which chat the topic lived in.\n\n" +
+    "and corrections in order without the replies, then the subagents that Switchboard ran for that chat. Use it once a line or a hit shows which chat the topic lived in.\n\n" +
     "Then read the lines as a chain: a later line can undo an earlier one. The text is cut, so open the turns your " +
     "answer rests on with memory_zoom `ids`, all in one call.",
   parameters: z.object({
@@ -243,6 +243,7 @@ server.addTool({
     "memory_search and memory_timeline return truncated snippets; open the hits your answer rests on here instead of guessing from snippets. " +
     "Memory notes (no session) return their own full text. Pure lookup — cheap, no re-search. " +
     "With `id`, `more_before`/`more_after` count turns remaining outside the window — non-zero means a CLIPPED view; zoom again on the first/last returned id to keep walking, and treat only 0 as the session edge. " +
+    "`subagent` says that the chat is one of a subagent that Switchboard ran: `started_after` is the turn of the chat that started it. " +
     "With `ids`, hits come back in `opened` (stopping near 40,000 characters); any remaining ids are listed in `left_out` — open them before claiming complete coverage.",
   parameters: z.object({
     id: z.number().int().optional().describe("The `id` of a hit from memory_search (its numeric doc id)."),

@@ -38,13 +38,13 @@ check("lists a normal search's hits", ctx.includes("id 5 "));
 check("newest search first", ctx.indexOf("id 5 ") < ctx.indexOf("id 87134"));
 check("skips searches before the last boundary", !ctx.includes("id 1 "));
 check("skips an error result", !ctx.includes("bad project"));
-const lines = "2 turns that match any of the queries, oldest first. Each line: id, time (UTC), who, text.\n[C--work]\n41 2026-08-14 13:08 user: the opened turn\n42 2026-08-15 13:08 claude: never opened";
+const lines = "2 turns that match any of the queries, oldest first. Each line: id, time (UTC), who, text.\n[C--work]\n41 2026-08-14 13:08 user: the opened turn\n42 2026-08-15 13:08 claude: never opened\n43 2026-08-15 13:09 subagent critic-1: opened too";
 const listed = run([
   { type: "assistant", message: { content: [{ type: "tool_use", id: "t", name: "mcp__plugin_memhole_memhole__memory_timeline", input: { queries: ["first angle", "second angle"] } }] } },
   { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t", content: [{ type: "text", text: lines }] }] } },
-  { type: "assistant", message: { content: [{ type: "tool_use", id: "z", name: "mcp__plugin_memhole_memhole__memory_zoom", input: { ids: [41] } }] } },
+  { type: "assistant", message: { content: [{ type: "tool_use", id: "z", name: "mcp__plugin_memhole_memhole__memory_zoom", input: { ids: [41, 43] } }] } },
 ]);
-check("lists the turns of a timeline that the agent opened, and no other", listed.includes("id 41 (user, 2026-08-14)") && !listed.includes("id 42"));
+check("lists the turns of a timeline that the agent opened, and no other", listed.includes("id 41 (user, 2026-08-14)") && listed.includes("id 43 (subagent critic-1, 2026-08-15)") && !listed.includes("id 42"));
 check("says nothing on startup", run(rows, "startup") === "");
 check("says nothing with no searches", run([boundary, call("x", "q")]) === "");
 check("survives a torn line", (() => {

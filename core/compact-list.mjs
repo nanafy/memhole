@@ -28,7 +28,7 @@ export function droppedSearches(rows, removed) {
 
 const zoomedIds = (input) => [input?.id, ...(Array.isArray(input?.ids) ? input.ids : [])].filter(Number.isInteger);
 
-const TIMELINE_LINE = /^(\d+) (?:(\d{4}-\d\d-\d\d) [\d:]{5}|no date) ([\w-]+): /gm;
+const TIMELINE_LINE = /^(\d+) (?:(\d{4}-\d\d-\d\d) [\d:]{5}|no date) (subagent [^:\n]+|[\w-]+): /gm;
 
 const topHits = (content, opened) => parseHits(content).filter((h) => !h.line || opened.has(h.id)).slice(0, MAX_HITS);
 

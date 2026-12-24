@@ -1,7 +1,8 @@
-import type { DocRow, SqliteBackend } from "./backend.ts";
+import { chatKey, type DocRow, type SqliteBackend } from "./backend.ts";
 import { leanReply } from "./lean-reply.ts";
+import { startedChats } from "./started.mjs";
 
-type Message = Omit<DocRow, "machine"> & { chat: number; machine?: string };
+type Message = Omit<DocRow, "machine"> & { chat: number; machine?: string; subagent?: string };
 export type WholeReply = { whole: true; results: Message[]; omitted: number[]; note?: string };
 
 const MAX_BYTES = 20 * 1024;
@@ -18,17 +19,19 @@ export function wholeReply(
   const timelines = new Map<number, number[]>();
   const rows = new Map<number, Message>();
   const nearby: number[][] = [[], []];
-  const add = (r: DocRow, chat: number) => {
+  const started = startedChats();
+  const add = (r: DocRow, chat: number, session?: string | null) => {
     const { id, source, project, agent, path, ts, role, text } = r;
-    rows.set(id, { id, source, project, agent, path, ts, role, text, chat, ...origin(r.machine) });
+    const subagent = session ? started.get(session)?.name : undefined;
+    rows.set(id, { id, source, project, agent, path, ts, role, text, chat, ...(subagent ? { subagent } : {}), ...origin(r.machine) });
   };
   const allowed = visible(ids);
   const addMatch = (hit: DocRow) => {
     const session = sessions.get(hit.id);
-    const key = JSON.stringify([hit.path, session ?? hit.id, hit.project, hit.agent, hit.machine]);
+    const key = JSON.stringify([session ? chatKey(hit.path, session) : hit.id, hit.project, hit.agent, hit.machine]);
     const chat = chats.get(key) ?? chats.size + 1;
     chats.set(key, chat);
-    add(hit, chat);
+    add(hit, chat, session);
     return { session, chat };
   };
   for (const hit of hits) {
@@ -47,7 +50,7 @@ export function wholeReply(
     if (i < 0) continue;
     const window = seq.slice(Math.max(0, i - 2), i + 3).filter(id => !rows.has(id));
     for (const r of be.hydrateDocs(window).values()) {
-      if (r.project === hit.project && r.agent === hit.agent && r.machine === hit.machine && r.role === "user") add(r, chat);
+      if (r.project === hit.project && r.agent === hit.agent && r.machine === hit.machine && r.role === "user") add(r, chat, session);
     }
     for (const j of [i - 1, i + 1, i - 2, i + 2]) {
       const id = seq[j];

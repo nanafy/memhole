@@ -27,6 +27,7 @@ export const SETTINGS: readonly Setting[] = [
   { key: "antigravityHome", env: "MEMHOLE_ANTIGRAVITY_HOME", kind: "path", fileSettable: true, fallback: "~/.gemini/antigravity-cli", doc: "Antigravity CLI (agy) data folder, holding brain/ with each chat's log" },
   { key: "hermesHome", env: "HERMES_HOME", kind: "path", fileSettable: true, fallback: "~/.hermes", doc: "Hermes Agent's home, holding state.db" },
   { key: "hermesProfileOnly", env: "MEMHOLE_HERMES_PROFILE_ONLY", kind: "flag", fileSettable: true, fallback: "off", doc: "on keeps Hermes indexing and lineage inside hermesHome alone, without scanning other profiles, and defaults index.agents to hermes" },
+  { key: "switchboardHome", env: "SWITCHBOARD_HOME", kind: "path", fileSettable: true, fallback: "~/.switchboard", doc: "Switchboard's home, whose chats.jsonl says which chat started which subagent" },
   { key: "saveFor", env: "MEMHOLE_SAVE_FOR", kind: "choice", choices: ["claude", "antigravity"], fileSettable: false, fallback: "claude", doc: "the agent whose skill and rule folders memhole saves into and lists" },
   { key: "historyFile", env: "CLAUDE_HISTORY_FILE", kind: "path", fileSettable: true, fallback: "<claudeHome>/history.jsonl", doc: "the prompt history file" },
   { key: "embedUrl", env: "EMBED_URL", kind: "text", fileSettable: true, fallback: "http://127.0.0.1:8090/v1/embeddings", doc: "where an embed server answers; its port is the one mem starts" },
@@ -43,6 +44,7 @@ export const SETTINGS: readonly Setting[] = [
   { key: "syncNotes", env: "MEMHOLE_SYNC_NOTES", kind: "flag", fileSettable: true, fallback: "off", doc: "on also syncs notes folders and their PDFs; leave it off when the folder is synced already, by Dropbox or Obsidian" },
   { key: "syncTools", env: "MEMHOLE_SYNC_TOOLS", kind: "flag", fileSettable: true, fallback: "off", doc: "on also syncs tool output, and only while index.redactSecrets is on, because tool output can hold secrets" },
   { key: "checkpointLevel", env: "CHECKPOINT_LEVEL", kind: "choice", choices: ["skim", "balanced", "heavy"], fileSettable: true, fallback: "balanced", doc: "how much of the last session the SessionStart beam carries" },
+  { key: "recap", env: "MEMHOLE_RECAP", kind: "flag", fileSettable: true, fallback: "on", doc: "off starts a chat with no note on the last one; a program that starts many chats sets it, so that each begins the same and they share the provider's cache" },
   { key: "deepResults", env: "MEMHOLE_DEEP_K", kind: "number", min: 1, max: 30, fileSettable: true, fallback: "30, or 20 until sentence search is filled", doc: "how many hits a search returns when it asks for no count (depth deep, the default); 30 is the most a search may ask for" },
   { key: "normalResults", env: "MEMHOLE_NORMAL_K", kind: "number", min: 1, max: 30, fileSettable: true, fallback: "8", doc: "how many hits a search returns at depth normal when it asks for no count" },
   { key: "snippetChars", env: "MEMHOLE_SNIPPET_CHARS", kind: "number", min: 100, max: 20000, fileSettable: true, fallback: "400, or 1200 until sentence search is filled", doc: "how many characters of a hit a search shows before it cuts the text with an ellipsis; zoom shows the whole turn" },
@@ -73,7 +75,7 @@ export const settingText = (key: string): string | null => settingSource(key).va
 
 const TRUE = ["1", "true", "yes", "on"];
 const FALSE = ["0", "false", "no", "off"];
-export const flagText = (v: unknown): boolean => (typeof v === "boolean" ? v : TRUE.includes(String(v).toLowerCase()));
+export const flagText = (v: unknown): boolean => (typeof v === "boolean" ? v : TRUE.includes(String(v).trim().toLowerCase()));
 
 export const settingFlag = (key: string): boolean => settingText(key) === "on";
 

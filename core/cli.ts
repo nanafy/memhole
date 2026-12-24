@@ -417,7 +417,7 @@ async function runRecap(): Promise<number> {
   const be = new SqliteBackend(db);
   try {
     const gate = currentGate(be, false, cwd);
-    const lines = gate ? sessionRecap(db, be, gate, cwd, session, "memhole") : [];
+    const lines = gate ? sessionRecap(db, be, gate, cwd, session, "memhole", process.stdin.isTTY || undefined) : [];
     if (lines.length) await emit(["memhole recap", ...lines].join("\n"));
   } finally { be.close(); }
   return 0;

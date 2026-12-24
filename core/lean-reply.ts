@@ -1,5 +1,5 @@
 import { scanIdentifiers } from "./about.ts";
-import { isHelperFile } from "./backend.ts";
+import { chatKey, isHelperFile } from "./backend.ts";
 
 const SHARED_KEYS = ["source", "agent", "project", "machine"] as const;
 
@@ -13,10 +13,10 @@ function thin(hit: Hit, chatOf: Map<string, number>): Hit {
   const out: Hit = { ...rest };
   if (typeof hit.ts === "string") out.ts = hit.ts.replace(SECONDS, "$1Z");
   if (typeof path === "string" && CHATS.has(String(hit.source))) {
-    const key = JSON.stringify([path, session]);
+    const key = chatKey(path, session as string | undefined);
     if (!chatOf.has(key)) chatOf.set(key, chatOf.size + 1);
     out.chat ??= chatOf.get(key);
-    if (hit.role === "user" && isHelperFile(path)) out.role = "agent-prompt";
+    if (hit.role === "user" && (hit.subagent || isHelperFile(path))) out.role = "agent-prompt";
   } else if (path !== undefined && hit.source !== "history") out.path = path;
   const seen = new Set(scanIdentifiers(String(hit.text), Infinity));
   const unseen = Array.isArray(identifiers) ? identifiers.filter((i) => !seen.has(i)) : [];

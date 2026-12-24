@@ -119,6 +119,10 @@ try {
     const recap = sessionRecap((be as any).db, be, { excludeProjects: [], visible: (ids) => new Set(ids) }, "C:\\demo", "new-session", "codex").join("\n");
     ok(!recap.includes("safeguards flagged") && !recap.includes("copyrighted Witch") && !recap.includes("why did you refuse") && recap.includes("194 bones"),
       "sessionRecap beams real work and drops all archived refusals");
+    process.env.MEMHOLE_RECAP = "off";
+    const none = sessionRecap((be as any).db, be, { excludeProjects: [], visible: (ids) => new Set(ids) }, process.cwd(), "new-session", "codex").join("\n");
+    delete process.env.MEMHOLE_RECAP;
+    ok(!/194 bones|Previous session|git state/.test(none), "with recap off, Codex and Antigravity are told nothing of the last chat or of git");
   } finally {
     be.close();
   }

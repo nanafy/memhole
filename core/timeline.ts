@@ -1,31 +1,36 @@
-import { isHelperFile, mainFile, type DocRow, type SqliteBackend } from "./backend.ts";
+import { isHelperFile, typedChatKey, type DocRow, type SqliteBackend } from "./backend.ts";
 import type { Encoder } from "./encoder.ts";
 import { excerpt } from "./excerpt.ts";
 import { hybridSearch } from "./search.ts";
 import { LINES_MAX } from "./names.mjs";
+import { askedFor, startedBy, startedChats } from "./started.mjs";
 import { FIRST_INDEX_NOTE, searchFilters, sentBy, type ReadMode, type SearchError } from "./tools.ts";
 import { UNREADABLE, currentGate } from "./visibility.ts";
 
 export type TimelineArgs = { queries?: string[]; chat?: number; project?: string; agent?: string; since?: string; until?: string; lines?: number };
 export type TimelineLine = { id: number; ts: string | null; who: string; where: string; text: string };
-export type TimelineReply = { lines: TimelineLine[]; chat?: number; more_before?: number; more_after?: number; chats?: TimelineChat[]; note?: string };
+export type TimelineReply = { lines: TimelineLine[]; chat?: number; more_before?: number; more_after?: number; chats?: TimelineChat[]; subagents?: TimelineSubagent[]; more_subagents?: number; note?: string };
+export type TimelineSubagent = { id: number; at: string; name: string; under?: string };
 export type TimelineChat = { id: number; lines: number; typed: number };
 
 const REPLY_CHARS = 40_000, LINE_MAX = 600;
 const CHAT_LINES = 3, CHATS_NAMED = 3;
+const SUBAGENTS_NAMED = 100;
 
 type Row = Pick<DocRow, "id" | "ts" | "source" | "role" | "agent" | "project" | "machine" | "text" | "path"> & { passage?: string };
 
-const whoSaid = (r: Row) => (r.role === "user" ? (isHelperFile(r.path) ? "agent-prompt" : "user") : r.source === "memory" ? "note" : r.agent);
+const whoSaid = (r: Row, subagent?: string) => (r.role === "user" ? (subagent || isHelperFile(r.path) ? "agent-prompt" : "user")
+  : r.source === "memory" ? "note" : subagent ? `subagent ${subagent}` : r.agent);
 
 const flat = (s: string) => s.replace(/\s+/g, " ").trim();
 
 function shape(be: SqliteBackend, rows: Row[]): TimelineLine[] {
-  const names = be.machineNames();
+  const names = be.machineNames(), started = startedChats();
+  const subagents = new Map(be.docMeta(rows.map((r) => r.id)).map((m) => [m.id, started.get(m.session_id ?? "")?.name]));
   const width = Math.min(LINE_MAX, Math.floor(REPLY_CHARS / Math.max(1, rows.length)));
   return rows.map((r) => {
     const { machine } = sentBy(names, r.machine);
-    return { id: r.id, ts: r.ts, who: whoSaid(r), where: machine ? `${r.project} on ${machine}` : r.project, text: excerpt(flat(r.text), r.passage && flat(r.passage), width) };
+    return { id: r.id, ts: r.ts, who: whoSaid(r, subagents.get(r.id)), where: machine ? `${r.project} on ${machine}` : r.project, text: excerpt(flat(r.text), r.passage && flat(r.passage), width) };
   });
 }
 
@@ -62,7 +67,7 @@ function mainChats(be: SqliteBackend, rows: Row[], visible: Visible): TimelineCh
   for (const { id, ts, path } of rows) {
     const session_id = session.get(id);
     if (!session_id || !ts) continue;
-    const key = JSON.stringify([mainFile(path), session_id]), chat = chats.get(key) ?? { path, session_id, ids: [] };
+    const key = typedChatKey(path, session_id), chat = chats.get(key) ?? { path, session_id, ids: [] };
     chat.ids.push(id);
     chats.set(key, chat);
   }
@@ -83,16 +88,30 @@ function typedIn(be: SqliteBackend, id: number, n: number, visible: Visible): Ti
   const row = be.getDoc(id);
   if (!row || !visible([id]).has(id)) return { error: `no doc with id ${id}` };
   if (!row.session_id || !row.ts) return { error: `${id} is a note and belongs to no chat; memory_zoom reads it` };
-  const rows = typedRows(be, row, visible);
+  const rows = typedRows(be, row, visible), started = startedChats().get(row.session_id);
   const before = rows.filter((r) => r.ts < row.ts! || (r.ts === row.ts && r.id <= id)).length;
   const start = Math.max(0, Math.min(before - Math.ceil(n / 2), rows.length - n));
   const page = rows.slice(start, start + n), full = be.hydrateDocs(page.map((r) => r.id));
-  return { chat: id, lines: shape(be, page.flatMap((r) => full.get(r.id) ?? [])), more_before: start, more_after: rows.length - start - page.length };
+  return { chat: id, lines: shape(be, page.flatMap((r) => full.get(r.id) ?? [])), more_before: start, more_after: rows.length - start - page.length, ...subagentsOf(be, row.session_id, visible),
+    ...(started ? { note: `${id} is in the chat of the subagent ${started.name}, ` + (rows.length
+      ? "so these are the messages of the chat that started it. memory_zoom reads its own."
+      : "and the chat that started it is not in this index or not open to you. memory_zoom reads its own.") } : {}) };
+}
+
+function subagentsOf(be: SqliteBackend, session: string, visible: Visible): Pick<TimelineReply, "subagents" | "more_subagents"> {
+  const seen = (chat: string) => { const ids = be.sessionTurns(chat).map((t) => t.id), shown = visible(ids); return ids.find((id) => shown.has(id)); };
+  const top = startedChats().get(session)?.by ?? session, all = startedBy(top);
+  if (!all.length || seen(top) === undefined) return {};
+  const first = new Map(all.map((c) => [c.chat, seen(c.chat)]));
+  const subagents = all.flatMap((c) => { const id = first.get(c.chat); return id === undefined ? [] : [{ id, at: c.at, name: c.name, ...askedFor(c, (chat) => first.get(chat) !== undefined) }]; });
+  if (!subagents.length) return {};
+  const more_subagents = Math.max(0, subagents.length - SUBAGENTS_NAMED);
+  return { subagents: subagents.slice(more_subagents), ...(more_subagents ? { more_subagents } : {}) };
 }
 
 export function renderTimeline(res: TimelineReply | SearchError | { error: string }): string {
   if ("error" in res) return JSON.stringify(res);
-  const { lines, chat, more_before = 0, more_after = 0, chats, note } = res;
+  const { lines, chat, more_before = 0, more_after = 0, chats, subagents, more_subagents = 0, note } = res;
   const what = chat === undefined ? "turns that match any of the queries" : `messages the user typed in the chat of ${chat}`;
   const out = [`${lines.length} ${what}, oldest first. Each line: id, time (UTC), who, text. A … marks text left out: memory_zoom with ids opens several lines in full.`];
   if (lines.some((l) => l.who === "agent-prompt")) out.push("agent-prompt is a task an agent wrote for its helper. The user did not type it.");
@@ -104,6 +123,10 @@ export function renderTimeline(res: TimelineReply | SearchError | { error: strin
     out.push(`${l.id} ${l.ts ? l.ts.slice(0, 16).replace("T", " ") : "no date"} ${l.who}: ${l.text}`);
   }
   if (more_after) out.push(`${more_after} later message(s) are not shown; pass chat ${lines[lines.length - 1].id} to read them.`);
+  if (subagents) {
+    out.push(`Subagents this chat started, each with the id of its first turn, which memory_zoom opens${more_subagents ? ` (${more_subagents} earlier ones are not shown)` : ""}:`);
+    for (const s of subagents) out.push(`${s.id} ${s.at.slice(0, 16).replace("T", " ")} ${s.name}${s.under ? `, for ${s.under}` : ""}`);
+  }
   if (chats) out.push(`These chats gave the most lines. To read in order what the user typed in one, call memory_timeline with its chat: ${chats.map((c) => `chat ${c.id} (${c.lines} lines here, ${c.typed} typed messages)`).join(", ")}.`);
   return out.join("\n");
 }

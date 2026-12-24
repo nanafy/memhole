@@ -2,8 +2,9 @@ import { readFileSync, readdirSync, statSync, writeFileSync, mkdirSync } from "n
 import { join, dirname, basename } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import { createHash } from "node:crypto";
-import { configPath, readUserConfigOrNull, resolveSetting } from "./user-config.mjs";
+import { configPath, readUserConfigOrNull, resolveSetting, wantsRecap } from "./user-config.mjs";
 import { forgetCuts, forgottenSessions } from "./forget-list.mjs";
+import { startedChats } from "./started.mjs";
 import { isHarnessText, messageText } from "./markers.mjs";
 import { gitLines, gitState, indexCoverage, removedKeys } from "./checkpoint-facts.mjs";
 
@@ -263,10 +264,11 @@ function beamFor(j) {
   const curId = basename(transcriptPath, ".jsonl");
 
   const forgotten = new Set(forgottenSessions(readUserConfigOrNull()));
+  const started = startedChats();
   let prev;
   try {
     prev = readdirSync(projDir)
-      .filter((f) => f.endsWith(".jsonl") && basename(f, ".jsonl") !== curId && !forgotten.has(basename(f, ".jsonl")))
+      .filter((f) => f.endsWith(".jsonl") && basename(f, ".jsonl") !== curId && !forgotten.has(basename(f, ".jsonl")) && !started.has(basename(f, ".jsonl")))
       .map((f) => {
         const p = join(projDir, f);
         return { p, m: statSync(p).mtimeMs };
@@ -300,7 +302,7 @@ function beamFor(j) {
     dumpPath = prev.p;
   }
 
-  return renderBeam(turns, gitState(cwd), dumpPath, level, prev);
+  return wantsRecap() ? renderBeam(turns, gitState(cwd), dumpPath, level, prev) : undefined;
 }
 
 try {

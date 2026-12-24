@@ -6,16 +6,17 @@ import { join } from "node:path";
 import type { SqliteBackend } from "./backend.ts";
 import { projectKey } from "./harnesses.ts";
 import { resolveProjectKeys } from "./projects.ts";
-import { readUserConfigOrNull } from "./user-config.mjs";
+import { startedChats } from "./started.mjs";
+import { readUserConfigOrNull, wantsRecap } from "./user-config.mjs";
 import type { currentGate } from "./visibility.ts";
 
 type Gate = NonNullable<ReturnType<typeof currentGate>>;
 
-export function sessionRecap(db: Database.Database, be: SqliteBackend, gate: Gate, cwd: string, session: string, agent: string): string[] {
+export function sessionRecap(db: Database.Database, be: SqliteBackend, gate: Gate, cwd: string, session: string, agent: string, wanted = wantsRecap()): string[] {
   const out: string[] = [];
-  const keys = resolveProjectKeys(be.distinctProjects(), projectKey(cwd)).keys;
+  const keys = wanted ? resolveProjectKeys(be.distinctProjects(), projectKey(cwd)).keys : [];
   if (keys.length) {
-    const previous = db.prepare(`SELECT session_id,MAX(ts) recent FROM docs WHERE project IN (${keys.map(() => "?").join(",")}) AND session_id IS NOT NULL AND session_id<>? AND kind='conversation' GROUP BY session_id ORDER BY recent DESC LIMIT 1`).get(...keys, session) as { session_id: string } | undefined;
+    const previous = db.prepare(`SELECT session_id,MAX(ts) recent FROM docs WHERE project IN (${keys.map(() => "?").join(",")}) AND session_id IS NOT NULL AND session_id<>? AND session_id NOT IN (SELECT value FROM json_each(?)) AND kind='conversation' GROUP BY session_id ORDER BY recent DESC LIMIT 1`).get(...keys, session, JSON.stringify([...startedChats().keys()])) as { session_id: string } | undefined;
     if (previous) {
       const rows = db.prepare("SELECT id,role,ts,text FROM docs WHERE session_id=? AND kind='conversation' ORDER BY ts,id").all(previous.session_id) as { id: number; role: string; ts: string; text: string }[];
       const allowed = gate.visible(rows.map((r) => r.id));
@@ -33,8 +34,10 @@ export function sessionRecap(db: Database.Database, be: SqliteBackend, gate: Gat
       }
     }
   }
-  const git = spawnSync("git", ["status", "--short", "--branch"], { cwd, encoding: "utf8", timeout: 1000, windowsHide: true });
-  if (git.status === 0) out.push("Current git state:\n" + git.stdout.slice(0, 1200));
+  if (wanted) {
+    const git = spawnSync("git", ["status", "--short", "--branch"], { cwd, encoding: "utf8", timeout: 1000, windowsHide: true });
+    if (git.status === 0) out.push("Current git state:\n" + git.stdout.slice(0, 1200));
+  }
   if (!readUserConfigOrNull()?.index) out.push("memhole setup is not complete; use /memhole:setup to choose indexing preferences.");
   return out;
 }

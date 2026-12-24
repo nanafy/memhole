@@ -116,6 +116,8 @@ export function resolveSetting(key, envName, fallback = null, home = configHome(
   return { value: fallback, from: "default" };
 }
 
+export const wantsRecap = () => ["1", "true", "yes", "on"].includes(String(resolveSetting("recap", "MEMHOLE_RECAP", "on").value).trim().toLowerCase());
+
 export const homePath = (p) => (p === "~" || /^~[\\/]/.test(p) ? join(homedir(), p.slice(1)) : p);
 
 export function resolvePath(key, envName, fallback = null, home = configHome()) {

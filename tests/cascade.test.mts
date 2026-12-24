@@ -174,9 +174,10 @@ ok(readdirSync(drops).length === 0, "a chat that stopped running loses every fil
 ok(!liveDropDue(drops, B), "a chat that stopped running loses its record at the next sweep");
 
 const listedBefore = readFileSync(config, "utf8");
-writeFileSync(join(claudeHome, "sessions", "4243.json"), JSON.stringify({ pid: 4243, sessionId: A }));
+const NO_PID = 0x7ffffff0;
+writeFileSync(join(claudeHome, "sessions", `${NO_PID}.json`), JSON.stringify({ pid: NO_PID, sessionId: A }));
 const srv = spawn(process.execPath, ["--import", "tsx", join(import.meta.dirname, "..", "core", "memory-mcp.ts")],
-  { env: { ...process.env, MEMHOLE_CLAUDE_PID: "4243", SHARED_SERVER: "off" }, stdio: ["pipe", "pipe", "ignore"] });
+  { env: { ...process.env, MEMHOLE_CLAUDE_PID: String(NO_PID), SHARED_SERVER: "off" }, stdio: ["pipe", "pipe", "ignore"] });
 const send = (m: unknown) => srv.stdin.write(JSON.stringify(m) + "\n");
 let buf = "";
 const answer = new Promise<string>((resolve) => {

@@ -130,6 +130,10 @@ claim never reads as current. Retention of the reversal itself is guaranteed by 
 (full, ordered), not the beam: `skim`/`balanced` carry no outcomes (they point at the dump),
 and `heavy` inlines only the recent *tail* — a mid-session reversal outside that window stays
 in the dump, and the beam says so. The deep, verified reconstruction is `/checkpoint`.
+To start chats with no beam at all, run `memhole config recap off` or set `MEMHOLE_RECAP=off`. The arg does not
+overrule that. The note on the last chat differs each time, so a program that starts many chats sets the variable:
+each then begins the same, and the provider's prompt cache covers more of it.
+
 "Beams" the previous session into the new one the moment it begins, so it opens already
 knowing where things were left instead of being asked each time.
 

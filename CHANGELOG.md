@@ -3,6 +3,12 @@
 What changed in each release of memhole (mem before 1.7.0), newest first. Each release tag publishes
 its section here as the GitHub release notes.
 
+## 1.26.0 (2026-12-24)
+
+- **Chats of Switchboard's subagents carry a name.** When Switchboard runs one coding agent as a subagent of another, search, `memory_timeline` and `memory_zoom` now say which subagent a turn is from and which chat started it. `memory_timeline` with a `chat` lists every subagent of that chat. What a subagent was asked no longer counts as something you typed, `memory_repeats` included, and the note on your last chat skips such chats. It needs a Switchboard that writes `chats.jsonl`, and chats started before that stay as they were. (#674)
+- **A Codex chat that goes on after Codex archived it stays one chat.** Its file moves to another folder then, and memhole used to show the rest as a second chat. (#674)
+- **Start chats without the note on the last one.** `memhole config recap off`, or `MEMHOLE_RECAP=off` for a program that starts many chats, leaves that note out in Claude Code, Codex and Antigravity. The note is new each time, so without it such chats share more of the provider's cache. (#673)
+
 ## 1.25.1 (2026-12-23)
 
 - **The context bar fills by the full window again.** Claude Code and Antigravity now report context use as a share of their auto-compact window, so 552k of 1M drew as 92% full. The bar divides the two numbers it shows, so that is now 55%. (#671)

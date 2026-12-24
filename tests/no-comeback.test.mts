@@ -34,6 +34,12 @@ const hook = (name: string, input: object) => execFileSync(process.execPath, [jo
 const start = () => hook("checkpoint-start", { transcript_path: join(proj, `${NEXT}.jsonl`), source: "startup" });
 ok(start().includes("flowerpot") && readFileSync(dump, "utf8").includes("flowerpot"), "before the delete, a new chat is told of the turn");
 
+const off = (env: string, file: object) => { writeFileSync(join(root, "config.json"), JSON.stringify({ index: {}, ...file })); process.env.MEMHOLE_RECAP = env; const out = start(); delete process.env.MEMHOLE_RECAP; return out; };
+rmSync(dump);
+ok(off("off ", {}) === "" && off("0", {}) === "" && off("", { recap: false }) === "", "with recap off, by the variable or the file, a new chat is told nothing of the last one");
+ok(readFileSync(dump, "utf8").includes("flowerpot"), "and the dump that /memhole:checkpoint reads is written all the same");
+ok(off("on", { recap: false }).includes("flowerpot") && off("", {}).includes("flowerpot"), "the variable beats the file, and an empty one counts as unset");
+
 writeFileSync(join(root, "sessions", `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: S }));
 writeFileSync(codexDump, gone);
 const be = makeBackend();

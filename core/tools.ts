@@ -10,7 +10,8 @@ import { scanIdentifiers } from "./about.ts";
 import { assertSchema, createIndex, hasDocs, openDb } from "./db.ts";
 import { projectScope } from "./projects.ts";
 import { getConfig, readIndexSettings } from "./config.ts";
-import { SqliteBackend, type Filters } from "./backend.ts";
+import { SqliteBackend, isHelperFile, type Filters } from "./backend.ts";
+import { askedFor, startedChats } from "./started.mjs";
 import type { Encoder } from "./encoder.ts";
 import { excerpt, gather } from "./excerpt.ts";
 import { WINDOW } from "./sentences.ts";
@@ -67,10 +68,16 @@ function bound(text: string, endOfDay: boolean): string | null {
 export type SearchHit = {
   id: number; source: string; agent: string; project: string; role: string | null; ts: string | null;
   path: string; session?: string; score: number; identifiers: string[]; text: string; machine?: string;
+  subagent?: string;
 };
 
 export const sentBy = (names: Map<string, string>, machine: string | null): { machine?: string } =>
   machine === null ? {} : { machine: names.get(machine) ?? machine.slice(0, 8) };
+
+const subagentOf = (session?: string): { subagent?: string } => {
+  const name = session && startedChats().get(session)?.name;
+  return name ? { subagent: name } : {};
+};
 
 export const FIRST_INDEX_NOTE =
   "The first index of this machine's chats has not finished, so these hits come from part of them; " +
@@ -89,7 +96,8 @@ export type RerankResult = { results: RerankHit[]; not_found: number; note?: str
 export type ZoomArgs = { id: number; before?: number; after?: number };
 export type ZoomTurn = { id: number; role: string | null; ts: string | null; target?: true; truncated?: true; text: string };
 export type ZoomManyResult = { opened: ({ id: number } & Exclude<ZoomResult, { error: string }>)[]; not_found: number[]; left_out: number[] } | { error: string };
-export type ZoomResult = { more_before: number; more_after: number; hint: string; turns: ZoomTurn[] } | { error: string };
+export type ZoomSubagent = { name: string; started_after?: number; under?: string };
+export type ZoomResult = { more_before: number; more_after: number; hint: string; subagent?: ZoomSubagent; turns: ZoomTurn[] } | { error: string };
 
 export function openReadBackend(): SqliteBackend {
   const { dbPath } = getConfig();
@@ -201,7 +209,7 @@ export async function searchTool(backend: SqliteBackend, args: SearchArgs, mode:
     path: h.path, session: sessions.get(h.id), score: Number(h.rrf.toFixed(4)),
     identifiers: scanIdentifiers(h.text),
     text: snippet(h.text, h.passage, h.sentences),
-    ...sentBy(names, h.machine),
+    ...subagentOf(sessions.get(h.id)), ...sentBy(names, h.machine),
   });
   const partial = backend.firstIndexPending();
   if (partial && hits.length === 0) {
@@ -261,7 +269,7 @@ export async function rerankTool(backend: SqliteBackend, args: RerankArgs, mode:
     path: d.path, session: sessions.get(d.id), rank: i + 1,
     identifiers: scanIdentifiers(d.text),
     text: snippet(d.text, passages.get(d.id)),
-    ...sentBy(names, d.machine),
+    ...subagentOf(sessions.get(d.id)), ...sentBy(names, d.machine),
   }));
   return { results, not_found: ids.length - docs.length, ...(reranked ? {} : { note: "the reranker failed, so the hits keep the order given" }) };
 }
@@ -271,8 +279,11 @@ export function zoomTool(backend: SqliteBackend, args: ZoomArgs, mode: ReadMode 
   if (!gate) return { error: UNREADABLE };
   const res = zoom(backend, args.id, { before: args.before, after: args.after, gate: gate.visible });
   if (!res) return { error: `no doc with id ${args.id}` };
+  const row = backend.getDoc(args.id)!, started = startedChats().get(row.session_id ?? "");
+  const before = started ? backend.sessionTurns(started.by).filter((t) => t.ts <= started.at).map((t) => t.id) : [];
+  const shown = gate.visible(before);
   const turns: ZoomTurn[] = res.window.map((t) => ({
-    id: t.id, role: t.role, ts: t.ts,
+    id: t.id, role: t.role === "user" && (started || isHelperFile(row.path)) ? "agent-prompt" : t.role, ts: t.ts,
     target: t.target || undefined, truncated: t.truncated || undefined,
     text: t.text,
   }));
@@ -283,6 +294,7 @@ export function zoomTool(backend: SqliteBackend, args: ZoomArgs, mode: ReadMode 
       ? `clipped window — ${res.moreBefore} earlier / ${res.moreAfter} later turn(s) not shown; ` +
         `zoom on id ${turns[0].id} (before) or id ${turns[turns.length - 1].id} (after) to continue`
       : "complete session — nothing outside this window",
+    ...(started ? { subagent: { name: started.name, started_after: before.filter((id) => shown.has(id)).at(-1), ...askedFor(started, (chat) => gate.visible(backend.sessionTurns(chat).map((t) => t.id)).size > 0) } } : {}),
     turns,
   };
 }
