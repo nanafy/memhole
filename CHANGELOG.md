@@ -3,6 +3,11 @@
 What changed in each release of memhole (mem before 1.7.0), newest first. Each release tag publishes
 its section here as the GitHub release notes.
 
+## 1.26.1 (2026-12-24)
+
+- **A chat with no window no longer waits for the index.** `claude -p`, and a subagent that another program runs, took their next message only 7 to 20 seconds after a reply, once the index was up to date. They now go on at once, and the index follows. (#676)
+- **A search waits at most 5 seconds for a pending sweep.** With several Claude Code sessions open, `memory_search` and `memory_timeline` could wait minutes behind other sessions' sweeps in the shared queue. They now give an unfinished sweep 5 seconds, then read the index as it is while the sweep finishes in the background. Thanks `@brianfryer`! (nanafy/memhole#15, closes nanafy/memhole#14)
+
 ## 1.26.0 (2026-12-24)
 
 - **Chats of Switchboard's subagents carry a name.** When Switchboard runs one coding agent as a subagent of another, search, `memory_timeline` and `memory_zoom` now say which subagent a turn is from and which chat started it. `memory_timeline` with a `chat` lists every subagent of that chat. What a subagent was asked no longer counts as something you typed, `memory_repeats` included, and the note on your last chat skips such chats. It needs a Switchboard that writes `chats.jsonl`, and chats started before that stay as they were. (#674)

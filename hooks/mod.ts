@@ -38,6 +38,7 @@ const CHECKPOINT_SKILL = /^(memhole:)?checkpoint$/
 
 let isStale = false
 let refreshing: Promise<unknown> | undefined
+let outwaited: Promise<unknown> | undefined
 let label: string | undefined
 
 function setLabel($: EngineInterface, text: string) {
@@ -48,6 +49,7 @@ function setLabel($: EngineInterface, text: string) {
 const STILL_RUNNING = 75
 const INSTALLING = 3
 const RETRY_MS = 30_000
+const SEARCH_WAIT_MS = 5_000
 
 function reason(ran: { stdout: string; stderr: string; exitCode: number | null }): string {
   try {
@@ -55,6 +57,14 @@ function reason(ran: { stdout: string; stderr: string; exitCode: number | null }
     if (typeof said?.error === 'string') return said.error
   } catch {  }
   return ran.stderr.trim() || `exit ${ran.exitCode}`
+}
+
+const isWindowless = ($: EngineInterface): Promise<boolean> => $.session.surfaces().then(all => all.length === 0, () => false)
+
+async function ask($: EngineInterface): Promise<void> {
+  isStale = false
+  const ran = await $.process.run(['node', `${$.plugin.root}/scripts/entry.mjs`, 'request-sweep', '--chat', await $.session.id()], { cwd: $.plugin.root, timeoutMs: 20_000 }).catch(() => undefined)
+  if (ran?.exitCode === 0) dropDue = ran.stdout.includes('"drop":true')
 }
 
 function refresh($: EngineInterface): Promise<unknown> {
@@ -88,6 +98,18 @@ function refresh($: EngineInterface): Promise<unknown> {
     })
   refreshing = sweep
   return sweep
+}
+
+async function freshEnough($: EngineInterface): Promise<void> {
+  const sweep = refresh($)
+  if (sweep === outwaited) return
+  let timer: ReturnType<EngineInterface['clock']['after']> | undefined
+  const isDone = await Promise.race([
+    sweep.then(() => true),
+    new Promise<boolean>(done => { timer = $.clock.after(SEARCH_WAIT_MS, () => done(false)) }),
+  ])
+  timer?.cancel()
+  if (!isDone) outwaited = sweep
 }
 
 export function handles(text: string): Handle[] {
@@ -230,14 +252,15 @@ export const register: Register = on => {
 
   on('turn.complete', async ($, e, next) => {
     isStale = true
-    $.clock.after(0, () => void refresh($))
+    const isAlone = await isWindowless($)
+    $.clock.after(0, () => void (isAlone ? ask($).then(() => (dropDue ? dropCopies($) : undefined)) : refresh($)))
     const done = await next(e)
     const line = e.reason === 'answer' ? memoryLine(turnCalls, isPastWork) : undefined
     return line ? { ...done, text: line } : done
   })
 
   on('tool.call', { tool: SEARCH_TOOLS }, async ($, e, next) => {
-    if (isStale || refreshing) await refresh($)
+    if ((isStale || refreshing) && !(await isWindowless($))) await freshEnough($)
     return next(e)
   })
 
@@ -273,6 +296,7 @@ ${done.text}` } : done
 
   on('session.compact', async ($, e, next) => {
     const ours = dropping && e.trigger === 'manual' && e.instructions === DROP_NOTE && e.agentId === undefined
+    if (!ours && (await isWindowless($))) await ask($)
     if (dropDue && !ours && e.trigger === 'precompute') return { skip: 'memhole: a forgotten copy waits to be dropped' }
     if (ours) {
       const dropped = await withoutCopies($, e.messages)

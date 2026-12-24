@@ -133,6 +133,11 @@ const drops = liveDropDir(root);
 ok(recordLiveDrops(drops, preview.drops, new Set([B])).join() === B && liveDropDue(drops, B) && !liveDropDue(drops, C),
   "a record is kept only for a chat running now");
 ok(readdirSync(drops).every((n) => !readFileSync(join(drops, n), "utf8").includes("autumn")), "the record holds hashes, no text");
+const { sweepPaths } = await import("../core/sweep-queue.mjs");
+writeFileSync(sweepPaths().worker, String(process.pid));
+const asks = (chat: string) => execFileSync(process.execPath, [join(import.meta.dirname, "..", "scripts", "request-sweep.mjs"), "--chat", chat], { env: process.env, encoding: "utf8" });
+ok(asks(B) === '{"drop":true}' && asks(C) === "", "a chat that only asks for a sweep hears of the copy that it holds already");
+rmSync(sweepPaths().worker);
 const match = (chat: string, texts: string[]) => JSON.parse(execFileSync(process.execPath, [join(import.meta.dirname, "..", "scripts", "live-drop.mjs"), chat, "match"],
   { input: JSON.stringify({ texts }), env: process.env, encoding: "utf8" }));
 const m = match(B, ["what was the plan", `sure: ${SECRET.toUpperCase()}!`, SECRET.split(" ").slice(0, 11).join(" ")]);

@@ -75,12 +75,13 @@ test('a compaction keeps the hits of a search made under the plugin name before 
 
 const TURN = { answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' } as const
 
-function server(on: Parameters<TestBody>[1]) {
+function server(on: Parameters<TestBody>[1], surfaces: readonly 'terminal'[] = ['terminal']) {
   const log: string[] = []
   const pending: (() => void)[] = []
   on('session.id', () => ({ value: 's1' }))
+  on('session.surfaces', () => ({ value: surfaces }))
   on('process.run', ($, e) => {
-    log.push(e.argv.includes('request-sweep') ? 'sweep' : 'other')
+    log.push(!e.argv.includes('request-sweep') ? 'other' : e.argv.includes('--wait') ? 'sweep' : 'asked for a sweep')
     return new Promise(done => pending.push(() => done({ value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })))
   })
   on('turn.complete', () => ({ text: '' }))
@@ -123,6 +124,44 @@ test('a search after a turn waits for its refresh', async ($, on) => {
   finish()
   await searched
   expect(log).toEqual(['sweep', 'search ran'])
+})
+
+test('a search stops waiting for a slow sweep, and the next search does not wait for it again', async ($, on) => {
+  const clock = mock.clock(on)
+  const { log, finish } = server(on)
+  await $.turn.complete(TURN)
+  const searched = $.tool.call({ tool: TOOL('memory_search'), query: 'x' })
+  await clock.advance(4_999)
+  expect(log).toEqual(['sweep'])
+  await clock.advance(1)
+  await searched
+  expect(log).toEqual(['sweep', 'search ran'])
+  await $.tool.call({ tool: TOOL('memory_timeline'), queries: ['x'] })
+  expect(log).toEqual(['sweep', 'search ran', 'search ran'])
+  finish()
+})
+
+test('a turn ending during an outwaited sweep still starts the next sweep', async ($, on) => {
+  const clock = mock.clock(on)
+  const { log, finish } = server(on)
+  await $.turn.complete(TURN)
+  const searched = $.tool.call({ tool: TOOL('memory_search'), query: 'x' })
+  await clock.advance(5_000)
+  await searched
+  await $.turn.complete(TURN)
+  finish()
+  await clock.advance(0)
+  expect(log).toEqual(['sweep', 'search ran', 'sweep'])
+})
+
+test('in a chat with no window a turn only asks for a sweep, and a search goes ahead', async ($, on) => {
+  const clock = mock.clock(on)
+  const { log } = server(on, [])
+  await $.turn.complete(TURN)
+  await clock.advance(0)
+  expect(log).toEqual(['asked for a sweep'])
+  await $.tool.call({ tool: TOOL('memory_search'), query: 'x' })
+  expect(log).toEqual(['asked for a sweep', 'search ran'])
 })
 
 test('a search with nothing new does not refresh', async ($, on) => {
@@ -447,4 +486,30 @@ test('a sweep that asks for a drop while one runs gets its own drop as soon as t
   finishes[0]!()
   for (let i = 0; i < 6; i++) await clock.advance(0)
   expect(finishes).toHaveLength(2)
+})
+
+test('a chat with no window drops its copies too: after a turn, and before a compaction that comes first', async ($, on) => {
+  const clock = mock.clock(on)
+  let due = '{"drop":true}', summarized: readonly SessionMessage[] = []
+  const asks: string[][] = []
+  on('session.id', () => ({ value: 's1' }))
+  on('session.surfaces', () => ({ value: [] }))
+  on('turn.complete', () => ({ text: '' }))
+  on('process.run', ($, e) => {
+    if (!e.argv.includes('request-sweep')) return ran(e.argv.includes('match') ? '{"texts":[1],"calls":[],"events":["e1"]}' : '')
+    asks.push(e.argv.slice(e.argv.indexOf('request-sweep')))
+    return ran(due)
+  })
+  on('session.compact', ($, e) => {
+    summarized = e.messages
+    return { messages: [{ role: 'user', text: 'the summary', toolUses: [] }] }
+  })
+  await $.session.compact({ trigger: 'auto', messages: COPY })
+  expect(asks).toEqual([['request-sweep', '--chat', 's1']])
+  expect(summarized[1]!.text).toBe('[removed]')
+  due = ''
+  await $.turn.complete(TURN)
+  for (let i = 0; i < 4; i++) await clock.advance(0)
+  await $.session.compact({ trigger: 'auto', messages: COPY })
+  expect(summarized[1]!.text).toBe('a copy')
 })

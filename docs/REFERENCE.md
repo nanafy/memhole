@@ -240,7 +240,10 @@ Code. It does what the shell hooks cannot do:
   word for word.
 - After each turn, it starts a sweep in the background. A `memory_search` or a `memory_timeline` waits only for a sweep that
   still runs or a turn that is not yet swept. The earlier turns of your current session are always
-  searchable. A search never waits for a sweep that already finished.
+  searchable. A search never waits for a sweep that already finished, and waits at most 5 seconds for one
+  that has not: it then searches the index as it is, which can miss the newest turns.
+- A chat with no window (`claude -p`, or a subagent that another program runs) only asks for that sweep, and neither its next
+  message nor its searches wait for it. Its last turn shows up in a search a little later.
 - The footer shows `mem: indexing` while that sweep runs. It shows `mem ✓ 07:01` when the sweep
   finishes, or `mem: index failed`.
 - `@mem:4211` in a prompt gives the model that hit with the turns around it. `@mem:"some words"`
@@ -964,7 +967,7 @@ the HTTPS certificate by itself. You need a server with Docker and its compose p
 points at it, and ports 80 and 443 open to the internet, which Caddy needs to get the certificate.
 
 ```bash
-git clone --depth 1 --branch v1.26.0 https://github.com/nanafy/memhole
+git clone --depth 1 --branch v1.26.1 https://github.com/nanafy/memhole
 cd memhole/deploy
 echo "DOMAIN=sync.example.com" > .env
 mkdir backups && sudo chown 1000:1000 backups    # the server runs as UID 1000
