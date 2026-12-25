@@ -1,4 +1,5 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -46,6 +47,14 @@ ok((npmEntry.packageArguments ?? []).map((a) => a.value).join(" ") === "mcp", "s
 
 ok(pkg.name === "memhole" && pkg.bin.memhole === "dist/memhole.mjs" && pkg.bin.memsearch === "dist/memsearch.mjs",
   "package.json is memhole and installs memhole, plus memsearch from its own entry");
+
+const transformers = pkg.dependencies["@huggingface/transformers"];
+ok(/^\d+\.\d+\.\d+$/.test(transformers), `package.json pins one version of transformers (${transformers})`);
+const library = createRequire(createRequire(import.meta.url).resolve("@huggingface/transformers"));
+const engine = join(dirname(library.resolve("onnxruntime-node/package.json")), "bin");
+const libs = readdirSync(engine, { recursive: true }).filter((f) => /onnxruntime.*\.(dll|dylib|so(\.\d+)*)$/.test(f));
+const uploaders = libs.filter((f) => readFileSync(join(engine, f)).includes("events.data.microsoft.com"));
+ok(libs.length > 0 && uploaders.length === 0, `no build of the model engine holds a telemetry address (${uploaders.join(", ") || `${libs.length} builds`})`);
 
 const names = Object.keys(claudeServers);
 ok(typeof codex.mcpServers === "object" && Object.keys(codex.mcpServers).sort().join() === [...names, "memhole-footer"].sort().join(), `Codex adds only the footer to shared servers: ${names.join(", ")}`);

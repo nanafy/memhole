@@ -3,6 +3,12 @@
 What changed in each release of memhole (mem before 1.7.0), newest first. Each release tag publishes
 its section here as the GitHub release notes.
 
+## 1.26.2 (2026-12-24)
+
+- **memhole from npm no longer sends usage data to Microsoft on Linux and macOS.** memhole itself sends none, but its package let npm pick any 4.x of its model library, and 4.3 brings an engine (onnxruntime 1.30.0) that reports usage by default. A search started it. The reports describe the computer (system, processor, memory), the model and its runs, with an ID made for that computer. None of their fields is for the text of a chat or a search. memhole now names the exact version it is tested with, whose engine has no such code. (#681, #682)
+- **How to tell, and how to update.** On Linux or macOS you were affected if `npm ls -g @huggingface/transformers` shows 4.3 or later. Run `npm i -g memhole@latest`. A copy inside a project needs `npm i memhole@latest` there, and with npx it is `npx memhole@latest`. If you still have `@nanafy/memhole` or `@nanafy/memsearch`, run `npm uninstall -g @nanafy/memhole @nanafy/memsearch` first. Then restart your coding agents, so no old tool server keeps running. The Claude Code and Codex plugins install a fixed version and were not affected. The Windows engine has no uploader.
+- **What it left behind.** Two files, `deviceid` and `onnxruntime.db`, in `~/.cache/Microsoft/DeveloperTools/.onnxruntime` on Linux (or the same folder under `$XDG_CACHE_HOME`), and in `~/Library/Application Support/Microsoft/DeveloperTools/.onnxruntime` on macOS. You can delete both. Another program that uses onnxruntime may make them again.
+
 ## 1.26.1 (2026-12-24)
 
 - **A chat with no window no longer waits for the index.** `claude -p`, and a subagent that another program runs, took their next message only 7 to 20 seconds after a reply, once the index was up to date. They now go on at once, and the index follows. (#676)
