@@ -10,8 +10,9 @@ import {installRuntime,probeRuntime} from './runtime.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..");
 const bundle = process.env.MEMHOLE_CODEX_BUNDLE ?? (existsSync(join(here, "runtime.json")) ? here : undefined);
-let runtimeChecked=false;
-const ready=()=>bundle ? runtimeChecked && !!verifiedRuntime(bundle) : existsSync(join(root, "node_modules", "tsx", "package.json"));
+let app=null;
+const findRuntime=async()=>{const found=verifiedRuntime(bundle);app=found && await probeRuntime(found) ? found : null};
+const ready=()=>bundle ? !!app : existsSync(join(root, "node_modules", "tsx", "package.json"));
 const installationActive=()=>bundle ? installActive(runtimePaths(bundle).cache) : false;
 const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05", "2024-10-07"];
 const INIT_ID = "mem-launcher-init";
@@ -19,7 +20,6 @@ const SPLICE_DEADLINE_MS = 30_000;
 const MAX_INSTALL_ATTEMPTS = 3;
 
 const spawnServer = (stdio) => {
-  const app=bundle ? verifiedRuntime(bundle) : null;
   if(bundle && !app)throw Error('memhole runtime is not verified');
   const args=app ? [join(app,'dist/memhole.mjs'),'mcp'] : ['--import','tsx',join(root,'bin','memhole.ts'),'mcp'];
   const fromClaude=process.env.CLAUDE_CODE_SESSION_ID && !process.env.MEMHOLE_CODEX_BUNDLE && (!process.env.CLAUDE_PID || process.env.CLAUDE_PID===String(process.ppid));
@@ -32,7 +32,7 @@ const log = (s) => process.stderr.write(`[memhole] ${s}\n`);
 const serverOff = (() => {
   try { return ["0", "false", "no", "off"].includes(String(resolveSetting("server", "MEMHOLE_SERVER", "on").value).toLowerCase()); } catch { return false; }
 })();
-if(bundle && !serverOff){claimRuntime(bundle);const app=verifiedRuntime(bundle);runtimeChecked=!!app && await probeRuntime(app)}
+if(bundle && !serverOff){claimRuntime(bundle);await findRuntime()}
 
 if (serverOff) {
   runStub(true);
@@ -42,6 +42,7 @@ if (serverOff) {
   child.on("error", (e) => { log(`server failed to start: ${e.message}`); process.exit(1); });
   for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => child.kill(sig));
 } else {
+  app=null;
   runStub();
 }
 
@@ -112,7 +113,7 @@ function runStub(off = false) {
     attempts++;
     installing = true;
     try {
-      runtimeChecked=await installRuntime(bundle);
+      app=await installRuntime(bundle) ? verifiedRuntime(bundle) : null;
     } catch (e) {
       note = `memhole could not install its runtime (attempt ${attempts} of ${MAX_INSTALL_ATTEMPTS}): ${e?.message ?? e}`;
       log(note);

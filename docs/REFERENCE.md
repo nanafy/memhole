@@ -967,7 +967,7 @@ the HTTPS certificate by itself. You need a server with Docker and its compose p
 points at it, and ports 80 and 443 open to the internet, which Caddy needs to get the certificate.
 
 ```bash
-git clone --depth 1 --branch v1.26.2 https://github.com/nanafy/memhole
+git clone --depth 1 --branch v1.26.4 https://github.com/nanafy/memhole
 cd memhole/deploy
 echo "DOMAIN=sync.example.com" > .env
 mkdir backups && sudo chown 1000:1000 backups    # the server runs as UID 1000
@@ -1172,6 +1172,7 @@ Code's `settings.json`; the `server` setting below is the switch that belongs to
 | `onnxCacheDir` | `ONNX_CACHE_DIR` | `<cacheDir>/models/onnx` | where the ONNX embedder and reranker download to |
 | `embedBackend` | `EMBED_BACKEND` | `auto` | what indexing embeds with: `auto`, `server`, `onnx` |
 | `embedModel` | `MEMHOLE_EMBED_MODEL` | `embeddinggemma-300m` | the registered embedding model. A change needs `npm run migrate:reembed` in a clone of the repo |
+| `sweepWindow` | `MEMHOLE_SWEEP_WINDOW` | `off` | `on` opens a minimized window on Windows when a Claude Code session ends, which shows the indexing progress; for debugging |
 | `server` | `MEMHOLE_SERVER` | `on` | `off` keeps the plugin enabled, but its search server starts nothing and every tool answers that mem is off; the hooks and the add-on still run; `memhole mcp` does not read it |
 | `searchFast` | `SEARCH_FAST` | `off` | `on` spends about 100 MB per session to save 10-25 ms on each query embed |
 | `sharedServer` | `SHARED_SERVER` | `off` | `on` makes every terminal use one search server, so the models and vectors sit in memory once; it starts on demand and exits after 10 idle minutes |
@@ -1219,7 +1220,6 @@ npx tsx scripts/sweep.mjs                            # start server -> full inge
 ```
 
 Indexing runs by itself on the SessionEnd hook. The hook runs `node scripts/entry.mjs session-end`
-(`scripts/sweep-detached.mjs`) on every OS, and the plugin wires it. It asks the sweep queue for a sweep, like every other trigger. On
-Windows it goes through `wscript` to show a minimized progress window. On other systems it runs with no
-window. Set `LLAMA_SERVER_BIN` only if you want the GPU
+(`scripts/sweep-detached.mjs`) on every OS, and the plugin wires it. It asks the sweep queue for a sweep, like every other trigger. It
+runs with no window. On Windows, `sweepWindow` shows its progress in a minimized one, for debugging. Set `LLAMA_SERVER_BIN` only if you want the GPU
 write path.

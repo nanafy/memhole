@@ -455,6 +455,12 @@ export const SETTINGS = [
     def: '(off)',
     what: "Writes the ids each search returned to this file, for testing search quality.",
   },
+  {
+    key: 'sweepWindow',
+    env: 'MEMHOLE_SWEEP_WINDOW',
+    def: 'off',
+    what: "From 1.26.4. On shows the indexing in a small window on Windows when a Claude Code session ends, for debugging.",
+  },
 ];
 
 export const CHAPTERS = [

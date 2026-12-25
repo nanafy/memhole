@@ -13,7 +13,7 @@ import {TOOL_NAMES} from '../core/names.mjs';
 const root=mkdtempSync(join(tmpdir(),'codex bundle ')),bundle=join(root,'codex/plugin'),claude=join(root,'claude/plugin'),home=join(root,'data');
 const env={...process.env,MEMHOLE_HOME:home,MEMHOLE_DB:join(home,'memory.db'),MEMHOLE_CONFIG:join(home,'config.json'),
  CLAUDE_HOME:join(root,'claude'),CLAUDE_PROJECTS_DIR:join(root,'claude/projects'),CODEX_HOME:join(root,'codex'),
- MEMHOLE_ANTIGRAVITY_HOME:join(root, 'agy'), HERMES_HOME: join(root, 'hermes'), PI_CODING_AGENT_SESSION_DIR:join(root, 'pi'),OPENCODE_DB:join(root,'opencode.db'),MEMHOLE_EMBED_MODEL:'embeddinggemma-300m',MEMSEARCH_IDLE_MS:'500'};
+ MEMHOLE_ANTIGRAVITY_HOME:join(root, 'agy'), HERMES_HOME: join(root, 'hermes'), PI_CODING_AGENT_SESSION_DIR:join(root, 'pi'),OPENCODE_DB:join(root,'opencode.db'),MEMHOLE_EMBED_MODEL:'embeddinggemma-300m',MEMSEARCH_IDLE_MS:'500',FRESH_INDEX_MARKS:join(root,'marks')};
 mkdirSync(home);writeFileSync(env.MEMHOLE_CONFIG,JSON.stringify({index:{agents:['codex'],tools:[],gpu:'off',folders:[]}}));
 process.env.MEMHOLE_HOME=home;
 const {EMBED_MODELS,RERANK,onnxWeightPath,onnxTokenizerPath}=await import('../core/models.ts');
@@ -103,7 +103,15 @@ try{
  const config=entry(['memhole','config','--json']);assert.equal(config.status,0,config.stderr);assert(Array.isArray(JSON.parse(config.stdout).data));
  const prompt=entry(['fresh-index'],JSON.stringify({session_id:'claude-bundle',cwd:root,hook_event_name:'UserPromptSubmit',prompt:'ordinary prompt'}));
  assert.equal(prompt.status,0,prompt.stderr);assert.equal(prompt.stdout,'');
- console.log('PASS Claude plugin shares the runtime: server, command and hook');
+ const said=join(root,'said.jsonl'),swept=env.MEMHOLE_DB+'.sweep-done',last=existsSync(swept)?readFileSync(swept,'utf8'):'';
+ writeFileSync(said,'{}\n');
+ const asks=entry(['fresh-index'],JSON.stringify({session_id:'claude-bundle',transcript_path:said}));
+ assert.equal(asks.status,0,asks.stderr);
+ const token=readFileSync(env.MEMHOLE_DB+'.sweep-request','utf8').trim().split('\n').at(-1);
+ for(const until=Date.now()+90000;readFileSync(swept,{encoding:'utf8',flag:'a+'}).trim()!==token;){
+  assert(Date.now()<until,'the sweep a prompt asked for must finish, last done '+last);await new Promise(r=>setTimeout(r,250));
+ }
+ console.log('PASS Claude plugin shares the runtime: server, command, hook and the sweep it asks for');
  for(const event of events)await hook(event);
  await closeClients();
  env.npm_config_offline='true';

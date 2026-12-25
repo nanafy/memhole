@@ -116,7 +116,11 @@ export function resolveSetting(key, envName, fallback = null, home = configHome(
   return { value: fallback, from: "default" };
 }
 
-export const wantsRecap = () => ["1", "true", "yes", "on"].includes(String(resolveSetting("recap", "MEMHOLE_RECAP", "on").value).trim().toLowerCase());
+const flagOn = (value) => ["1", "true", "yes", "on"].includes(String(value).trim().toLowerCase());
+
+export const wantsRecap = () => flagOn(resolveSetting("recap", "MEMHOLE_RECAP", "on").value);
+
+export const wantsSweepWindow = () => flagOn(resolveSetting("sweepWindow", "MEMHOLE_SWEEP_WINDOW", "off").value);
 
 export const homePath = (p) => (p === "~" || /^~[\\/]/.test(p) ? join(homedir(), p.slice(1)) : p);
 

@@ -79,7 +79,7 @@ const GROUPS = {
   models: ['embedUrl', 'llamaServerBin', 'embedModelPath', 'onnxCacheDir', 'embedBackend', 'embedModel'],
   search: ['server', 'searchFast', 'sharedServer', 'deepResults', 'normalResults', 'snippetChars', 'aboutLines', 'checkpointLevel'],
   sync: ['syncServer', 'syncNotes', 'syncTools'],
-  testing: ['tracePath'],
+  testing: ['tracePath', 'sweepWindow'],
 };
 
 function setters(s) {

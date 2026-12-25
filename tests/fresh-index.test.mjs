@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { rm } from "node:fs/promises";
+import { build } from "esbuild";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, "..");
@@ -93,6 +94,22 @@ expect("and neither does another window", run({ session_id: "other-window", tran
 mark(AGES_AGO(), { s6: 10, "other-window": 10 });
 expect("once the clock runs out, the next window through asks",
   run({ session_id: "other-window", transcript_path: transcript(1300) }).asked, 1);
+
+console.log("\n== from the plugin's own copy, the worker starts through entry.mjs ==");
+{
+  const plugin = join(WORK, "bundle"), seen = join(WORK, "entry-started.txt");
+  await build({ entryPoints: [join(REPO, "core", "fresh-index.mjs")], outfile: join(plugin, "programs", "fresh-index.mjs"), bundle: true, platform: "node", format: "esm", logLevel: "silent" });
+  mkdirSync(join(plugin, "scripts"));
+  writeFileSync(join(plugin, "scripts", "entry.mjs"), `import { writeFileSync } from "node:fs"; writeFileSync(${JSON.stringify(seen)}, JSON.stringify([process.argv.slice(2), process.cwd()]));\n`);
+  mark(AGES_AGO(), { own: 10 });
+  const r = spawnSync(process.execPath, [join(plugin, "programs", "fresh-index.mjs")], { input: JSON.stringify({ session_id: "own", transcript_path: transcript(800) }), encoding: "utf8" });
+  expect("it exited clean", r.status, 0);
+  const until = Date.now() + 15_000;
+  const started = () => { try { return JSON.parse(readFileSync(seen, "utf8")); } catch { return null; } };
+  while (Date.now() < until && !started()) spawnSync(process.execPath, ["-e", "setTimeout(()=>{},50)"]);
+  expect("entry.mjs was asked for the queue's worker", started()?.[0].join(" "), "sweep-queue");
+  expect("the worker does not sit in the plugin folder", !!started() && !started()[1].includes("bundle"), true);
+}
 
 console.log("\n== fail-silent behaviour ==");
 const r7 = spawnSync(process.execPath, [HOOK], { input: "not json at all", encoding: "utf8" });

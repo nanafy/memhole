@@ -4,7 +4,7 @@ import {chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rea
 import {dirname, join, resolve, sep} from 'node:path';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
-import {PLAIN_PROGRAMS, PLUGIN_PROGRAMS} from '../core/entries.mjs';
+import {HOOK_PROGRAMS, PLUGIN_PROGRAMS} from '../core/entries.mjs';
 import {digest} from '../core/runtime.mjs';
 import {npmCli} from './runtime.mjs';
 
@@ -93,9 +93,9 @@ async function claudePlugin(out) {
  cpSync(join(root,'core/use-first.mjs'),join(out,'hooks/use-first.ts'));lf(join(out,'hooks/use-first.ts'));
  cpSync(join(root,'core/mem-status.mjs'),join(out,'hooks/footer.ts'));lf(join(out,'hooks/footer.ts'));
  cpSync(join(root,'scripts/win'),join(out,'scripts/win'),{recursive:true});
- const plain=Object.fromEntries(PLAIN_PROGRAMS.map(name=>['programs/'+name,join(root,PLUGIN_PROGRAMS[name])]));
+ const own=Object.fromEntries(HOOK_PROGRAMS.map(name=>['programs/'+name,join(root,PLUGIN_PROGRAMS[name])]));
  await build({...bundleOptions,outdir:out,external:['tsx'],entryPoints:{'scripts/entry':join(root,'scripts/entry.mjs'),
-  server:join(root,'scripts/launch-mcp.mjs'),install:join(root,'scripts/install-runtime.mjs'),...plain}});
+  server:join(root,'scripts/launch-mcp.mjs'),install:join(root,'scripts/install-runtime.mjs'),...own}});
 }
 
 const PLUGINS=[{dir:'codex/plugin',generator:'memhole-codex',make:codexPlugin},{dir:'claude/plugin',generator:'memhole-claude',make:claudePlugin}];

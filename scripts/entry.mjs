@@ -12,12 +12,12 @@ if(!Object.hasOwn(PLUGIN_PROGRAMS,name)){process.stderr.write(`[memhole] no plug
 process.env.MEMHOLE_PLUGIN_ROOT=root;
 let file;
 if(existsSync(join(root,'runtime.json'))) {
- const app=verifiedRuntime(root);
+ const app=PLAIN_PROGRAMS.includes(name) ? null : verifiedRuntime(root);
  if(app)file=join(app,'dist',`${name}.mjs`);
+ else if(PLAIN_PROGRAMS.includes(name))file=join(root,'programs',`${name}.mjs`);
  else {
   if(!installActive(runtimePaths(root).cache))startDetachedNode([join(root,'install.mjs'),root],tmpdir());
-  if(PLAIN_PROGRAMS.includes(name))file=join(root,'programs',`${name}.mjs`);
-  else if(hook)process.exit(0);
+  if(hook)file=join(root,'programs',`${name}.mjs`);
   else {
    process.stdout.write(JSON.stringify({error:'memhole is still installing its runtime (about a minute). Try again shortly.'})+'\n');
    process.exit(INSTALLING_EXIT);

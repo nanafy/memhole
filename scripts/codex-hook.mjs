@@ -31,10 +31,11 @@ export function hitIds(result) {
 function sweep(runtime, deadline) {
   if (process.env.MEMORY_CODEX_HOOK_TEST === '1') return;
   return requestSweep(undefined,()=>{
-    if(packaged && !runtime)return;
+    const app=runtime();
+    if(packaged && !app)return;
     const timeoutMs=Math.min(2000,deadline-Date.now()-250);
     if(timeoutMs<=0)return;
-    startDetachedNode(runtime?[join(runtime,'dist/sweep-queue.mjs')]:entryArgs('sweep-queue'),runtime??ENTRY_ROOT,{timeoutMs});
+    startDetachedNode(app?[join(app,'dist/sweep-queue.mjs')]:entryArgs('sweep-queue'),app??ENTRY_ROOT,{timeoutMs});
   });
 }
 const indexWorker = runtime => runtime ? [join(runtime,'dist/codex-hook-index.mjs')] :
@@ -78,7 +79,8 @@ export function handleHook(hook, { deadline: suppliedDeadline } = {}) {
   }
   const closing = event === 'SessionEnd' && recordCodexClose(hook, config);
   const serverOn = !!config && !['off','false','0','no'].includes(String(envValue('MEMHOLE_SERVER') ?? config.server ?? 'on').toLowerCase());
-  const runtime=packaged && (serverOn || closing) ? verifiedRuntime(root) : null;
+  let checked;
+  const runtime=()=>packaged && (serverOn || closing) ? (checked??={app:verifiedRuntime(root)}).app : null;
   const sweepRequest = (closing || (serverOn && ['UserPromptSubmit','Stop','SessionEnd'].includes(event))) ? sweep(runtime,deadline) : undefined;
   if (!forgotten) {
     try { writeCodexContext(hook, undefined, { renameTimeoutMs: Math.max(0, Math.min(500, deadline - Date.now() - 500)) }); }
@@ -106,9 +108,9 @@ export function handleHook(hook, { deadline: suppliedDeadline } = {}) {
     const message = counts.size ? 'mem usage: ' + [...counts].map(([name, count]) => `${count} ${name}`).join(', ')
       : request?.historyRequested ? 'mem: history not consulted for this request about past work.' : '';
     const ready = request && takeReminder();
-    const repeatWorker = request && sweepRequest && reminderDue() && indexWorker(runtime);
+    const repeatWorker = request && sweepRequest && reminderDue() && indexWorker(runtime());
     const remaining = Math.min(1000, deadline - Date.now() - 500);
-    if (repeatWorker && remaining > 0) startDetachedNode([...repeatWorker,'--repeats-reminder',sweepRequest], runtime ?? root, {timeoutMs:remaining});
+    if (repeatWorker && remaining > 0) startDetachedNode([...repeatWorker,'--repeats-reminder',sweepRequest], runtime() ?? root, {timeoutMs:remaining});
     const reminder = ready ? 'mem: New repeats are ready. Ask Codex to review your memhole repeats.' : '';
     const lines = [message, reminder].filter(Boolean);
     return lines.length ? {systemMessage:lines.join('\n')} : {};
@@ -121,12 +123,12 @@ export function handleHook(hook, { deadline: suppliedDeadline } = {}) {
   let context = '';
   if (event === 'SessionStart') context = codexSessionContext();
   const promptWork = event !== 'UserPromptSubmit' || /@mem:(?:\d+\b|"[^"\r\n]{1,300}")/.test(String(hook.prompt ?? ''));
+  const worker=promptWork && event !== 'PreCompact' && indexWorker(runtime());
   const remaining = Math.min(6000, deadline - Date.now() - 500);
-  const worker=indexWorker(runtime);
   let referenceIncomplete = event === 'UserPromptSubmit' && promptWork;
-  if (remaining > 0 && promptWork && worker && event !== 'PreCompact') {
+  if (remaining > 0 && worker) {
     const result = spawnSync(process.execPath,worker,{
-      cwd:runtime??root,input:JSON.stringify(hook),encoding:'utf8',timeout:remaining,maxBuffer:1024*1024,windowsHide:true,
+      cwd:runtime()??root,input:JSON.stringify(hook),encoding:'utf8',timeout:remaining,maxBuffer:1024*1024,windowsHide:true,
     });
     if (result.status === 0) context += result.stdout;
     referenceIncomplete &&= result.status !== 0;

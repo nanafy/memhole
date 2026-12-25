@@ -3,6 +3,15 @@
 What changed in each release of memhole (mem before 1.7.0), newest first. Each release tag publishes
 its section here as the GitHub release notes.
 
+## 1.26.4 (2026-12-24)
+
+- **No more window popping up on Windows when a Claude Code session ends.** It showed the indexing progress, and was left over from debugging. Indexing goes on in the background as before, and the `mem ✓` in your next chat says when it was done. To watch it, run `memhole config sweepWindow on`, or set `MEMHOLE_SWEEP_WINDOW=1`. Thanks `@deanrather`, whose idea and first version this is! (nanafy/memhole#16)
+
+## 1.26.3 (2026-12-24)
+
+- **The hooks no longer time out on a busy PC.** Before each prompt, Claude Code ran two memhole hooks that first read and checked all 308 files of the installed runtime, which on a loaded machine could pass their 10 second limit. The hooks that need no package now run from the plugin's own copy, about 0.08 seconds instead of 0.46, and the check runs in the background worker that uses those files. Codex's hook checks only when it starts a program. (#683)
+- **The memory server starts with one check instead of three.** (#683)
+
 ## 1.26.2 (2026-12-24)
 
 - **memhole from npm no longer sends usage data to Microsoft on Linux and macOS.** memhole itself sends none, but its package let npm pick any 4.x of its model library, and 4.3 brings an engine (onnxruntime 1.30.0) that reports usage by default. A search started it. The reports describe the computer (system, processor, memory), the model and its runs, with an ID made for that computer. None of their fields is for the text of a chat or a search. memhole now names the exact version it is tested with, whose engine has no such code. (#681, #682)

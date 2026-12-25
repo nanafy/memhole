@@ -8,12 +8,12 @@
     "url": "https://github.com/nanafy/memhole",
     "source": "github"
   },
-  "version": "1.26.2",
+  "version": "1.26.4",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "memhole",
-      "version": "1.26.2",
+      "version": "1.26.4",
       "transport": {
         "type": "stdio"
       },

@@ -64,7 +64,7 @@ The trick that makes this reliable is **detachment** — the hook does NO slow w
 ```
 Every OS: sweep-detached.mjs ─▶ requestSweep() ─▶ worker (detached, no window) ─▶ scripts/sweep.mjs, the real work
              returns in <1s
-Windows:  then ─▶ wscript win/sweep-window.vbs ─▶ win/index-on-end.cmd (hidden) ─▶ start /min ─▶ request-sweep.mjs --show --for <request>
+Windows with sweepWindow on:  then ─▶ wscript win/sweep-window.vbs ─▶ win/index-on-end.cmd (hidden) ─▶ start /min ─▶ request-sweep.mjs --show --for <request>
 ```
 
 The worker starts through `startDetached` (`core/entries.mjs`): a detached node child with
@@ -85,11 +85,11 @@ no-op). The system frees that lock the moment its process ends, so a killed swee
 Until 2.0.0 the holder also writes the old `memory.db.lock` file, so memhole 1.8.0 and older see it as busy.
 The lock follows `MEMHOLE_DB`, so a bench copy of the index never blocks the live sweep.
 
-On **Windows** the one visible window is the minimized progress window `scripts/win/index-on-end.cmd` pops
-via `start /min`. It shows the worker's log (`memory.db.sweep.log`) and closes 2 s after the sweep ends;
+No window opens. To watch a sweep on **Windows**, turn on `sweepWindow` (`memhole config sweepWindow on`, or
+`MEMHOLE_SWEEP_WINDOW=1`): `scripts/win/index-on-end.cmd` then pops one minimized progress window via `start /min`. It shows the worker's log (`memory.db.sweep.log`) and closes 2 s after the sweep ends;
 closing it early stops only the window. `wscript` (GUI-subsystem, no console) runs
 `scripts/win/index-on-end.cmd` hidden so there is no launcher flash, and the GPU `llama-server` is always
-launched hidden (`windowsHide`). On other systems no window opens; confirm indexing via the SessionStart
+launched hidden (`windowsHide`). Without the window, confirm indexing via the SessionStart
 freshness line (§3).
 
 **Why detached, and why the old hook failed.** A SessionEnd hook has only **~10 s before
