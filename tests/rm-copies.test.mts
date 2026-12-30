@@ -37,13 +37,16 @@ writeFileSync(chat, user(1, gone) + copies(gone) + user(2, kept) + copies(kept) 
   user(3, long) + line({ type: "last-prompt", lastPrompt: `${long.slice(0, 210)} (cut)`, sessionId: S }) +
   user(4, "look at this\nthe whole pasted letter about the vineyard") +
   line({ type: "assistant", uuid: id(5), sessionId: S, timestamp: at(5), message: { role: "assistant", content: [{ type: "tool_use", id: "toolu_big", name: "Bash", input: { command: "cat ledger" } }] } }) +
+  line({ type: "attachment", uuid: id(7), sessionId: S, entrypoint: "cli", timestamp: at(7), attachment: { type: "queued_command", commandMode: "prompt", origin: { kind: "human" }, prompt: "and this\na late pasted recipe" } }) +
   user(6, [{ type: "tool_result", tool_use_id: "toolu_big", content: `<persisted-output>\nOutput too large (90KB). Full output saved to: ${join(saved, "bq1w2e3r4.txt")}\n\nPreview: ledger line one` }]) +
   bulk.map((t, i) => user(10 + i, t)).join(""));
 writeFileSync(join(saved, "bq1w2e3r4.txt"), "every ledger line");
 writeFileSync(join(saved, "bkeep0000.txt"), "another call's output");
 const typed = (sessionId: string, display: string, n: number, pastedContents = {}) => line({ display, pastedContents, timestamp: Date.parse(at(n)) + 300, project: "p", sessionId });
 writeFileSync(history, typed(S, gone, 1) + typed(OTHER, gone, 1) + typed(S, kept, 2) + typed(S, long, 3) +
-  typed(S, "look at this [Pasted text #1 +9 lines]", 4, { 1: { id: 1, type: "text", contentHash: "00aa11bb22cc33dd" } }));
+  typed(S, "look at this [Pasted text #1 +9 lines]", 4, { 1: { id: 1, type: "text", contentHash: "00aa11bb22cc33dd" } }) +
+  typed(S, "and this\n[Pasted text #2]", 9, { 2: { id: 2, type: "text", contentHash: "44aa11bb22cc33dd" } }) + typed(S, "keep this [Pasted text #3]", 9, { 3: { id: 3, type: "text", content: "another paste" } }));
+writeFileSync(join(root, "paste-cache", "44aa11bb22cc33dd.txt"), "a late pasted recipe");
 writeFileSync(join(root, "paste-cache", "00aa11bb22cc33dd.txt"), "the whole pasted letter");
 const age = () => { const old = new Date(Date.now() - 3_600_000); utimesSync(chat, old, old); };
 age();
@@ -64,7 +67,9 @@ rmSync(join(root, "sessions", `${process.pid}.json`));
 const first = await rm(idsOf((t) => t === gone || t.includes("vineyard")));
 ok(first.removed.length === 2 && !text(chat).includes("flowerpot"), "every copy of a removed prompt leaves the chat's file");
 ok(lines(chat).filter((l) => (l.content ?? l.lastPrompt ?? (l.type === "api-request-blob" && l.message.content[0].text)) === kept).length === 3, "the copies of a prompt that stays are untouched");
-const left = lines(history);
+const late = await rm(idsOf((t) => t.includes("late pasted recipe")));
+const left = lines(history).filter((h) => !h.display.startsWith("keep this"));
+ok(late.removed.length === 1 && lines(history).length === left.length + 1 && !existsSync(join(root, "paste-cache", "44aa11bb22cc33dd.txt")), "a prompt typed while Claude worked leaves the history with its paste, however late its line was written");
 ok(left.length === 2 && left.some((h) => h.sessionId === OTHER && h.display === gone) && left.some((h) => h.display === kept),
   "the removed prompts leave the typed history, one typed with a paste too; the same words in another chat stay");
 ok(!existsSync(join(root, "paste-cache", "00aa11bb22cc33dd.txt")), "the pasted text goes with its prompt");

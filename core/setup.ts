@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { GPU_ABOVE, GPU_MODES, MAX_KEEP_DAYS, expandHome, getConfig, hasIndexSettings, isAbsoluteFolder, isGpuAbove, isGpuMode, isKeepDays, readIndexSettings, readRawFolders, sameFolder, userConfigPath, writeIndexSettings, type GpuMode } from "./config.ts";
 import { READERS } from "./harnesses.ts";
+import { HELD_SWEEP, onHold } from "./restore-hold.ts";
 import { settingFlag } from "./settings.ts";
 
 export const TOOL_CHOICES: Record<"none" | "apps" | "all", string[]> = { none: [], apps: ["mcp__*"], all: ["*"] };
@@ -136,7 +137,7 @@ export function setupTool(args: SetupAnswers & { folders?: string[] }): object {
   try {
     if (folders !== undefined) throw new Error("folders replaced the whole list and is gone; pass addFolders or removeFolders instead");
     return Object.values(answers).some((v) => v !== undefined)
-      ? { ...applySetup(answers), note: "saved; it applies at the next sweep, and memory_refresh runs one now" }
+      ? { ...applySetup(answers), note: onHold(getConfig().dbPath) ? `saved. ${HELD_SWEEP}` : "saved; it applies at the next sweep, and memory_refresh runs one now" }
       : { ...setupStatus(), questions: SETUP_QUESTIONS };
   } catch (e) {
     return { error: (e as Error).message };

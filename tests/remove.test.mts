@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, utimesSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, utimesSync, rmSync, unlinkSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -30,7 +30,8 @@ const { runIngest } = await import("../core/ingest.ts");
 const { getConfig } = await import("../core/config.ts");
 const { makeBackend } = await import("../core/backend.ts");
 const { planRemoval, applyRemoval, removeTurns, scrubEvent } = await import("../core/remove.ts");
-const { REMOVED } = await import("../core/harnesses.ts");
+const { READERS, REMOVED } = await import("../core/harnesses.ts");
+const { chatText } = await import("../core/cascade.ts");
 const { parseArgs } = await import("../core/cli.ts");
 const cfg = getConfig();
 
@@ -41,7 +42,7 @@ const U3 = "aaaaaaaa-0000-4000-8000-000000000003", A4 = "aaaaaaaa-0000-4000-8000
 const parent = join(proj, `${S1}.jsonl`);
 const fork = join(proj, "S2.jsonl");
 const secret = "the EULA sits at C:/Program Files/Acme/App/EULA.pdf";
-const keepText = "an unrelated turn about the reranker that must survive";
+const keepText = "an unrelated turn\u2028about the reranker that must survive";
 const turnLine = line({ type: "assistant", uuid: A1, parentUuid: U0, sessionId: S1, timestamp: "2026-08-01T10:01:00.000Z", message: { role: "assistant", content: [{ type: "thinking", thinking: "the licence says 3.3", signature: "sig" }, { type: "text", text: secret }] } });
 writeFileSync(parent,
   line({ type: "user", uuid: U0, sessionId: S1, timestamp: "2026-08-01T10:00:00.000Z", message: { role: "user", content: "where is the licence file" } }) +
@@ -154,6 +155,38 @@ ok(/note mirrors its file/.test(notePlan.refused[0]?.reason ?? ""), "a memory no
 
 const nested = { type: "progress", data: { message: { uuid: "zz", message: { role: "assistant", content: [{ type: "text", text: "nested" }] } } } };
 ok(scrubEvent(nested, "zz") && (nested.data.message.message.content[0] as any).text === REMOVED, "a nested copy of the turn is scrubbed too");
+
+const boxFile = join(proj, "77777777-7777-4777-8777-777777777777.jsonl");
+const boxLine = (o: object) => JSON.stringify({ sessionId: "77777777-7777-4777-8777-777777777777", timestamp: "2026-08-02T10:00:00.000Z", ...o }) + "\n";
+writeFileSync(boxFile, boxLine({ type: "assistant", uuid: "b1", message: { role: "assistant", content: [{ type: "tool_use", id: "toolu_box", name: "AskUserQuestion", input: { questions: [{ question: "Which wombatgate?" }] } }] } })
+  + boxLine({ type: "user", uuid: "b2", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_box", content: 'Your questions have been answered: "Which wombatgate?"="the numbatgate"' }] }, toolUseResult: { questions: [{ question: "Which wombatgate?" }], answers: { "Which wombatgate?": "the numbatgate" } } }));
+const oldBox = new Date(Date.now() - 3600_000); utimesSync(boxFile, oldBox, oldBox);
+await runIngest(quiet);
+const boxText = chatText(await READERS[0].rows(boxFile, { redactSecrets: true } as any) as any, () => true);
+ok(boxText.sources.some((s) => s.text.includes("numbatgate")) && !boxText.foreign.some((s) => s.text.includes("numbatgate")), "a forget takes copies of an answer, as of any words of the person");
+const boxRows = () => q<{ id: number; tool: string }>("SELECT id, tool FROM docs WHERE text LIKE '%numbatgate%' ORDER BY tool DESC");
+const boxed = boxRows(), beBox = makeBackend(); await applyRemoval(beBox, await planFor([boxed[0].id], opts)); beBox.close();
+utimesSync(boxFile, oldBox, oldBox);
+await runIngest(quiet); await runIngest({ ...quiet, force: true } as any);
+ok(boxed.map((r) => r.tool).join() === "said in a call,AskUserQuestion" && !boxRows().length && !readFileSync(boxFile, "utf8").includes("numbatgate"), `rm of an answer takes the call's row too, and the file loses both (${boxed.map((r) => r.tool).join()})`);
+
+const goneFile = join(proj, "88888888-8888-4888-8888-888888888888.jsonl");
+writeFileSync(goneFile, readFileSync(boxFile, "utf8").replaceAll("77777777-7777-4777-8777-777777777777", "88888888-8888-4888-8888-888888888888").replaceAll("toolu_box", "toolu_gone").replace(/"content":"\[removed\]"/, '"content":"Your questions have been answered: numbatgate"').replace(/"toolUseResult":"\[removed\]"/, '"toolUseResult":{"questions":[],"answers":{"Which wombatgate?":"the numbatgate"}}'));
+utimesSync(goneFile, oldBox, oldBox); await runIngest(quiet);
+const goneRows = boxRows(); unlinkSync(goneFile);
+const beGone = makeBackend(); await applyRemoval(beGone, await planFor([goneRows[0].id], opts)); beGone.close();
+ok(goneRows.length === 2 && !boxRows().length, `rm of an answer whose file is gone takes both rows too (${goneRows.length}, ${boxRows().length})`);
+
+const typedFile = join(proj, "S9.jsonl"), typedLine = (text: string, uuid: string) => line({ type: "attachment", uuid, sessionId: "S9", timestamp: "2026-08-03T10:00:00.000Z",
+  attachment: { type: "queued_command", commandMode: "prompt", origin: { kind: "human" }, prompt: [{ type: "text", text }, { type: "text", text: `${text}, second part` }] } });
+writeFileSync(typedFile, typedLine("platypus while working", "w1") + typedLine("a kept one", "w2"));
+const old9 = new Date(Date.now() - 3600_000); utimesSync(typedFile, old9, old9);
+await runIngest(quiet);
+const typedId = idOf("platypus while working%");
+const be9 = makeBackend(); await applyRemoval(be9, await planFor([typedId], opts)); be9.close();
+utimesSync(typedFile, old9, old9);
+await runIngest(quiet); await runIngest({ ...quiet, force: true } as any);
+ok(!!typedId && !readFileSync(typedFile, "utf8").includes("platypus") && !idOf("%platypus%") && !idOf("%[removed]%") && !!idOf("a kept one%"), "a message typed while Claude worked leaves the file and the index with rm, and stays away");
 
 const cli = parseArgs(["rm", "12", "13", "12", "--yes"]);
 ok(cli.cmd === "rm" && cli.yes && cli.ids.join(",") === "12,13", "`rm 12 13 12 --yes` parses to two ids, confirmed");

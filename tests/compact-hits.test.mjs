@@ -45,6 +45,12 @@ const listed = run([
   { type: "assistant", message: { content: [{ type: "tool_use", id: "z", name: "mcp__plugin_memhole_memhole__memory_zoom", input: { ids: [41, 43] } }] } },
 ]);
 check("lists the turns of a timeline that the agent opened, and no other", listed.includes("id 41 (user, 2026-08-14)") && listed.includes("id 43 (subagent critic-1, 2026-08-15)") && !listed.includes("id 42"));
+const byChat = [{ source: "transcript", project: "p", chat: 1, exchanges: [
+  { place: 2, ts: "2026-08-14T13:08Z", match: 22, turns: [[21, "user", "a long question that is not the match"], [22, "assistant", "short match", "2026-08-16T09:00Z"]] },
+  { place: 1, ts: "2026-08-15T13:08Z", turns: [[31, "user", "short"], [32, "assistant", "the longest text here"]] }] }];
+const chats = run([boundary, call("e", "by chat"), result("e", { depth: "deep", keep_going: "...", results: byChat })]);
+check("lists one message of each exchange, best first, with its own date", chats.indexOf("id 32 (assistant, 2026-08-15)") > 0 && chats.indexOf("id 22 (assistant, 2026-08-16)") > chats.indexOf("id 32 ") && !/id (?:21|31) /.test(chats));
+check("and so for a normal search", run([boundary, call("n", "by chat"), result("n", byChat)]).includes("id 32 "));
 check("says nothing on startup", run(rows, "startup") === "");
 check("says nothing with no searches", run([boundary, call("x", "q")]) === "");
 check("survives a torn line", (() => {

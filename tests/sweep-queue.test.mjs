@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import {mkdtempSync,existsSync,readFileSync,writeFileSync,utimesSync} from 'node:fs';
+import {mkdtempSync,existsSync,readFileSync,writeFileSync,utimesSync,renameSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {sweepPending,requestSweep,runSweeps,sweepPaths} from '../core/sweep-queue.mjs';
+import {sweepPending,requestSweep,runSweeps,sweepPaths,markFull,sweptInFull,catchUpDue} from '../core/sweep-queue.mjs';
 import {awaitSweep} from '../core/sweep-queue.mjs';
 import {tryLock} from '../core/file-lock.mjs';
 const home=mkdtempSync(join(tmpdir(),'mem-sweep-queue-'));
@@ -62,4 +62,23 @@ const opts={pollMs:10,timeoutMs:1000};
  assert.equal((await awaitSweep(request,p,{timeoutMs:0})).status,'done','a later sweep covers the request that once failed');
  assert.equal(readFileSync(p.done,'utf8'),next);
 }
-console.log('PASS sweep queue: busy writer, busy exit, late requests, single worker, failed-pass retry, stale worker recovery, waiting on a request');
+{
+ const p=paths('named');let asked=[];writeFileSync(p.db,'');
+ const run=async(_,chats)=>{asked.push(chats);if(!chats)markFull(p);return 0};
+ const age=()=>{const old=new Date(Date.now()-11*60*1000);utimesSync(p.full,old,old)};
+ const ask=async(...chats)=>{asked=[];for(const chat of chats)requestSweep(p,()=>{},chat);await runSweeps(p,run,opts);return asked[0]};
+ assert(catchUpDue(p));assert.equal(await ask('one'),null,'with no full sweep behind it, a named request reads everything');
+ assert(sweptInFull(p));assert(!catchUpDue(p),'a server that starts right after a full sweep asks for nothing');
+ const file='C:\\Users\\a b\\projets été\\x.jsonl';
+ assert.deepEqual(await ask(file,'two',file),[file,'two'],'each named chat once, whatever its path holds');
+ assert.equal(await ask('one',undefined),null,'one request with no name makes it a full sweep');
+ assert.deepEqual(await ask('three'),['three'],'requests an earlier sweep covered are not read again');
+ assert.equal(await ask('x'.repeat(400)),null,'a name too long for an older worker is left out');
+ assert.equal(await ask(...Array.from({length:41},(_,i)=>'c'+i)),null,'many chats are one full sweep');
+ age();assert.equal(await ask('one'),null,'a full sweep is due again after ten minutes');
+ requestSweep(p,()=>{},'lost');assert(catchUpDue(p),'a request whose worker died is served by the next server that starts');
+ await runSweeps(p,run,opts);markFull(p);writeFileSync(p.db+'.new','');renameSync(p.db+'.new',p.db);
+ assert(!sweptInFull(p),'an index put in place of the swept one is not taken for swept');
+ assert(readFileSync(p.request,'utf8').trim().split('\n').every(line=>line.length<512&&!/\s/.test(line)),'an older worker reads every request whole');
+}
+console.log('PASS sweep queue: named chats, busy writer, busy exit, late requests, single worker, failed-pass retry, stale worker recovery, waiting on a request');

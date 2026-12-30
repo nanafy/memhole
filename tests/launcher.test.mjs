@@ -3,7 +3,7 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawn } from "node:child_process";
-import { createInterface } from "node:readline";
+import { linesOf } from "../core/lines.mjs";
 
 let failed = 0;
 const ok = (cond, msg) => { console.log(`${cond ? "ok  " : "FAIL"}  ${msg}`); if (!cond) failed++; };
@@ -23,21 +23,21 @@ function makeRoot(mode) {
   };
   copyWithImports("user-config.mjs");
   copyWithImports("runtime.mjs");
+  copyWithImports("lines.mjs");
   writeFileSync(join(root, "package.json"), "{}");
   mkdirSync(join(root, "bin"), { recursive: true });
   writeFileSync(join(root, "bin", "memhole.ts"), `
-    import { createInterface } from "node:readline";
+    import { linesOf } from "../core/lines.mjs";
     if (process.env.FAKE_MODE === "die") process.exit(7);
     const send = (m) => process.stdout.write(JSON.stringify(m) + "\\n");
-    const rl = createInterface({ input: process.stdin });
-    rl.on("line", (l) => {
+    for await (const l of linesOf(process.stdin)) {
       const m = JSON.parse(l);
       if (m.method === "initialize") send({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "fake", version: process.argv.at(-1) === "mcp" ? "real" : "wrong command" } } });
       else if (m.method === "tools/list") send({ jsonrpc: "2.0", id: m.id, result: { tools: [{ name: "fake_tool", description: "x", inputSchema: { type: "object", properties: { q: { type: "string" } }, required: ["q"] } }] } });
       else if (m.method === "tools/call" && m.params.name === "pid") send({ jsonrpc: "2.0", id: m.id, result: { content: [{ type: "text", text: String(process.env.MEMHOLE_CLAUDE_PID) }], isError: false } });
       else if (m.method === "tools/call") send({ jsonrpc: "2.0", id: m.id, result: { content: [{ type: "text", text: "real:" + m.params.name }], isError: false } });
-    });
-    rl.on("close", () => process.exit(0));
+    }
+    process.exit(0);
   `);
   mkdirSync(join(root, "home"));
   return root;
@@ -70,7 +70,7 @@ function client(root, env = {}) {
   const ch = spawn(process.execPath, [join(root, "scripts", "launch-mcp.mjs")], { cwd: root, stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, ...where, ...env } });
   const waiters = [];
   const inbox = [];
-  createInterface({ input: ch.stdout }).on("line", (l) => { let m; try { m = JSON.parse(l); } catch { return; } inbox.push(m); for (const w of waiters.splice(0)) w(); });
+  (async () => { for await (const l of linesOf(ch.stdout)) { let m; try { m = JSON.parse(l); } catch { continue; } inbox.push(m); for (const w of waiters.splice(0)) w(); } })();
   let stderr = "";
   ch.stderr.on("data", (d) => { stderr += d; });
   const send = (m) => ch.stdin.write(JSON.stringify(m) + "\n");
@@ -102,13 +102,13 @@ const init = { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVe
   installFakes(root);
   await new Promise((r) => setTimeout(r, 1100));
   c.send({ jsonrpc: "2.0", id: 4, method: "tools/list", params: {} });
-  c.send({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "fake_tool", arguments: { q: "x" } } });
+  c.send({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "fake\u2028tool", arguments: { q: "x" } } });
   const changed = await c.until((m) => m.method === "notifications/tools/list_changed");
   ok(!!changed, "list_changed sent after the splice");
   const l2 = await c.until((m) => m.id === 4);
   const r5 = await c.until((m) => m.id === 5);
   ok(l2.result.tools.length === 1 && l2.result.tools[0].name === "fake_tool", "real server answers tools/list after the splice");
-  ok(r5.result.content[0].text === "real:fake_tool", "queued call replayed to the real server in order");
+  ok(r5.result.content[0].text === "real:fake\u2028tool", "queued call replayed to the real server in order, and its answer passed on whole");
   ok((await settle(root, 1000)).length === 0, "the launcher asks for no sweep of its own");
   c.ch.stdin.end();
   const code = await Promise.race([c.exited, new Promise((r) => setTimeout(() => r("hung"), 8000))]);

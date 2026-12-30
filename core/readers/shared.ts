@@ -14,7 +14,7 @@ export const blockText = (c: unknown, textType: string): string =>
     : Array.isArray(c) ? c.filter((b) => b?.type === textType && typeof b.text === "string").map((b) => b.text).join("\n")
       : "";
 
-export type ToolPlace = { project: string; session_id: string | null; ts: string | null; path: string; agent: string };
+export type ToolPlace = { folder?: Row["folder"]; project: string; session_id: string | null; ts: string | null; path: string; agent: string; late?: boolean };
 
 export function toolRow(place: ToolPlace, opts: ReadOpts, idKey: string, name: string, input: string, output: string, key: string | null = null): Row {
   const raw = `${name}\n${input}\n${output}`;

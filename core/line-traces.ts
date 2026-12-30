@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { LEAD } from "./live-drop.mjs";
 import { REMOVED } from "./readers/shared.ts";
 
@@ -10,8 +12,8 @@ const SAVED = /(?:saved to:? |\[Image: source: )[^"\n]*?tool-results[\\/]+([\w.-
 const PASTED = /\[(Pasted text|Image|\.\.\.Truncated text) #\d+/;
 const PASTE_GAP_MS = 5000;
 
-export type Traces = { texts: Set<string>; inside: Set<string>; saved: Set<string>; typedAt: number[] };
-export const newTraces = (): Traces => ({ texts: new Set(), inside: new Set(), saved: new Set(), typedAt: [] });
+export type Traces = { texts: Set<string>; inside: Set<string>; saved: Set<string>; typedAt: number[]; lines: Set<string> };
+export const newTraces = (): Traces => ({ texts: new Set(), inside: new Set(), saved: new Set(), typedAt: [], lines: new Set() });
 
 const blockText = (b: any): string | null => {
   if (b?.type === "text" && typeof b.text === "string") return b.text;
@@ -68,5 +70,17 @@ export function scrubCopy(ev: any, of: Traces): boolean {
   return changed;
 }
 
-export const isTyped = (h: any, of: Traces): boolean => typeof h?.display === "string" &&
-  (isCopy(h.display, of) || isCopy(h.display.trim(), of) || (PASTED.test(h.display) && of.typedAt.some((t) => Math.abs(t - h.timestamp) < PASTE_GAP_MS)));
+const withPastes = (h: any, claudeHome: string): string => h.display.replace(/\[Pasted text #(\d+)[^\]]*\]/g, (marker: string, n: string) => {
+  const p = h.pastedContents?.[n];
+  if (typeof p?.content === "string") return p.content;
+  try { return readFileSync(join(claudeHome, "paste-cache", `${/^[0-9a-f]+$/.exec(p.contentHash)![0]}.txt`), "utf8"); } catch { return marker; }
+});
+
+export function isTyped(h: any, of: Traces, claudeHome: string): boolean {
+  if (typeof h?.display !== "string") return false;
+  const line = `${h.timestamp} ${h.display}`;
+  const same = (t: string) => isCopy(t, of) || isCopy(t.trim(), of);
+  if (!of.lines.has(line) && !same(h.display) && !(PASTED.test(h.display) && (of.typedAt.some((t) => Math.abs(t - h.timestamp) < PASTE_GAP_MS) || same(withPastes(h, claudeHome))))) return false;
+  of.lines.add(line);
+  return true;
+}

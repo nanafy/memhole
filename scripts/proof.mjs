@@ -119,6 +119,9 @@ topics.forEach(([q, a], i) => {
 writeFileSync(join(proj, "proof-session.jsonl"), lines);
 check("corpus written", true, `${topics.length * 2} turns`);
 
+const firstHit = (reply) => ((Array.isArray(reply) ? reply : reply?.results)?.[0]?.exchanges ?? []).flatMap((x) => x.turns);
+const holds = (reply) => firstHit(reply).some(([, , text]) => text.includes(EXPECT));
+const named = (reply) => firstHit(reply).map(([id]) => `id ${id}`).join(", ") || "no hits";
 const searchHits = () => {
   const r = run(bin, [...QUERY, "--k", "3", "--json"]);
   try { return { r, hits: JSON.parse(r.stdout) }; } catch { return { r, hits: null }; }
@@ -150,7 +153,7 @@ try {
 step("layer 1: search through the installed command");
 const after = searchHits();
 check("search exits 0", after.r.status === 0, after.r.status === 0 ? "" : tail(after.r));
-check(`hit 1 holds "${EXPECT}"`, Array.isArray(after.hits) && after.hits[0]?.text?.includes(EXPECT), after.hits?.[0] ? `id ${after.hits[0].id}` : "no hits");
+check(`hit 1 holds "${EXPECT}"`, holds(after.hits), named(after.hits));
 const bad = run(bin, ["--bogus-flag"]);
 check("a bad flag exits 2", bad.status === 2, `got ${bad.status}`);
 
@@ -174,13 +177,10 @@ if (nodeOk) {
     const names = list.out?.result?.tools?.map((t) => t.name) ?? [];
     check(`${label}: tools/list exits 0 and names memory_search`, list.r.status === 0 && names.includes("memory_search"), names.length ? names.join(",") : tail(list.r));
     const call = inspect("--method", "tools/call", "--tool-name", "memory_search", "--tool-args-json", JSON.stringify({ query: QUERY.join(" "), k: 3 }));
-    let mcpHits = null;
-    try {
-      const payload = JSON.parse(call.out.result.content[0].text);
-      mcpHits = Array.isArray(payload) ? payload : payload?.results ?? null;
-    } catch {}
+    let reply = null;
+    try { reply = JSON.parse(call.out.result.content[0].text); } catch {}
     check(`${label}: tools/call exits 0`, call.r.status === 0, call.r.status === 0 ? "" : tail(call.r));
-    check(`${label}: MCP hit 1 holds "${EXPECT}"`, Array.isArray(mcpHits) && mcpHits[0]?.text?.includes(EXPECT), mcpHits?.[0] ? `id ${mcpHits[0].id}` : "no hits");
+    check(`${label}: MCP hit 1 holds "${EXPECT}"`, holds(reply), named(reply));
   }
 }
 
@@ -223,8 +223,8 @@ if (url) {
   const onB = asB([...QUERY, "--k", "3", "--json"]);
   let hitsB = null;
   try { hitsB = JSON.parse(onB.stdout); } catch {}
-  check(`machine B's hit 1 holds "${EXPECT}" and names machine A`, Array.isArray(hitsB) && hitsB[0]?.text?.includes(EXPECT) && hitsB[0]?.machine === "A",
-    hitsB?.[0] ? `id ${hitsB[0].id}, from ${hitsB[0].machine ?? "this machine"}` : tail(onB));
+  check(`machine B's hit 1 holds "${EXPECT}" and names machine A`, holds(hitsB) && hitsB[0].machine === "A",
+    hitsB?.[0] ? `${named(hitsB)}, from ${hitsB[0].machine ?? "this machine"}` : tail(onB));
 }
 server.kill();
 
@@ -232,10 +232,10 @@ step("machine A's index holds the proof corpus and nothing else");
 try {
   const Database = require("better-sqlite3");
   const db = new Database(join(home, "memory.db"), { readonly: true });
-  const projectsSeen = db.prepare("select distinct project from docs").pluck().all();
+  const outside = db.prepare("select count(*) from docs where project IS NOT 'proof-project'").pluck().get();
   const docs = db.prepare("select count(*) from docs").pluck().get();
   db.close();
-  check("no sweep read anything outside the proof's temp folder", docs === topics.length * 2 && projectsSeen.join() === "proof-project", `${docs} docs from ${projectsSeen.join(", ")}`);
+  check("no sweep read anything outside the proof's temp folder", docs === topics.length * 2 && outside === 0, `${docs} docs, ${outside} outside the proof project`);
 } catch (e) {
   check("open machine A's index", false, e.message);
 }

@@ -1,10 +1,10 @@
 import { closeSync, createReadStream, existsSync, lstatSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, unlinkSync, writeSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { once } from "node:events";
-import { createInterface } from "node:readline";
 import type { Backend, RemovalRow } from "./backend.ts";
 import { READERS, REMOVED, type Row } from "./harnesses.ts";
+import { IN_CALL } from "./markers.mjs";
 import { walkSources } from "./ingest.ts";
+import { linesOf } from "./lines.mjs";
 import { renameRetryingAsync } from "./rename.mjs";
 import { liveSessions } from "./live-sessions.ts";
 import { SETTLE_MS, closedChats, quietFor } from "./closed-chats.mjs";
@@ -35,6 +35,17 @@ const inUse = (fp: string, live: Set<string>, closed: Map<string, number>, now: 
   const sid = sessionOf(fp), written = statSync(fp).mtimeMs;
   return live.has(sid) || now - written < quietFor(closed, sid, written, QUIET_MS);
 };
+
+export function scrubDue(be: Backend, projectsDir: string, now = Date.now()): boolean {
+  const closed = closedChats();
+  if (!closed.size) return false;
+  const live = liveSessions(projectsDir);
+  return be.scrubsWaiting().some(({ file }) => {
+    const sid = sessionOf(file), at = closed.get(sid);
+    if (at === undefined || (live.has(sid) && now - at > QUIET_MS)) return false;
+    try { return quietFor(closed, sid, statSync(file).mtimeMs, QUIET_MS) < QUIET_MS; } catch { return false; }
+  });
+}
 
 export async function settleClosed(be: Backend, projectsDir: string, timeoutMs = 20_000): Promise<void> {
   const started = Date.now(), config = readUserConfigOrNull();
@@ -105,8 +116,8 @@ function filesHolding(root: string, keys: string[], unread: string[]): Map<strin
   return out;
 }
 
-export async function planRemoval(be: Backend, ids: number[], opts: RemoveOpts): Promise<Plan> {
-  const rows = new Map(be.removalRows(ids).map((r) => [r.id, r]));
+export async function planRemoval(be: Backend, named: number[], opts: RemoveOpts): Promise<Plan> {
+  const ids = be.withTwins(named), rows = new Map(be.removalRows(ids).map((r) => [r.id, r]));
   const remove: RemovalPlan[] = [], refused: Refusal[] = [];
   const located: { row: RemovalRow; key: string | null }[] = [];
   const preview = (row: RemovalRow) => row.text.slice(0, 120).replace(/\s+/g, " ");
@@ -194,6 +205,7 @@ export function scrubEvent(ev: unknown, key: string): boolean {
     }
     if (o.uuid === key && CHAT_ATTACHMENT.test(o.attachment?.type)) {
       o.attachment = blanked(o.attachment);
+      if (Array.isArray(o.attachment.prompt)) o.attachment.prompt = REMOVED;
       if (o.rendered) o.rendered = blanked(o.rendered);
       changed = true;
     }
@@ -213,16 +225,16 @@ export function scrubEvent(ev: unknown, key: string): boolean {
 
 const closed = async (s: ReturnType<typeof createReadStream> | null) => {
   if (!s || s.closed) return;
+  s.on("error", () => {});
   s.destroy();
-  await once(s, "close");
+  await new Promise((done) => s.once("close", done));
 };
 
 async function scrubbable(fp: string, keys: string[], traces?: Traces): Promise<Set<string>> {
-  closeSync(openSync(fp, "r"));
   const left = new Set<string>();
-  const input = createReadStream(fp, "utf8");
+  const input = createReadStream(fp);
   try {
-    for await (const line of createInterface({ input, crlfDelay: Infinity })) {
+    for await (const line of linesOf(input)) {
       for (const k of keys) {
         if ((!traces && left.has(k)) || !line.includes(k)) continue;
         let ev: unknown;
@@ -249,10 +261,9 @@ async function scrubFile(fp: string, keys: string[], stamp: string, traces: Trac
     const last = Buffer.alloc(1);
     if (size) { const rfd = openSync(fp, "r"); try { readSync(rfd, last, 0, 1, size - 1); } finally { closeSync(rfd); } }
     const endsWithNewline = size > 0 && last[0] === 0x0a;
-    input = createReadStream(fp, "utf8");
-    const rl = createInterface({ input, crlfDelay: Infinity });
+    input = createReadStream(fp);
     let first = true, rewrote = false;
-    for await (const line of rl) {
+    for await (const line of linesOf(input)) {
       let out = line;
       const held = keys.filter((k) => line.includes(k));
       const copy = COPY_LINE.test(line);
@@ -308,7 +319,7 @@ async function finishFile(be: Backend, fp: string, keys: string[], stamp: string
   const rewrote = (await scrubbable(fp, keys, traces)).size > 0;
   const outputs = savedOutputs([fp], keys, traces.saved);
   outputs.forEach(dropOutput);
-  if (traces.texts.size && !dropTyped(claudeHomeOf(fp), sessionOf(fp), (h) => isTyped(h, traces))) throw new Error("history.jsonl is locked");
+  if (traces.texts.size && !dropTyped(claudeHomeOf(fp), sessionOf(fp), (h) => isTyped(h, traces, claudeHomeOf(fp)))) throw new Error("history.jsonl is locked");
   if (rewrote) await scrubFile(fp, keys, stamp, traces);
   for (const k of keys) be.scrubbed(k, fp);
   return { rewrote, outputs };
@@ -352,7 +363,7 @@ export async function removeTurns(be: Backend, plan: Plan, dataDir: string, clau
   let historyStays = false;
   for (const [sid, t] of typed) {
     let done = false;
-    try { for (let i = 0; !(done = dropTyped(claudeHome, sid, (h) => isTyped(h, t))) && i < 110; i++) await new Promise((next) => setTimeout(next, 100)); } catch {  }
+    try { for (let i = 0; !(done = dropTyped(claudeHome, sid, (h) => isTyped(h, t, claudeHome))) && i < 110; i++) await new Promise((next) => setTimeout(next, 100)); } catch {  }
     historyStays ||= !done;
   }
   dropRecallLog(dataDir);
@@ -361,7 +372,7 @@ export async function removeTurns(be: Backend, plan: Plan, dataDir: string, clau
   for (const r of rows) {
     if (r.agent !== "claude" || !r.session_id) continue;
     if (!drops.has(r.session_id)) drops.set(r.session_id, { runs: [], calls: [], texts: [] });
-    if (r.source === "tool" && r.key) drops.get(r.session_id)!.calls.push(r.key);
+    if ((r.source === "tool" || r.tool === IN_CALL) && r.key) drops.get(r.session_id)!.calls.push(r.key);
     else drops.get(r.session_id)!.texts.push(r.text);
   }
   try { recordLiveDrops(liveDropDir(dataDir), drops, liveSessions(join(claudeHome, "projects"))); } catch {  }

@@ -47,9 +47,10 @@ ok(addAddon("pi") === piFile && addAddon("opencode") === ocFile && addonState("p
 
 const bin = join(work, "bin"), runs = join(work, "runs");
 mkdirSync(bin); mkdirSync(runs);
+const told = join(work, "told.txt"), toldOf = () => /^MEMHOLE_INDEX_CHAT=(.*?)\r?$/m.exec(readFileSync(told, "utf8"))?.[1];
 const stub = (head: string) => {
-  if (process.platform === "win32") writeFileSync(join(bin, "memhole.cmd"), `@echo off\r\nmkdir "${runs}\\%1-%RANDOM%"\r\n${head ? `echo ${head} %1\r\n` : ""}echo stub output\r\n`);
-  else { writeFileSync(join(bin, "memhole"), `#!/bin/sh\nmkdir "${runs}/$1-$$"\n${head ? `echo ${head} $1\n` : ""}echo stub output\n`); chmodSync(join(bin, "memhole"), 0o755); }
+  if (process.platform === "win32") writeFileSync(join(bin, "memhole.cmd"), `@echo off\r\nset MEMHOLE_INDEX_CHAT> "${told}" 2>nul\r\nmkdir "${runs}\\%1-%RANDOM%"\r\n${head ? `echo ${head} %1\r\n` : ""}echo stub output\r\n`);
+  else { writeFileSync(join(bin, "memhole"), `#!/bin/sh\necho "MEMHOLE_INDEX_CHAT=$MEMHOLE_INDEX_CHAT" > "${told}"\nmkdir "${runs}/$1-$$"\n${head ? `echo ${head} $1\n` : ""}echo stub output\n`); chmodSync(join(bin, "memhole"), 0o755); }
 };
 stub("memhole");
 process.env.PATH = bin + delimiter + process.env.PATH;
@@ -94,9 +95,10 @@ ok(piStatuses.length === 1 && piStatuses[0].key === "memhole" && piStatuses[0].t
 const reqTok = `${Date.now() + 5000}:pi-req`;
 writeFileSync(piSweep.request, reqTok + "\n");
 writeFileSync(piSweep.worker, String(process.pid));
-await handlers.get("agent_settled")!({ aborted: false }, {});
+const piChat = join(work, "pi sessions (1)", "a & b.jsonl");
+await handlers.get("agent_settled")!({ aborted: false }, { sessionManager: { getSessionFile: () => piChat } });
 const piRan = await ran();
-ok(piRan.join() === "index", `after a pi reply it runs memhole index (${piRan.join() || "nothing ran"})`);
+ok(piRan.join() === "index" && toldOf() === piChat, `after a pi reply it runs memhole index for that chat (${piRan.join() || "nothing ran"}, ${toldOf()})`);
 ok(piStatuses.at(-1)?.text === "<warning:mem: indexing>", `pi footer shows themed indexing status (${piStatuses.at(-1)?.text})`);
 writeFileSync(piSweep.done, reqTok);
 for (let i = 0; i < 20 && !/^<success:mem \u2713 \d{2}:\d{2}>$/.test(piStatuses.at(-1)?.text ?? ""); i++) {
@@ -359,6 +361,8 @@ ok(cRan.join() === "compacted" && cOut.injectSteps?.[0]?.systemMessage?.systemMe
 appendFileSync(cLog, JSON.stringify({ step_index: 2, type: "PLANNER_RESPONSE", content: "ok" }) + "\n");
 const cAgain = cHook();
 ok(!cAgain.injectSteps && (await ran()).length === 0, `later model calls add nothing for the same compaction (${JSON.stringify(cAgain)})`);
+spawnSync(process.execPath, ["hook.mjs", "stop"], { cwd: agyDir, input: "{}", env: { ...hookEnv, PLUGIN_DATA: cData, ANTIGRAVITY_CONVERSATION_ID: cId } });
+ok((await ran()).join() === "index" && toldOf() === cLog, `when agy stops, memhole is told to read that chat's log (${toldOf()})`);
 mkdirSync(join(agyData, "sealed"), { recursive: true }); writeFileSync(join(agyData, "sealed", agyId), "x");
 const sealedOut = JSON.parse(agyHook("turn"));
 ok(sealedOut.terminationBehavior === "terminate" && /forgotten and sealed/.test(sealedOut.injectSteps?.[0]?.errorMessage?.userMessage ?? ""), "a sealed chat ends the turn before the model is called");

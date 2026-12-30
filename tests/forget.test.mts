@@ -29,6 +29,7 @@ delete process.env.MEMHOLE_CLAUDE_PID;
 const { runIngest } = await import("../core/ingest.ts");
 const { getConfig } = await import("../core/config.ts");
 const { openReadBackend, searchTool } = await import("../core/tools.ts");
+const { shownMessages } = await import("../core/whole-turns.mjs");
 const { forgetThisChat, pendingCodes, previewThisChat, settlePending } = await import("../core/forget.ts");
 const { resolvePending } = await import("../core/forget-sweep.ts");
 const { forgottenSessions } = await import("../core/forget-list.mjs");
@@ -56,7 +57,7 @@ await runIngest({ log: () => {} });
 const be = openReadBackend();
 const hits = async (mode = {}) => {
   const r = await searchTool(be, { query: "walrus", k: 20, rerank: false, depth: "normal" }, mode, fakeEncoder);
-  return Array.isArray(r) ? r.map((h) => h.text).join("\n") : JSON.stringify(r);
+  return Array.isArray(r) ? shownMessages(r).map((h) => h.text).join("\n") : JSON.stringify(r);
 };
 ok((await hits()).includes("forgotten chat"), "before the mark the chat is found");
 

@@ -15,6 +15,8 @@ try {
     sync: async (cli) => cli.verb === "serve" || cli.verb === "add-user"
       ? (await import("../server/cli.ts")).runServerCommand(cli)
       : (await import("../integrations/sync/commands.ts")).runSyncCommand(cli),
+    backup: async (cli) => (await import("../integrations/backup/commands.ts")).runBackupCommand(cli),
+    restore: async (cli) => (await import("../integrations/backup/restore.ts")).runRestoreCommand(cli),
   });
   if (code !== null) process.exit(code);
 } catch (e) {

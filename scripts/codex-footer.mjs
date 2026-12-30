@@ -1,4 +1,4 @@
-import {createInterface} from 'node:readline';
+import {linesOf} from '../core/lines.mjs';
 import {footer, gap, palette} from './footer.mjs';
 
 const uri='ui://memhole/footer';
@@ -53,7 +53,7 @@ function answer(method,params){
  throw {code:-32602,message:'Invalid parameters'};
 }
 
-for await(const line of createInterface({input:process.stdin})){
+for await(const line of linesOf(process.stdin)){
  const reply={jsonrpc:'2.0',id:null};
  try{
   const request=JSON.parse(line);

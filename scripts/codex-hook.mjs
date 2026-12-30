@@ -6,8 +6,8 @@ import { spawnSync } from 'node:child_process';
 import { startDetachedNode, entryArgs, ENTRY_ROOT } from '../core/entries.mjs';
 import { envValue, readUserConfigOrNull } from '../core/user-config.mjs';
 import { recordCodexClose, canJournal, codexContextHome, isContextInput, writeCodexContext, isMemTool } from '../core/codex-context.mjs';
-import { requestSweep } from '../core/sweep-queue.mjs';
-import { wholeTurns } from '../core/whole-turns.mjs';
+import { catchUpDue, requestSweep } from '../core/sweep-queue.mjs';
+import { bestFirst } from '../core/whole-turns.mjs';
 import { askedCount } from '../core/names.mjs';
 import { readHookInput } from '../core/hook-input.mjs';
 import {verifiedRuntime} from '../core/runtime.mjs';
@@ -22,13 +22,12 @@ export const journalPath = (id, home = codexContextHome()) => join(home,'codex-c
 export function hitIds(result) {
   try {
     if (typeof result === 'string') return hitIds(JSON.parse(result));
-    if (Array.isArray(result)) return result.flatMap(r => r?.type === 'text' ? hitIds(r.text) : Number.isSafeInteger(r?.id) ? [r.id] : []);
     if (result?.content) return hitIds(result.content);
-    if (result?.whole && Array.isArray(result.conversations)) return hitIds(wholeTurns(result.conversations));
-    return hitIds(result?.results ?? result?.opened ?? []);
+    if (Array.isArray(result) && result.some(r => r?.type === 'text')) return result.flatMap(r => hitIds(r.text));
+    return (result?.opened ?? bestFirst(result)).map(r => r.id);
   } catch { return []; }
 }
-function sweep(runtime, deadline) {
+function sweep(runtime, deadline, chat) {
   if (process.env.MEMORY_CODEX_HOOK_TEST === '1') return;
   return requestSweep(undefined,()=>{
     const app=runtime();
@@ -36,7 +35,7 @@ function sweep(runtime, deadline) {
     const timeoutMs=Math.min(2000,deadline-Date.now()-250);
     if(timeoutMs<=0)return;
     startDetachedNode(app?[join(app,'dist/sweep-queue.mjs')]:entryArgs('sweep-queue'),app??ENTRY_ROOT,{timeoutMs});
-  });
+  },chat);
 }
 const indexWorker = runtime => runtime ? [join(runtime,'dist/codex-hook-index.mjs')] :
   !packaged && existsSync(join(root,'node_modules/tsx')) ? entryArgs('codex-hook-index') : null;
@@ -81,7 +80,8 @@ export function handleHook(hook, { deadline: suppliedDeadline } = {}) {
   const serverOn = !!config && !['off','false','0','no'].includes(String(envValue('MEMHOLE_SERVER') ?? config.server ?? 'on').toLowerCase());
   let checked;
   const runtime=()=>packaged && (serverOn || closing) ? (checked??={app:verifiedRuntime(root)}).app : null;
-  const sweepRequest = (closing || (serverOn && ['UserPromptSubmit','Stop','SessionEnd'].includes(event))) ? sweep(runtime,deadline) : undefined;
+  const asks = closing || hook.transcript_path || catchUpDue();
+  const sweepRequest = asks && (closing || (serverOn && ['UserPromptSubmit','Stop','SessionEnd'].includes(event))) ? sweep(runtime,deadline,closing || event === 'SessionEnd' ? undefined : hook.transcript_path) : undefined;
   if (!forgotten) {
     try { writeCodexContext(hook, undefined, { renameTimeoutMs: Math.max(0, Math.min(500, deadline - Date.now() - 500)) }); }
     catch {  }

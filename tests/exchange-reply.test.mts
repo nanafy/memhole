@@ -1,0 +1,197 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { fakeEmbed, fakeEncoder } from "./fixture/fake-encoder.mjs";
+
+const root = mkdtempSync(join(tmpdir(), "ms-reply-"));
+writeFileSync(join(root, "config.json"), "{}");
+process.env.MEMHOLE_HOME = root;
+process.env.MEMHOLE_CONFIG = join(root, "config.json");
+process.env.MEMHOLE_DB = join(root, "index.db");
+const { makeBackend } = await import("../core/backend.ts");
+const { searchTool } = await import("../core/tools.ts");
+const { fittedReply, leanReply } = await import("../core/lean-reply.ts");
+const { renderSearch } = await import("../core/cli.ts");
+const { handedIds } = await import("../core/trail.ts");
+const { IN_CALL } = await import("../core/markers.mjs");
+const { bestFirst, shownMessages } = await import("../core/whole-turns.mjs");
+const { parseHits } = await import("../core/compact-list.mjs");
+const { hitIds } = await import("../scripts/codex-hook.mjs");
+
+let failed = 0;
+const ok = (cond: boolean, msg: string) => { console.log(`${cond ? "ok  " : "FAIL"}  ${msg}`); if (!cond) failed++; };
+const be = makeBackend(), db = (be as any).db;
+let made = 0;
+const say = (chat: string, ts: string, role: string | null, text: string, over = {}, machine: string | null = null) => {
+  be.writeRows([{ source: "transcript", project: "p", session_id: chat, role, ts: `${ts}:00.000Z`, path: `/c/${chat}.jsonl`, text, hash: `h${++made}`, kind: "conversation" as const, agent: "claude", tool: null, ...over }], [[text]], [Array.from(fakeEmbed(text))], { machine });
+  return db.prepare("SELECT MAX(id) FROM docs").pluck().get() as number;
+};
+const filler = (n: number) => Array.from({ length: 12 }, (_, i) => `Paragraph ${n} ${i} covers budget${i} planning meeting${n} notes schedule${i}.`).join(" ");
+const ask = async (query: string, args = {}) => await searchTool(be, { query, ...args }, {}, fakeEncoder) as any;
+
+const asked = say("pump", "2026-10-01T10:00", "user", "Which seal does the harbour pump need?");
+const steps = ["I look at the drawing.", "The pump is a KSB.", "The shop in Graz has some.", "Shipping takes a week.", "Two other shops are closed."].map((t, i) => say("pump", `2026-10-01T10:0${i + 1}`, "assistant", t));
+const long = say("pump", "2026-10-01T10:07", "assistant", `${filler(1)} The harbour pump needs the 40 mm seal from core/seals.ts. ${filler(2)}`);
+const ended = say("pump", "2026-10-01T10:08", "assistant", "Ordered, it comes on Friday.");
+const later = say("pump", "2026-10-03T09:00", "user", "The harbour pump seal arrived."), thanks = say("pump", "2026-10-03T09:01", "assistant", "Then the pump can run again.");
+const other = say("agy", "2026-10-02T09:00", "user", "A harbour pump seal costs nine euros.", { agent: "antigravity", project: "q" });
+for (let i = 0; i < 30; i++) say(`talk${i}`, "2026-09-01T10:00", "user", `Chat number ${i} is about lunch and the weather${i}.`);
+const query = "harbour pump seal";
+ok(Array.isArray(await ask(query, { depth: "normal" })) && "id" in (await ask(query, { depth: "normal" }))[0], "until the sentences are there a hit is one message");
+const wholeText = async (q: string, args = {}) => (await ask(q, { depth: "whole", ...args })).results.map((m: any) => m.id).join();
+const early1 = await wholeText("Shipping takes a week", { k: 1 }), windowed = await wholeText("Shipping takes a week", { k: 1, since: "2026-10-01T10:02:00.000Z" });
+const [askedThere, saidHere] = [say("roam", "2026-10-04T10:00", "user", "Where is the anvil?", { project: "elsewhere" }), say("roam", "2026-10-04T10:01", "assistant", "The anvil stands behind the forge.")];
+ok(await wholeText("anvil stands behind the forge", { k: 1 }) === `${askedThere},${saidHere}` && await wholeText("anvil stands behind the forge", { k: 1, project: "p" }) === `${saidHere}`, "nor does a search of one project bring what was asked in another");
+ok(early1 === `${asked},${steps[3]}` && windowed === `${steps[3]}`, `and a whole reply comes with what was asked before it, unless the search leaves that out (${early1}; ${windowed})`);
+await be.fillSentences(async (t: string[]) => t.map((x) => Array.from(fakeEmbed(x))), Infinity, () => {});
+
+const deep = await ask(query), chat = deep.results.find((h: any) => h.session === "pump"), [one, two] = chat.exchanges;
+ok(deep.results.filter((h: any) => h.session === "pump").length === 1 && chat.exchanges.length === 2 && one.ts < two.ts, "then it is one chat, with its exchanges in the order they were said");
+ok(one.turns[0][0] === asked && one.turns[0][1] === "user" && one.turns.at(-1)[0] === ended && one.turns.some((t: any) => t[0] === long), "an exchange opens with what was asked, holds the message nearest the question and closes with how it ended");
+ok(one.turns.every((t: any, i: number) => !i || t[0] > one.turns[i - 1][0]) && one.turns.find((t: any) => t[0] === long)[2].includes("needs the 40 mm seal") && one.identifiers === undefined, "its messages stand in the order they were said, the long one with the sentence that answers");
+const named = async (args = {}) => (await ask("harbour pump seal shop Graz drawing", args)).since_top, [known, fresh] = [await named(), await named({ k: 1 })];
+ok(known.from === "2026-10-01T10:03:00.000Z" && known.results[0].id === later && known.results[0].ts === "2026-10-03T09:00:00.000Z" && known.results.every((h: any) => h.in_results) && fresh.results[0].exchanges[0].turns[0][0] === later && fresh.results.every((h: any) => h.exchanges.every((x: any) => !("place" in x))),
+  "a deep search names what came after its best exchange, newest first, in full when the reply has not shown it, and with no place in the ranking");
+const places = deep.results.flatMap((h: any) => h.exchanges.map((x: any) => x.place));
+ok([...places].sort((a, b) => a - b).join() === places.map((_: number, i: number) => i + 1).join() && deep.results[0].exchanges.some((x: any) => x.place === 1), `each exchange says its place among all of them (${places})`);
+const normal = await ask(query, { depth: "normal", k: 1 });
+ok(Array.isArray(normal) && normal.length === 1 && normal[0].exchanges.length === 1 && (await ask(query, { depth: "normal" })).length > 1, "k counts exchanges, and a normal search answers with a bare list");
+const wholeIds = async (q: string, args = {}) => { const r = await ask(q, { depth: "whole", since: "2026-10-01", until: "2026-10-04", ...args }); return r.results.map((m: any) => m.id).join(); };
+const recommend = "which harbour pump seal did you recommend";
+ok(await wholeIds(query, { k: 1 }) === `${later},${thanks}`, "whole messages of one exchange are what was said and the reply nearest the question");
+for (const [n, day] of ["2026-10-02T13:00", "2026-10-02T14:00"].entries()) for (const role of ["user", "assistant"]) say(`anchor${n}`, day, role, `The anchor chain weighs ${n + 40} kilos. ${`The ${role} goes on about it. `.repeat(270)}`);
+await be.fillSentences(async (t: string[]) => t.map((x) => Array.from(fakeEmbed(x))), Infinity, () => {});
+const roles = async (q: string) => (await ask(q, { depth: "whole", k: 2 })).results.map((m: any) => m.role).join();
+const kilos = "anchor chain weighs how many kilos";
+ok(await roles(`my ${kilos}`) === "user,user" && await roles(`the ${kilos}`) === "user,assistant" && await roles(`remind me, my ${kilos}`) === "user,user" && await roles(`I forgot, so remind me: the ${kilos}`) === "user,assistant", "where the room is short, a question about the person gets what they said, and any other gets the reply too");
+for (let i = 0; i < 60; i++) { say(`lamp${i}`, `2026-08-01T10:${10 + (i % 50)}`, "user", `The lantern at door ${i} burns oil and hangs on a hook that the smith made for it.`); say(`lamp${i}`, `2026-08-01T11:${10 + (i % 50)}`, "assistant", `The lantern burns oil. ${`Its smith goes on about hook ${i}. `.repeat(80)}`); }
+await be.fillSentences(async (t: string[]) => t.map((x) => Array.from(fakeEmbed(x))), Infinity, () => {});
+const lamps = (await ask("which lantern burns oil", { depth: "whole" })).results, lampsSaid = lamps.filter((m: any) => m.role === "user").length;
+ok(lampsSaid >= 40 && lamps.length - lampsSaid >= 3, `long replies leave a third of the room to the short messages of the person (${lampsSaid}, beside ${lamps.length - lampsSaid} replies)`);
+for (let i = 0; i < 40; i++) say(`quarry${i}`, `2025-09-03T10:${10 + i}`, "user", `The quarry behind hill ${i} sells slate, as the mason told me when I came by with the cart.`);
+say("quarry-best", "2025-09-04T10:00", "user", "Which quarry sells slate?"); const longest = say("quarry-best", "2025-09-04T10:01", "assistant", `Which quarry sells slate? This quarry sells slate. ${"It is told at length. ".repeat(740)}`);
+await be.fillSentences(async (t: string[]) => t.map((x) => Array.from(fakeEmbed(x))), Infinity, () => {});
+const quarry = (await ask("which quarry sells slate", { depth: "whole", since: "2025-09-03", until: "2025-09-05" })).results;
+ok(quarry.some((m: any) => m.id === longest) && quarry.length > 10, `the best reply comes however long it is, and what the person said gets the rest (${quarry.length - 1})`);
+for (let i = 0; i < 45; i++) say(`kiln${i}`, `2025-11-03T10:${10 + i}`, "user", `The kiln at gate ${i} fires bricks. ${"It is told at length. ".repeat(40)}`);
+say("kiln-best", "2025-11-04T10:00", "user", "Which kiln fires bricks?"); const nearest = say("kiln-best", "2025-11-04T10:01", "assistant", "Which kiln fires bricks? This kiln fires bricks.");
+say("kiln-long", "2025-11-05T10:00", "user", "Which kiln fires bricks at night?"); const second = say("kiln-long", "2025-11-05T10:01", "assistant", `Which kiln fires bricks at night? This kiln fires bricks. ${"It is told at length. ".repeat(740)}`); await be.fillSentences(async (t: string[]) => t.map((x) => Array.from(fakeEmbed(x))), Infinity, () => {});
+const kiln = await ask("which kiln fires bricks", { depth: "whole", since: "2025-11-03", until: "2025-11-06" }), kilnAlone = await ask("which kiln fires bricks", { depth: "whole", since: "2025-11-04", until: "2025-11-06" });
+ok(kiln.results.some((m: any) => m.id === nearest) && !kiln.results.some((m: any) => m.id === second) && kilnAlone.results.some((m: any) => m.id === second), "any other reply too long for its share waits, and comes when nothing of the person's needs the room");
+ok(kiln.omitted.length === 12 && kiln.omitted[0] === second, `one that found no room is named by its rank, before the lesser messages (${kiln.omitted.indexOf(second)})`);
+for (let i = 0; i < 3; i++) { say(`kiln-less${i}`, "2025-11-08T10:00", "user", `Is kiln ${i} old?`); say(`kiln-less${i}`, "2025-11-08T10:01", "assistant", `It is an old kiln. ${"It is told at length. ".repeat(180)}`); } await be.fillSentences(async (t: string[]) => t.map((x) => Array.from(fakeEmbed(x))), Infinity, () => {});
+const fewSaid = (await ask("which kiln fires bricks", { depth: "whole", since: "2025-11-04", until: "2025-11-09" })).results.map((m: any) => m.id);
+ok(fewSaid.includes(nearest) && fewSaid.includes(second), "a long reply is held back by no more than the person's messages need, so lesser replies do not take its place");
+for (let i = 0; i < 60; i++) { say(`kite${i}`, `2025-07-03T10:${10 + (i % 50)}`, "user", `Kite ${i} flies high.`, { project: `shore${i}` }); say(`kite${i}`, `2025-07-03T11:${10 + (i % 50)}`, "assistant", `A kite flies high. ${`Wind ${i} is told of at length. `.repeat(24)}`, { project: `shore${i}` }); } await be.fillSentences(async (t: string[]) => t.map((x) => Array.from(fakeEmbed(x))), Infinity, () => {});
+const kites = (await ask("which kite flies high", { depth: "whole", since: "2025-07-03", until: "2025-07-04" })).results.filter((m: any) => m.role === "user").length;
+ok(kites >= 45, `short messages count with all that a reply writes around them (${kites} of 60)`);
+for (let i = 0; i < 30; i++) { const by = { path: `/c/x/subagents/agent-f${i}.jsonl` }; say(`forge${i}`, `2025-10-03T10:${10 + i}`, "user", `Which forge needs coal? ${"Look at each of them well. ".repeat(60)}`, by); say(`forge${i}`, `2025-10-03T11:${10 + i}`, "assistant", "The forge needs coal.", by); say(`smith${i}`, `2025-10-04T10:${10 + i}`, "user", `The forge at door ${i} needs coal, and ${"the smith knows it well, ".repeat(10)}as I said.`); } await be.fillSentences(async (t: string[]) => t.map((x) => Array.from(fakeEmbed(x))), Infinity, () => {});
+const forge = (await ask("which forge needs coal", { depth: "whole", since: "2025-10-03", until: "2025-10-05" })).results, smiths = forge.filter((m: any) => m.path.startsWith("/c/smith")).length;
+ok(smiths >= 15, `the prompts that agents wrote take none of the person's share (${smiths} of theirs, ${forge.filter((m: any) => m.path.startsWith("/c/x/")).length} messages of agents)`);
+const tips = [say("backup", "2026-10-02T11:00", "user", "How do I keep my backups safe?"), ...["For the backups I recommend a second disk.", "I recommend backups in the cloud too.", "And I recommend a test of the backups each month.", "Good luck."].map((t, i) => say("backup", `2026-10-02T11:0${i + 1}`, "assistant", t))]; await be.fillSentences(async (t: string[]) => t.map((x) => Array.from(fakeEmbed(x))), Infinity, () => {});
+ok(await wholeIds("what did you recommend for backups", { k: 1 }) === tips.slice(0, 4).join(), "an answer that the agent spread over several messages comes back with all of them");
+const helper = { path: "/c/x/subagents/agent-b2.jsonl" }; say("helper", "2026-10-02T12:00", "user", "Order the pump parts.", helper); say("helper", "2026-10-02T12:01", "assistant", "Shall I take the blue harbour pump seal?", helper); const refused = say("helper", "2026-10-02T12:02", "user", "Take the green harbour pump seal.", { ...helper, tool: IN_CALL }); await be.fillSentences(async (t: string[]) => t.map((x) => Array.from(fakeEmbed(x))), Infinity, () => {});
+ok((await wholeIds(query)).split(",").includes(`${refused}`), "what the person said to a subagent counts as said");
+ok((await ask(recommend, { depth: "whole" })).results.find((m: any) => m.id === long).text.endsWith(filler(2)), "uncut");
+const room = (place: number, r: any[]) => { const x = r.flatMap((h) => h.exchanges)[place]; return x.turns.reduce((n: number, t: any) => n + t[2].length, 0); };
+for (let i = 0; i < 12; i++) say(`many${i}`, `2026-11-${10 + i}T10:00`, "assistant", `${filler(20 + i)} The walrus count was ${i}. ${filler(40 + i)}`);
+await be.fillSentences(async (t: string[]) => t.map((x) => Array.from(fakeEmbed(x))), Infinity, () => {});
+const many = (await ask("walrus count")).results;
+ok(room(0, many) > 2 * room(9, many) && room(9, many) > 0, `the first exchange gets the most room (${room(0, many)}, then ${room(9, many)} characters for the tenth)`);
+const mill = [say("mill", "2026-10-02T15:00", "user", "Which bearing does the windmill take?"), ...Array.from({ length: 30 }, (_, i) => say("mill", `2026-10-02T15:${i + 10}`, "assistant", `Step ${i} looks at drawer${i} of the cabinet.`)), say("mill", "2026-10-02T15:50", "assistant", `${[100, 101, 102, 103, 104, 105, 106, 107].map(filler).join(" ")} The windmill takes the 60 mm bearing. ${[108, 109].map(filler).join(" ")}`), say("mill", "2026-10-02T15:51", "assistant", "It is ordered.")];
+await be.fillSentences(async (t: string[]) => t.map((x) => Array.from(fakeEmbed(x))), Infinity, () => {});
+const bearing = (await ask("which bearing does the windmill take")).results[0].exchanges[0], part = bearing.turns.find((t: any) => t[0] === mill[31])?.[2] ?? "", all = bearing.turns.reduce((n: number, t: any) => n + t[2].length, 0);
+ok(bearing.turns[0][0] === mill[0] && bearing.turns.at(-1)[0] === mill[32] && bearing.turns.length > 5 && bearing.turns.length < 18, `a long exchange leaves out steps in between (${bearing.turns.length} of ${mill.length} messages)`);
+ok(part.includes("takes the 60 mm bearing") && part.length > 2000 && all < 6500, `and its longest message shows the sentences nearest the question (${part.length} of ${all} characters)`);
+ok((await ask(query, { sort: "recent" })).results.every((h: any) => typeof h.id === "number"), "a search ordered by time still lists messages");
+
+be.setSyncMeta("sync_machines", JSON.stringify({ "m-laptop": "laptop" }));
+const note = "The boiler room key hangs behind the blue door.", copy = { source: "memory", session_id: null, agent: "notes", hash: "same" };
+const theirs = say("n1", "2026-10-05T10:00", null, note, { ...copy, path: "/laptop/key.md" }, "m-laptop"), mine = say("n2", "2026-10-05T10:00", null, note, { ...copy, path: "/here/key.md" });
+await be.fillSentences(async (t: string[]) => t.map((x) => Array.from(fakeEmbed(x))), Infinity, () => {});
+const keys = shownMessages(await ask("boiler room key")).map((m: any) => m.id);
+ok(keys.includes(mine) && !keys.includes(theirs), "one note held by two machines is one hit, this machine's own");
+
+const opened = say("trek", "2026-10-10T23:58", "user", "Shall the tricycle be green?"), first = say("trek", "2026-10-10T23:59", "assistant", "The tricycle is green for now."), turned = say("trek", "2026-10-20T00:03", "assistant", "The tricycle is blue now, not green.");
+const between = say("shop", "2026-10-15T10:00", "user", "The green tricycle ships on Monday."); await be.fillSentences(async (t: string[]) => t.map((x) => Array.from(fakeEmbed(x))), Infinity, () => {});
+const tricycle = await ask("green tricycle ships Monday", { k: 1, until: "2026-11-01" }), trek = (await ask("tricycle green")).results.find((h: any) => h.session === "trek").exchanges[0];
+ok(trek.ts.startsWith("2026-10-10") && trek.turns.map((t: any) => `${t[0]} ${t[3]?.slice(0, 10) ?? ""}`).join() === `${opened} ,${first} ,${turned} 2026-10-20` && shownMessages([{ exchanges: [trek] }]).at(-1).ts.startsWith("2026-10-20"), "a message of a later day has its own time, and the others have none");
+ok(tricycle.results[0].exchanges[0].turns[0][0] === between && tricycle.since_top.results.some((h: any) => h.exchanges?.[0].turns.at(-1)[0] === turned), "an exchange that began before the best one and ended after it counts as later");
+say("disk", "2026-08-01T10:00", "user", "The backup folder is on drive G."); say("disk", "2026-08-20T10:00", "assistant", "All of the photos were sorted too."); const nas = say("nas", "2026-08-10T10:00", "user", "The backup folder is on the NAS."); await be.fillSentences(async (t: string[]) => t.map((x) => Array.from(fakeEmbed(x))), Infinity, () => {});
+const backup = await ask("backup folder on drive G", { k: 1 });
+ok(backup.since_top.from === "2026-08-01T10:00:00.000Z" && shownMessages(backup.since_top.results).map((m: any) => m.id).join() === `${nas}`, "what came later counts from the best message, also while its own exchange went on, whose end is no change");
+const early = { ...fakeEncoder, embedQuery: async (q: string) => { await null; say("pump", "2026-09-20T10:00", "user", "Good morning."); return fakeEmbed(q); } }, raced = await searchTool(be, { query: "harbour pump seal shop Graz drawing", k: 2 }, {}, early as any) as any, above = new Set(shownMessages(raced.results).map((m: any) => m.id));
+ok(raced.since_top.results.some((h: any) => h.in_results) && raced.since_top.results.every((h: any) => h.in_results ? above.has(h.id) : shownMessages([h]).every((m: any) => !above.has(m.id))), "a message stored meanwhile makes no exchange of the results come back as new");
+const path = join(root, "trace.jsonl"); process.env.MEMHOLE_TRACE = path; const traced = await ask(query, { k: 2, depth: "normal" }); delete process.env.MEMHOLE_TRACE;
+ok(JSON.parse(readFileSync(path, "utf8")).ids.join() === shownMessages(traced).map((m: any) => m.id).join(), "the trace holds the messages of the reply");
+
+const wire = JSON.parse(leanReply(deep)), shown = shownMessages(deep).map((m: any) => m.id);
+ok(!JSON.stringify(wire).includes(".jsonl") && wire.results.every((h: any) => typeof h.chat === "number" && !("session" in h)) && !/:\d\d\.000Z/.test(JSON.stringify(wire.results)), "the reply an agent gets numbers its chats and drops paths and seconds");
+ok(shown.length > 4 && handedIds("memory_search", deep).sort().join() === [...new Set([...shown, ...shownMessages(deep.since_top.results.filter((h: any) => h.exchanges)).map((m: any) => m.id)])].sort().join(), "the trail a forget follows holds every message of it");
+ok(hitIds({ content: [{ type: "text", text: JSON.stringify(wire) }] }).join() === bestFirst(deep).map((m: any) => m.id).join() && shown.length > bestFirst(deep).length, "Codex's hook keeps one message of each exchange, best first");
+ok(hitIds({ content: [{ type: "text", text: leanReply(traced) }] }).join() === bestFirst(traced).map((m: any) => m.id).join() && traced.length > 0, "and those of a normal search");
+const listed = parseHits(JSON.stringify(wire)), order = deep.results.flatMap((h: any) => h.exchanges).sort((a: any, b: any) => a.place - b.place);
+ok(listed.length === order.length && listed.every((h: any, i: number) => order[i].turns.some((t: any) => t[0] === h.id) && h.role && h.ts), "after a compaction each exchange stands with one message, in the order of their places");
+ok(bestFirst(deep)[0].project === deep.results[0].project && parseHits(JSON.stringify([{ id: 5, role: "user", ts: "2026-10-01", text: "x" }]))[0].id === 5, "with its project, and a hit that is one message stands as it is");
+const print = renderSearch(query, deep);
+ok(print.includes(`id ${long} · assistant`) && print.includes("chat(s)"), "the command prints the messages with their ids");
+const whole = leanReply(deep).length, small = fittedReply(deep, Math.round(whole * 0.8));
+ok(small.length <= whole * 0.8 && JSON.parse(small).results.length === deep.results.length, `a reply over the limit is cut in its texts and loses no chat (${small.length} characters)`);
+
+const sweep = async () => { await be.fillSentences(async (t: string[]) => t.map((x) => Array.from(fakeEmbed(x))), Infinity, () => {}); };
+const chore = "Please clean the workshop list up, sort it by the date of the last delivery, drop every line of last winter, and tell me at the end which of the tools on it we still have to give back to the neighbours.";
+say("list", "2026-10-06T10:00", "user", chore); const short = say("list", "2026-10-06T10:01", "assistant", "The mast winch gear is 40 mm."); say("list", "2026-10-06T10:02", "assistant", `${chore.replace("Please clean", "I did clean")} That was all, see you.`); await sweep();
+const winch = await ask("mast winch gear");
+ok(bestFirst(winch)[0].id === short && winch.results[0].exchanges[0].match === short, "a list with one message for each exchange takes the one that matched, also when others are longer");
+ok(parseHits(leanReply(winch))[0].id === short && deep.results.flatMap((h: any) => h.exchanges).some((x: any) => x.match === undefined), "from the reply an agent got as well, which names it only then");
+
+const blind = (name: string) => ({ ...fakeEncoder, embedQuery: async (q: string) => fakeEmbed(q.replace(name, "")) });
+for (let i = 0; i < 30; i++) say(`shop${i}`, "2026-09-02T10:00", "user", `We talked about the order and the invoice of customer${i} today.`);
+say("order", "2026-10-07T10:00", "user", "Let us go through the order again.");
+const orders = Array.from({ length: 20 }, (_, i) => say("order", `2026-10-07T10:${i + 10}`, "assistant", i === 9 ? "Filed under V80691311 by the clerk this morning." : `The order has a line for item${i} and another for part${i}.`)); await sweep();
+const filed = await searchTool(be, { query: "what is the order V80691311" }, {}, blind("V80691311")) as any;
+ok(shownMessages(filed).some((m: any) => m.id === orders[9]), "the message with the very name asked for is shown, though others are nearer by meaning");
+const tools = ["search", "zoom", "about", "timeline", "refresh", "config", "forget", "private", "setup", "stats", "repeats"], sibling = [...tools, ...tools, ...tools].map((t, i) => `The memory_${t} call takes option number${i} here.`);
+const listing = say("tools", "2026-10-08T10:00", "user", [...sibling.slice(0, 20), "The memory_rerank call takes option number99 here.", ...sibling.slice(20)].join(" ")); await sweep();
+const asksName = await searchTool(be, { query: "memory_rerank" }, {}, { ...fakeEncoder, embedQuery: async () => fakeEmbed("memory call option takes here") } as any) as any;
+ok(shownMessages(asksName).find((m: any) => m.id === listing).text.includes("memory_rerank"), "a long message shows the sentence with the very name asked for among others like it");
+
+const shelf = say("parcels", "2026-01-01T10:00", "user", "The postman leaves parcels on a tray by door D.");
+for (let i = 0; i < 60; i++) say(`post${i}`, "2025-12-10T10:00", "user", `The postman leaves parcels on a tray by door D, number${i}.`);
+const moved = say("shed", "2026-06-10T10:00", "user", "By the way, the postman leaves parcels in the shed now, as someone took the tray away last week."); await sweep();
+const post = await ask("postman leaves parcels tray door D");
+ok(post.results[0].exchanges[0].turns[0][0] === shelf && shownMessages(post.since_top.results).some((m: any) => m.id === moved), "a change that came after the best match is named, however many older chats repeat the match");
+
+const [there, back] = [say("move", "2026-10-15T10:00", "user", "The kayak rack is by the wall.", { project: "laptop-shop", path: "/laptop/move.jsonl" }, "m-laptop"), say("move", "2026-10-16T10:00", "user", "The kayak rack is by the door.")]; await sweep();
+const kayak = (await ask("kayak rack")).results.filter((h: any) => h.session === "move");
+ok(kayak.map((h: any) => `${h.project} ${h.machine ?? "here"} ${h.exchanges.map((x: any) => x.turns[0][0])}`).sort().join() === `laptop-shop laptop ${there},p here ${back}`, "is a hit for each, with its own project and machine");
+
+const boat = [filler(200), filler(201), `The ferry leaves the pier at noon sharp. ${filler(202)}`, filler(203)];
+be.writeRows([{ source: "transcript", project: "p", session_id: "pier", role: "assistant", ts: "2026-10-17T10:00:00.000Z", path: "/c/pier.jsonl", text: boat.join("\n\n"), hash: "pier", kind: "conversation" as const, agent: "claude", tool: null }], [boat], boat.map((_, i) => Array.from(fakeEmbed(i === 2 ? "vaporetto timetable" : `nothing${i}`))));
+ok(shownMessages(await ask("vaporetto timetable")).some((m: any) => m.text.includes("leaves the pier at noon")), "a message that waits for the next sweep shows the passage that matched");
+await sweep();
+
+const undated = ["The zither is out of tune.", "Is the zither fixed?", "Where is the zither?"].map((t) => { const id = say("zither", "2026-10-09T10:00", "user", t); db.prepare("UPDATE docs SET ts = NULL WHERE id = ?").run(id); return id; }); await sweep();
+ok((await ask("where is the zither")).results.find((h: any) => h.session === "zither").exchanges.map((x: any) => x.turns[0][0]).join() === undated.join(), "exchanges with no date stand in the order they were stored");
+
+const trip = (i: number) => `My cousin number${i} took the early train to Lisbon with two suitcases, a guitar and the small dog, and forgot the tickets for the boat on the kitchen table again, so I had to drive there and bring them.`;
+for (let i = 0; i < 12; i++) { say(`trip${i}`, "2026-10-11T10:00", "user", trip(i)); say(`trip${i}`, "2026-10-11T10:01", "assistant", `${filler(60 + i)} The early train to Lisbon is a good one. ${filler(80 + i)}`); } await sweep();
+const low = (r: any) => r.results.filter((h: any) => h.session.startsWith("trip")).flatMap((h: any) => h.exchanges).filter((x: any) => x.place > 7), [own, theirsToo] = [await ask("which cousin of mine took the early train to Lisbon"), await ask("cousin took the early train to Lisbon")];
+ok(low(own).length > 2 && low(own).every((x: any) => x.turns.length === 1 && /^My cousin .* bring them\.$/.test(x.turns[0][2])), "a question about the person shows what they said in full, down the list too, and leaves out the reply");
+ok(low(theirsToo).length > 2 && low(theirsToo).every((x: any) => x.turns.length === 2), "any other question shows how the exchange ended");
+say("sax", "2026-10-14T08:00", "user", "Sort the shelf, please."); const asides = ["My saxophone has a dent.", "I bought my saxophone in Linz.", "I play my saxophone on Mondays."].map((t, i) => say("sax", `2026-10-14T08:1${i}`, "user", t, { tool: IN_CALL })); await sweep();
+const sax = (await ask("where did I buy my saxophone and when do I play my saxophone")).results.find((h: any) => h.session === "sax").exchanges[0];
+ok(asides.every((id) => sax.turns.some((t: any) => t[0] === id)), "three short asides of the best exchange all come back");
+const sister = [say("violin", "2026-10-12T10:00", "user", "I left my violin at the music school in Graz."), say("violin", "2026-10-12T10:01", "assistant", "Noted."), say("violin2", "2026-10-13T10:00", "user", "My violin is with my sister now, not at the music school."), say("violin2", "2026-10-13T10:01", "assistant", "Good to know.")]; await sweep();
+const violin = await ask("where did I leave my violin at the music school in Graz"), inReply = new Set(shownMessages(violin.results).map((m: any) => m.id)), pointed = violin.since_top.results.filter((h: any) => h.in_results).map((h: any) => h.id);
+ok(pointed.includes(sister[2]) && pointed.every((id: number) => inReply.has(id)), "what is said to stand in the results stands there");
+for (let i = 0; i < 8; i++) say(`mug${i}`, "2026-10-14T09:00", "user", `My favourite mug colour is my secret${i}.`);
+say("agent", "2026-10-14T10:00", "user", "Find the favourite mug colour of the person in the notes.", { path: "/c/x/subagents/agent-a1.jsonl" }); const teal = say("agent", "2026-10-14T10:01", "assistant", "The favourite mug colour is teal, my notes say.", { path: "/c/x/subagents/agent-a1.jsonl" }); await sweep();
+ok(shownMessages(await ask("what is my favourite mug colour")).some((m: any) => m.id === teal), "a prompt that an agent wrote is no word of the person's, so it does not take the place of the reply");
+const count = (r: any) => r.results.flatMap((h: any) => h.exchanges).length;
+ok(count(own) === 30 && count(theirsToo) === 20 && count(await ask("which cousin of mine took the early train to Lisbon", { k: 4 })) === 4, "and has room for more exchanges, unless the caller names a number");
+
+be.close();
+rmSync(root, { recursive: true, force: true });
+console.log(failed === 0 ? "\nALL GREEN" : `\n${failed} FAILED`);
+process.exit(failed === 0 ? 0 : 1);

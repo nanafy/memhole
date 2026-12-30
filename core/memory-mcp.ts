@@ -9,6 +9,7 @@ import { OFFER_KINDS } from "./repeat-answer.ts";
 import { MARKER_TOOL } from "./visibility.ts";
 import { GPU_ABOVE, GPU_MODES, MAX_KEEP_DAYS, getConfig, readIndexSettings } from "./config.ts";
 import { selection } from "./forget-selection.ts";
+import { withKept } from "./backup-days.ts";
 import { FORGET_TOOL, forgetThisChat, previewThisChat } from "./forget.ts";
 import { callingChat } from "./trail.ts";
 import { setupTool } from "./setup.ts";
@@ -105,21 +106,22 @@ server.addTool({
   name: "memory_search",
   annotations: READ_ONLY,
   description:
-    "Hybrid search (sentence embeddings + BM25) over Claude Code, Codex, pi, opencode, Antigravity and Hermes chats, hand-written notes/folders, and recovered history.jsonl prompts.\n" +
-    "PICK THE RIGHT TOOL FIRST: use memory_timeline (3-" + ANGLES_MAX + " short queries, or numeric `chat`) for history, decisions, reversals, worries, or where work stands; use memory_about (`identifier` + `project`) for a file, `file.ts:123`, ticket, or PR; use memory_search here for one fact, exact wording, or broad candidate gathering. Snippets are cut — pass `id` or `ids` (up to " + ZOOM_MAX + ") to memory_zoom to read key hits in full instead of guessing from snippets.\n" +
-    "RETURNS: hits with source (memory|transcript|history|tool|document), agent (claude|codex|pi|opencode|antigravity|hermes|notes), project, role, text (a long message's sentences nearest the query), `chat` (hits with one number share a chat) or a note's `path`, and `identifiers` the text does not show (pass to memory_about). Shared fields sit once in `same_for_every_hit` (each `path` follows its `folder`). Deep relevance searches also return `since_top` (later turns on the topic, newest first) — read hits and `since_top` in date order to see what changed; newest is not automatically true. Set sort='recent'|'oldest' to order one search's hits by time. Codex workspace context comes from hooks/session metadata; if unavailable, bind with memory_setup workspacePath.\n\n" +
+    "Search by meaning and by word over Claude Code, Codex, pi, opencode, Antigravity and Hermes chats, hand-written notes/folders, and recovered history.jsonl prompts.\n" +
+    "PICK THE RIGHT TOOL FIRST: use memory_timeline (3-" + ANGLES_MAX + " short queries, or numeric `chat`) for history, decisions, reversals, worries, or where work stands; use memory_about (`identifier` + `project`) for a file, `file.ts:123`, ticket, or PR; use memory_search here for one fact, exact wording, or broad candidate gathering. Texts are cut — pass `id` or `ids` (up to " + ZOOM_MAX + ") to memory_zoom to read key messages in full instead of guessing from a cut one.\n" +
+    "ASK THE WHOLE QUESTION, as the person would say it, with I and my for what is theirs: 'which seal did we order for the harbour pump?', 'where did I leave my violin?'. A plain question found 47% of the right messages where the keywords agents wrote for it found 35%.\n" +
     "SEPARATE LANES (never mixed into normal search):\n" +
     "  source='tool' — verbatim file reads, command output and app results. Search chats first, read handles, then branch into source='tool' (enabled via config.json index.tools / memory_setup).\n" +
-    "  source='document' — PDF text in notes folders (datasheets, papers, manuals). Also search here when a question names a part, paper or manual.\n\n" +
-    "NOT HARNESS BOILERPLATE: harness-injected text (skill bodies, slash-command blocks, task notifications, command stdout) is excluded from retrieval. Do NOT search memory to read what a skill says (open the skill file), and do NOT treat a product-doc snippet as user speech or conclude a tool/setting does not exist from silence. Use memory_stats for the searchable-vs-archived split.\n\n" +
-    "DRIVING THIS WELL — keep queries short (one angle each), set `project` when the question belongs to one project, and do not stop after one search:\n" +
+    "  source='document' — PDF text in notes folders (datasheets, papers, manuals). Also search here when a question names a part, paper or manual.\n" +
+    "NOT HARNESS BOILERPLATE: harness-injected text (skill bodies, slash-command blocks, task notifications, command stdout) is excluded. Do NOT search memory to read what a skill says (open the skill file), and do NOT treat a product-doc snippet as user speech or conclude a tool/setting does not exist from silence.\n\n" +
+    "RETURNS: one hit a chat, best first, with source (memory|transcript|history), agent (claude|codex|pi|opencode|antigravity|hermes|notes), project, `chat` (its number) or a note's `path`, and its `exchanges` in the order they were said. An exchange is what the person typed and all that followed until they typed again, and `place` is its rank among all of them. Its `turns` are [id, role, text]: what was asked, the messages nearest your question, each cut to its nearest parts, and how it ended (left out when you ask about the person). `match` names the nearest one when it is not the longest. One said on another day than `ts` ends with its own time. `identifiers` are names those texts do not show (pass to memory_about). Shared fields sit once in `same_for_every_hit` (each `path` follows its `folder`). Deep relevance searches also return `since_top` (later exchanges on the topic, newest first) — read all of it in date order to see what changed; newest is not automatically true. With sort='recent'|'oldest', and in the separate lanes, a hit is one message: id, role, ts, text. Codex workspace context comes from hooks/session metadata; if unavailable, bind with memory_setup workspacePath.\n\n" +
+    "DRIVING THIS WELL — one question a search, set `project` when it belongs to one project, and do not stop after one search:\n" +
     "  (1) On-topic hits that don't answer mean the evidence uses different words. Reformulate toward what the answer would SAY ('hotel for Miami trip' -> hotel preferences; 'projects I led' -> each project's real content).\n" +
     "  (2) 'How many / list all X' needs several searches: reformulate per sub-thread, memory_zoom a hub hit for its session cluster, and call memory_timeline with several queries for buried mentions until fresh searches add nothing new.\n" +
     "  (3) Separate retrieval from judgment: gather every candidate broadly first, judge membership only AFTER all candidates are in hand (measured 0/4 judging during search vs 4/4 judging after).\n" +
-    "  (4) To weigh hits across searches, run with rerank:false and pass kept ids to memory_rerank with the real question (also set rerank:false for code). For exact dates, totals or past advice, use depth:'whole' and check with memory_rerank.",
+    "  (4) To weigh messages from several searches, pass the ids you kept to memory_rerank with the real question. For exact dates, totals or past advice, use depth:'whole' and check with memory_rerank.",
   parameters: z.object({
-    query: z.string().describe("What to recall — natural language question or keywords."),
-    k: z.number().int().min(1).max(K_MAX).optional().describe("How many results (the deepResults setting, 30 unless changed; the normalResults setting, 8 unless changed, at depth 'normal')."),
+    query: z.string().describe("The question in full, as the person would ask it. Keywords work too, and find less."),
+    k: z.number().int().min(1).max(K_MAX).optional().describe("How many exchanges (the deepResults setting, 20 unless changed; the normalResults setting, 8 unless changed, at depth 'normal'; half as many again when you ask about the person). Ordered by time, how many messages (30 at depth deep)."),
     source: z.enum(SOURCES).optional().describe(
       "Filter by where the row came from. 'memory' = hand-written notes. 'transcript' = full " +
       "conversations. 'history' = the user's PROMPTS ONLY, recovered from history.jsonl for days " +
@@ -150,17 +152,16 @@ server.addTool({
       "carries its event time, a memory note its file's last-modified time.",
     ),
     rerank: z.boolean().optional().describe(
-      "Cross-encoder rerank of the final results. Default TRUE — best for PROSE (chats, notes, docs). " +
-      "Set FALSE when searching CODE: the reranker is prose-tuned (jina-tiny) and DEMOTES the correct " +
-      "code file (measured 0.60->1.00 on a code corpus with it off). Retrieval is identical either " +
-      "way; this only changes final ordering.",
+      "Only for source='tool' and source='document': a small model rereads the first hits, which helps with prose. Set FALSE " +
+      "when searching CODE, because it is prose-tuned and DEMOTES the correct code file (measured 0.60->1.00 on a code corpus with " +
+      "it off). A search of the chats and notes needs no such model.",
     ),
     depth: z.enum(["normal", "deep", "whole"]).optional().describe(
       "Use 'whole' for questions about exact dates, totals or past advice. It searches transcripts once, then returns " +
-      "complete messages with nearby user turns in time order. Each conversation has turns [id, role, text]. " +
-      "Omit sort and source. By default, 32 ranked matches plus user messages found by meaning " +
-      "compete for space. Set k to use only k ranked matches before adding nearby context. " +
-      "Use memory_zoom on an omitted id. Before answering a day count, conflicting total or personalized recommendation, " +
+      "complete messages in time order, from the exchanges nearest the question: what was said to the agent and the nearest replies, or " +
+      "mostly the person's own words when you ask about them. Each conversation has turns [id, role, text]. " +
+      "Omit sort and source. The 120 nearest exchanges compete for the space, or the k nearest. " +
+      "`omitted` names the best of what did not fit, for memory_zoom. Before answering a day count, conflicting total or personalized recommendation, " +
       "use memory_rerank with check, the original question and the relevant message ids. " +
       "'deep' is the DEFAULT, because most real questions need more than one search — 'how many / " +
       "list all X', a preference/indirect question, or anything whose evidence is scattered across " +
@@ -181,7 +182,7 @@ server.addTool({
     "One dated line per turn, oldest first: how a topic went over time, in one call. Start here, before memory_search, " +
     "when the question is about history: what was decided, tried, dropped or reversed, where the work stands, what " +
     "the user wanted or worried about, every time something came up, or a short prompt such as 'check memory', " +
-    "'where were we' or 'are we drifting'. memory_search shows about 20 hits with a longer snippet each and leaves out most of " +
+    "'where were we' or 'are we drifting'. memory_search shows about 20 exchanges with longer texts and leaves out most of " +
     "the turns in between; this shows up to " + LINES_MAX + " turns as single lines.\n\n" +
     "Two ways to call it:\n" +
     "  `queries`: 3 to " + ANGLES_MAX + " short queries, each a DIFFERENT angle. Use the user's own words, the names of the parts, " +
@@ -261,8 +262,7 @@ server.addTool({
   annotations: READ_ONLY,
   description:
     "Rank hits gathered from SEVERAL memory_search calls against ONE question, with the precise model, " +
-    "in one pass. Do the wide work cheaply first: run memory_search with rerank:false for each angle " +
-    "(meaning and keyword only, faster), keep the ids worth weighing, then pass them here with the real " +
+    "in one pass. Do the wide work first: run memory_search for each angle, keep the ids worth weighing, then pass them here with the real " +
     "question. Each hit is scored on its passage closest to the question, and the best come back first " +
     "with the fields of a search hit plus `rank`. Ids from memory_search, memory_zoom or memory_about all " +
     "work; repeats are dropped, and `not_found` counts ids the index does not show you. Up to " + MAX_POOLED + " ids. " +
@@ -408,11 +408,12 @@ server.addTool({
       const { openBackend } = await import("./tool-run.ts");
       if (!args.parts) return listParts(openBackend, opts, args.about, args.minutes);
       const open = args.preview ? openBackend : (await import("./backend.ts")).makeBackend;
-      return forgetParts(open, opts, args.parts, !!args.preview);
+      return withKept(await forgetParts(open, opts, args.parts, !!args.preview), dbPath);
     }
-    if (!args.preview) return forgetThisChat(projectsDir);
+    const { onHold } = await import("./restore-hold.ts");
+    if (!args.preview) return withKept(forgetThisChat(projectsDir, undefined, onHold(dbPath)), dbPath);
     const { openBackend } = await import("./tool-run.ts");
-    return previewThisChat(openBackend(), projectsDir, dirname(dbPath), readIndexSettings().redactSecrets);
+    return previewThisChat(openBackend(), projectsDir, dirname(dbPath), readIndexSettings().redactSecrets, undefined, onHold(dbPath));
   },
 });
 

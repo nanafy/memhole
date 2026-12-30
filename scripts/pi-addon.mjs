@@ -14,14 +14,15 @@ const sealed = (id) => {
 
 const USE_FIRST = useFirstText({ whenAvailable: true });
 
-function index() {
+function index(chat) {
   let ok = true;
+  const env = { ...process.env, MEMHOLE_INDEX_CHAT: chat || "" };
   try {
     if (process.platform === "win32") {
-      const r = spawnSync('start "" /b memhole index', { shell: true, stdio: "ignore", windowsHide: true, timeout: 5000 });
+      const r = spawnSync('start "" /b memhole index', { shell: true, stdio: "ignore", windowsHide: true, timeout: 5000, env });
       ok = !r.error && r.status === 0;
     } else {
-      const c = spawn("memhole", ["index"], { detached: true, stdio: "ignore" });
+      const c = spawn("memhole", ["index"], { detached: true, stdio: "ignore", env });
       c.on("error", () => { ok = false; });
       c.unref();
     }
@@ -97,8 +98,8 @@ export default function (pi) {
     });
   });
 
-  pi.on("agent_settled", () => {
-    index();
+  pi.on("agent_settled", (_event, ctx) => {
+    index(ctx?.sessionManager?.getSessionFile?.());
     watcher?.burst();
   });
 

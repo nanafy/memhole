@@ -16,9 +16,19 @@ export function renameRetrying(from, to, maxWaitMs = Infinity) {
   }
 }
 
-export async function renameRetryingAsync(from, to) {
+/**
+ * @template T
+ * @param {() => T | Promise<T>} run
+ * @param {(ms: number) => Promise<unknown>} [pause]
+ * @returns {Promise<T>}
+ */
+export async function retryHeld(run, pause = (ms) => new Promise((r) => setTimeout(r, ms))) {
   for (let i = 0; ; i++) {
-    try { renameSync(from, to); return; }
-    catch (e) { if (i >= TRIES || !held(e)) throw e; await new Promise((r) => setTimeout(r, 50 * (i + 1))); }
+    try { return await run(); }
+    catch (e) { if (i >= TRIES || !held(e)) throw e; await pause(50 * (i + 1)); }
   }
+}
+
+export async function renameRetryingAsync(from, to) {
+  return retryHeld(() => renameSync(from, to));
 }

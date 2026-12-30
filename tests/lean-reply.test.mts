@@ -1,5 +1,6 @@
 import { hitIds } from "../scripts/codex-hook.mjs";
 import { parseHits } from "../core/compact-list.mjs";
+import { bestFirst } from "../core/whole-turns.mjs";
 import { REPLY_MAX, fittedReply, leanReply } from "../core/lean-reply.ts";
 
 let failed = 0;
@@ -60,9 +61,13 @@ check("an error passes through", err.error === "no project matches");
 
 const turns = [hit(1, "a", { chat: 1 }), hit(2, "a", { chat: 1 }), hit(3, "b", { chat: 2 })];
 const wire = leanReply({ whole: true, results: turns });
-check("Codex keeps whole ids from MCP content", hitIds({ content: [{ type: "text", text: wire }] }).join() === "1,2,3");
+check("Codex keeps whole ids from MCP content, newest first", hitIds({ content: [{ type: "text", text: wire }] }).join() === "3,2,1");
+check("Codex keeps the ids of a zoom that opened several", hitIds({ content: [{ type: "text", text: JSON.stringify({ opened: [{ id: 7, turns: [{ id: 7, role: "user", ts: null, text: "x" }] }, { id: 9, turns: [{ id: 9, role: "user", ts: null, text: "y" }] }], not_found: [], left_out: [] }) }] }).join() === "7,9");
+const tie = [{ source: "transcript", agent: "claude", project: "p", path: "/c", session: "s", exchanges: [{ place: 1, ts: null, turns: [[47, "user", "a".repeat(900)], [48, "assistant", "b".repeat(950)]] }] }];
+check("a cut that makes texts equally long still names the nearest message", bestFirst(JSON.parse(leanReply(tie)))[0].id === 48 && bestFirst(JSON.parse(fittedReply(tie, 700)))[0].id === 48);
 check("whole results group equal times only within a chat", JSON.parse(wire).conversations.length === 2);
 check("compaction restores ids, dates, speakers and exact messages", JSON.stringify(parseHits(wire)) ===
-  JSON.stringify(turns.map(({ id, role, text }) => ({ id, role, text, ts: "2026-10-01T00:00Z" }))));
+  JSON.stringify(turns.map(({ id, role, text }) => ({ id, role, text, ts: "2026-10-01T00:00Z" })).reverse()));
+check("a reply with chats and single messages gives both, best first", bestFirst([{ exchanges: [{ place: 2, ts: null, turns: [[21, "user", "x"]] }] }, hit(9, "b"), { exchanges: [{ place: 1, ts: null, turns: [[11, "user", "y"]] }] }]).map((m: { id: number }) => m.id).join() === "11,21,9");
 
 if (failed) { console.error(`${failed} failed`); process.exit(1); }

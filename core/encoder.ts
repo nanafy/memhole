@@ -38,8 +38,9 @@ export interface Encoder {
 }
 
 const SEARCH_FAST = settingFlag("searchFast");
-const SESSION_OPTS = { enableCpuMemArena: SEARCH_FAST, enableMemPattern: SEARCH_FAST };
-const RERANK_OPTS = { enableCpuMemArena: true, enableMemPattern: true };
+const SLEEPING = { extra: { session: { intra_op: { allow_spinning: "0" }, inter_op: { allow_spinning: "0" } } } };
+const SESSION_OPTS = { enableCpuMemArena: SEARCH_FAST, enableMemPattern: SEARCH_FAST, ...SLEEPING };
+const RERANK_OPTS = { enableCpuMemArena: true, enableMemPattern: true, ...SLEEPING };
 const DOC_BATCH = 16;
 
 type Tokenizer = Awaited<ReturnType<typeof AutoTokenizer.from_pretrained>>;

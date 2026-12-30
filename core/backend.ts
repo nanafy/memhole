@@ -1,11 +1,18 @@
+import { win32 } from "node:path";
 import { randomUUID } from "node:crypto";
 import { EMBED_DIM, FIRST_INDEX, openDb, hasAgentShape, type Database_ } from "./db.ts";
+import { chatKey, isHelperFile, mainFile } from "./chat-key.ts";
 import { getConfig } from "./config.ts";
+import { IN_CALL } from "./markers.mjs";
 import { denseKnnFast, windowClauses } from "./dense-fast.ts";
+import { rankExchanges } from "./exchanges.ts";
 import { ALL_LANES, CONVERSATION_LANE, isLaneSource, laneOf, type LaneSource } from "./lanes.ts";
-import { bestSentences, fillSentences, sentenceKnn, sentencesReady } from "./sentences.ts";
+import { bestSentences, docsOf, fillSentences, sentenceKnn, sentencesReady } from "./sentences.ts";
 import { startedBy, startedChats } from "./started.mjs";
+import { respaceKeywords, spaced } from "./unspaced.ts";
 import { syncScope, syncs, type SyncScope } from "./sync-rows.ts";
+import type { Gate, SearchGate } from "./visibility.ts";
+import { valuesOf, folderFilter, visibleProjects, type folderRule } from "./index-values.mjs";
 import { MIRROR_SOURCES as MIRROR } from "./names.mjs";
 import type { Row } from "./readers/types.ts";
 
@@ -13,8 +20,7 @@ export type Filters = {
   source?: string; projectKeys?: string[]; agent?: string;
   excludeProjects?: string[];
   since?: string; until?: string;
-  gate?: (ids: number[]) => Set<number>;
-  byPassage?: boolean;
+  gate?: Pick<SearchGate, "visible" | "hidden" | "folders">;
 };
 export type DocMeta = { id: number; hash: string; project: string; session_id: string | null; ts: string | null };
 export type MarkerRow = { session_id: string | null; path: string; ts: string | null; text: string };
@@ -24,6 +30,7 @@ export type ZoomRow = { id: number; session_id: string | null; role: string | nu
 export type TurnRow = { id: number; role: string | null; ts: string | null; text: string };
 export type IndexRow = { id: number; ts: string | null; source: string; text: string };
 export type WriteRow = {
+  folder?: Row["folder"];
   source: string; project: string; session_id: string | null; role: string | null;
   ts: string | null; path: string; text: string; hash: string; kind: string; agent: string;
   tool?: string | null;
@@ -44,11 +51,6 @@ export type PulledChange =
 export type TypedRow = { id: number; ts: string; chat: string; text: string; cid: number; hash: string };
 export type Passage = { text: string; vec: Float32Array | null };
 
-const HELPER_FILE = /\/subagents\/(?:.*\/)?agent-[^/]*\.jsonl$/;
-export const isHelperFile = (path: string) => HELPER_FILE.test(path);
-export const mainFile = (path: string) => path.replace(HELPER_FILE, ".jsonl");
-export const chatKey = (path: string, session: string | null | undefined): string =>
-  JSON.stringify([session ? path.slice(path.lastIndexOf("/") + 1).replace(/\.zst$/, "") : path, session]);
 export const typedChatKey = (path: string, session: string): string => {
   const top = startedChats().get(session)?.by ?? session;
   return top !== session || startedBy(top).length ? top : chatKey(mainFile(path), session);
@@ -56,6 +58,8 @@ export const typedChatKey = (path: string, session: string): string => {
 
 const OWN_USER = `kind = 'conversation' AND role = 'user' AND path NOT LIKE '%/subagents/%agent-%.jsonl'
   AND text NOT LIKE '<%' AND text NOT LIKE '[%' AND text NOT LIKE 'Caveat%' AND text NOT LIKE 'This session is being continued%'`;
+
+export { chatKey, isHelperFile, mainFile };
 
 export type Counts = {
   total: number; searchable: number; chunks: number;
@@ -73,9 +77,9 @@ export type PurgeWhy = "replace" | "rm" | "local";
 export type Backend = SqliteBackend;
 
 const LAST_ID = "last_doc_id";
-const INSERT_DOC = `INSERT INTO docs(id,source,project,session_id,role,ts,path,hash,text,kind,agent,tool,key,machine)
+const INSERT_DOC = `INSERT INTO docs(id,source,project,session_id,role,ts,path,hash,text,kind,agent,tool,key,machine,folder)
   VALUES (1 + max(IFNULL((SELECT max(id) FROM docs), 0), IFNULL((SELECT CAST(value AS INTEGER) FROM meta WHERE key = '${LAST_ID}'), 0)),
-    @source,@project,@session_id,@role,@ts,@path,@hash,@text,@kind,@agent,@tool,@key,@machine)`;
+    @source,@project,@session_id,@role,@ts,@path,@hash,@text,@kind,@agent,@tool,@key,@machine,@folder)`;
 
 export class SqliteBackend {
   constructor(private db: Database_) {}
@@ -95,7 +99,9 @@ export class SqliteBackend {
     if (f.agent && hasAgentShape(this.db)) { clauses.push("agent = ?"); args.push(f.agent); }
     const window = windowClauses(f);
     clauses.push(...window.clauses); args.push(...window.args);
-    return { clauses, args };
+    const conditions = clauses.map((c) => "d." + c);
+    if (f.gate?.folders) { conditions.push(f.gate.folders.sql); args.push(...f.gate.folders.args); }
+    return { clauses: conditions, args };
   }
 
   private legacyAgentMiss(f: Filters): boolean {
@@ -110,16 +116,22 @@ export class SqliteBackend {
   }
 
   hasSentences(f: Filters = {}): boolean {
-    return !f.byPassage && !isLaneSource(f.source) && sentencesReady(this.db);
+    return !isLaneSource(f.source) && sentencesReady(this.db);
   }
 
   sentenceKnn(qvec: Float32Array, k: number, f: Filters): number[] {
     return sentenceKnn(this.db, qvec, k, f);
   }
 
+  rankExchanges(...args: Parameters<typeof rankExchanges> extends [unknown, ...infer R] ? R : never): ReturnType<typeof rankExchanges> {
+    return rankExchanges(this.db, ...args);
+  }
+
   bestSentences(...args: Parameters<typeof bestSentences> extends [unknown, ...infer R] ? R : never): ReturnType<typeof bestSentences> {
     return bestSentences(this.db, ...args);
   }
+
+  respaceKeywords(log: (s: string) => void): number { return respaceKeywords(this.db, log); }
 
   fillSentences(...args: Parameters<typeof fillSentences> extends [unknown, ...infer R] ? R : never): Promise<number> {
     return fillSentences(this.db, ...args);
@@ -135,7 +147,7 @@ export class SqliteBackend {
     const { fts } = laneTables(f);
     const stmt = clauses.length
       ? `SELECT ${fts}.rowid AS cid FROM ${fts} JOIN chunks c ON c.id = ${fts}.rowid JOIN docs d ON d.id = c.doc_id
-            WHERE ${fts} MATCH ? AND ${clauses.map((w) => `d.${w}`).join(" AND ")}
+            WHERE ${fts} MATCH ? AND ${clauses.join(" AND ")}
             ORDER BY bm25(${fts}) LIMIT ?`
       : `SELECT ${fts}.rowid AS cid FROM ${fts} WHERE ${fts} MATCH ? ORDER BY bm25(${fts}) LIMIT ?`;
     try {
@@ -153,7 +165,7 @@ export class SqliteBackend {
         catch {  }
       }
     }
-    const phrase = `"${words.join(" ")}"`, out = new Set<number>();
+    const run = words.join(" "), phrase = [...new Set([spaced(run), run])].map((p) => `"${p}"`).join(" OR "), out = new Set<number>();
     for (const q of this.phraseQueries) for (const id of q.all(phrase) as number[]) out.add(id);
     return [...out];
   }
@@ -198,6 +210,26 @@ export class SqliteBackend {
     return this.hasMachine ? "machine" : "NULL AS machine";
   }
 
+  private hasKey?: boolean;
+  private byChat?: string;
+  private twins(column: "id" | "hash", values: Iterable<number | string>): number[] {
+    const named = JSON.stringify([...values]);
+    this.hasKey ??= (this.db.prepare("PRAGMA table_info(docs)").all() as { name: string }[]).some((c) => c.name === "key");
+    if (!this.hasKey || named === "[]") return [];
+    this.byChat ??= this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='index' AND name='docs_session'").get() ? "INDEXED BY docs_session" : "";
+    return this.db.prepare(`WITH a AS MATERIALIZED (SELECT id, session_id, path, key, tool FROM docs WHERE ${column} IN (SELECT value FROM json_each(?)) AND key IS NOT NULL)
+      SELECT b.id FROM (SELECT DISTINCT session_id FROM a) s CROSS JOIN docs b ${this.byChat} ON b.session_id IS s.session_id
+      CROSS JOIN a ON a.session_id IS b.session_id AND a.key = b.key AND a.id <> b.id AND (b.session_id IS NOT NULL OR a.path = b.path) AND (a.tool = '${IN_CALL}' OR b.tool = '${IN_CALL}')`).pluck().all(named) as number[];
+  }
+
+  withTwins(ids: number[]): number[] {
+    return [...new Set([...ids, ...this.twins("id", ids)])];
+  }
+
+  twinsOfHashes(hashes: Iterable<string>): Set<number> {
+    return new Set(this.twins("hash", hashes));
+  }
+
   docHashes(ids: number[]): Map<number, string> {
     if (!ids.length) return new Map();
     const rows = this.db
@@ -222,18 +254,27 @@ export class SqliteBackend {
     }
   }
 
-  docMeta(ids: number[]): DocMeta[] {
+  docMeta(ids: number[], folders?: Gate["folders"]): DocMeta[] {
     const out: DocMeta[] = [];
     for (let i = 0; i < ids.length; i += 900) {
       const part = ids.slice(i, i + 900);
-      out.push(...(this.db.prepare(`SELECT id, hash, project, session_id, ts FROM docs WHERE id IN (${part.map(() => "?").join(",")})`).all(...part) as DocMeta[]));
+      const rows = this.db.prepare(`SELECT id, hash, project, session_id, ts${folders ? ", " + folders.column : ""} FROM docs WHERE id IN (${part.map(() => "?").join(",")})`).all(...part) as (DocMeta & { folder?: number | null })[];
+      out.push(...(folders ? rows.filter((r) => folders.admits(r.project, r.folder)) : rows));
     }
     return out;
   }
 
+  docsOf(sessions: Parameters<typeof docsOf>[1]): number[] {
+    return docsOf(this.db, sessions);
+  }
+
+  docsWithHash(hashes: Iterable<string>): number[] {
+    const ids = this.db.prepare("SELECT id FROM docs WHERE hash = ?").pluck();
+    return [...hashes].flatMap((h) => ids.all(h) as number[]);
+  }
+
   markerRows(suffix: string): MarkerRow[] {
-    const names = (this.db.prepare("SELECT DISTINCT tool FROM docs WHERE tool IS NOT NULL").all() as { tool: string }[])
-      .map((r) => r.tool).filter((t) => t.endsWith(suffix));
+    const names = valuesOf(this.db, "tool").filter((t) => t.endsWith(suffix));
     if (!names.length) return [];
     return this.db
       .prepare(`SELECT session_id, path, ts, text FROM docs WHERE tool IN (${names.map(() => "?").join(",")}) ORDER BY ts, id`)
@@ -242,7 +283,7 @@ export class SqliteBackend {
 
   lastUserTs(path: string, session: string, ts: string): string | null {
     const last = (where: string, ...keys: string[]) => (this.db
-      .prepare(`SELECT max(ts) AS ts FROM docs WHERE ${where} AND role = 'user' AND kind = 'conversation' AND ts <= ?`)
+      .prepare(`SELECT max(ts) AS ts FROM docs WHERE ${where} AND role = 'user' AND kind = 'conversation' AND tool IS NULL AND ts <= ?`)
       .get(...keys, ts) as { ts: string | null }).ts;
     return last("path = ? AND session_id = ?", path, session) ?? last("session_id = ?", session);
   }
@@ -251,13 +292,12 @@ export class SqliteBackend {
     return (this.db.prepare("SELECT max(id) AS m FROM docs").get() as { m: number | null }).m ?? 0;
   }
 
-  typed(excludeProjects: string[]): TypedRow[] {
-    const ex = excludeProjects.length ? `WHERE u.project NOT IN (${excludeProjects.map(() => "?").join(",")})` : "";
+  typed(folders?: Gate["folders"]): TypedRow[] {
     const started = startedChats();
     return (this.db.prepare(`
-      WITH u AS (SELECT id, ts, COALESCE(session_id, path) AS chat, project, text, hash FROM docs WHERE ${OWN_USER} AND ts IS NOT NULL)
+      WITH u AS (SELECT id, ts, COALESCE(session_id, path) AS chat, project, text, hash FROM docs d WHERE ${OWN_USER} AND ts IS NOT NULL${folders ? " AND " + folders.sql : ""})
       SELECT u.id, u.ts, u.chat, u.text, u.hash, MIN(c.id) AS cid FROM u JOIN chunks c ON c.doc_id = u.id
-      ${ex} GROUP BY u.id ORDER BY u.id`).all(...excludeProjects) as TypedRow[]).filter((r) => !started.has(r.chat));
+      GROUP BY u.id ORDER BY u.id`).all(...(folders?.args ?? [])) as TypedRow[]).filter((r) => !started.has(r.chat));
   }
 
   passageVectors(cids: number[]): Float32Array {
@@ -294,6 +334,16 @@ export class SqliteBackend {
       .all(sessionId, withTools ? 1 : 0) as { id: number; ts: string; path: string }[];
     const own = chatKey(path, sessionId);
     return rows.filter((r) => chatKey(r.path, sessionId) === own).map(({ id, ts }) => ({ id, ts }));
+  }
+
+  askedBefore(reply: DocRow, f: Filters): number[] {
+    const session = this.docMeta([reply.id])[0]?.session_id, chat = chatKey(reply.path, session), { clauses, args } = this.filterClause(f);
+    const said = this.db.prepare("SELECT id, path FROM docs WHERE session_id = ? AND role = 'user' AND kind = 'conversation' AND (ts, id) < (?, ?) ORDER BY ts DESC, id DESC");
+    for (const r of said.iterate(session, reply.ts, reply.id) as Iterable<{ id: number; path: string }>) if (chatKey(r.path, session) === chat) {
+      const left = this.db.prepare(`SELECT 1 FROM docs d WHERE ${["d.id = ?", ...clauses].join(" AND ")}`).get(r.id, ...args);
+      return left && (!f.gate || f.gate.visible([r.id]).has(r.id)) ? [r.id] : [];
+    }
+    return [];
   }
 
   sessionTurns(sessionId: string): { id: number; ts: string }[] {
@@ -354,15 +404,15 @@ export class SqliteBackend {
     return this.db.prepare("SELECT id, role, ts, text FROM docs WHERE id = ?").get(id) as TurnRow | undefined;
   }
 
-  indexDiscussion(keys: string[], like: string, limit: number, snippet: number): { total: number; rows: IndexRow[] } {
+  indexDiscussion(keys: string[], like: string, limit: number, snippet: number, folders?: Gate["folders"]): { total: number; rows: IndexRow[] } {
     const ph = keys.map(() => "?").join(",");
     const rows = this.db
       .prepare(
-        `SELECT id, ts, source, substr(text, 1, ${snippet}) AS text, COUNT(*) OVER () AS total FROM docs
-          WHERE project IN (${ph}) AND kind = 'conversation' AND source <> 'document' AND text LIKE ? ESCAPE '\\'
+        `SELECT id, ts, source, substr(text, 1, ${snippet}) AS text, COUNT(*) OVER () AS total FROM docs d
+          WHERE project IN (${ph})${folders ? " AND " + folders.sql : ""} AND +kind = 'conversation' AND source <> 'document' AND text LIKE ? ESCAPE '\\'
           ORDER BY ts IS NULL, ts ASC LIMIT ?`,
       )
-      .all(...keys, like, limit) as (IndexRow & { total: number })[];
+      .all(...keys, ...(folders?.args ?? []), like, limit) as (IndexRow & { total: number })[];
     return { total: rows[0]?.total ?? 0, rows: rows.map(({ total, ...r }) => r) };
   }
 
@@ -382,8 +432,22 @@ export class SqliteBackend {
     return this.db.prepare("SELECT 1 FROM meta WHERE key = 'sync_machine'").get() !== undefined;
   }
 
+  private folderIds() {
+    const ids = new Map<string, number>();
+    const get = this.db.prepare("SELECT id FROM folders WHERE project=? AND paths=?").pluck();
+    const add = this.db.prepare("INSERT INTO folders(project,paths) VALUES (?,?)");
+    return (project: string, folder: Row["folder"]) => {
+      if (!folder) return null;
+      const paths = [...new Set((Array.isArray(folder) ? folder : [folder]).filter((p) => typeof p === "string" && win32.isAbsolute(p)))];
+      if (folder.length && !paths.length) return null;
+      const value = JSON.stringify(paths), key = project + "\n" + value;
+      if (!ids.has(key)) ids.set(key, Number(get.get(project, value) ?? add.run(project, value).lastInsertRowid));
+      return ids.get(key)!;
+    };
+  }
+
   writeRows(rows: WriteRow[], perRowChunks: string[][], vecs: number[][], opts: { queue?: boolean; machine?: string | null } = {}): void {
-    const insDoc = this.db.prepare(INSERT_DOC);
+    const insDoc = this.db.prepare(INSERT_DOC), folderId = this.folderIds();
     const insOut = this.db.prepare("INSERT OR IGNORE INTO sync_out(op, hash) VALUES ('put', ?)");
     const gone = this.db.prepare("SELECT 1 FROM forgotten WHERE session = ?").pluck();
     this.db.transaction(() => {
@@ -396,16 +460,37 @@ export class SqliteBackend {
       const scope = opts.queue && this.syncOn() ? syncScope() : null;
       const add = this.chunkInserter(kept.flatMap((k) => k.vecs));
       for (const { row: r, chunks } of kept) {
-        add(insDoc.run({ ...r, tool: r.tool ?? null, key: r.key ?? null, machine: opts.machine ?? null }).lastInsertRowid, r, chunks);
+        add(insDoc.run({ ...r, folder: opts.machine ? null : folderId(r.project, r.folder), tool: r.tool ?? null, key: r.key ?? null, machine: opts.machine ?? null }).lastInsertRowid, r, chunks);
         if (scope && syncs(r, scope)) insOut.run(r.hash);
       }
     }).immediate();
   }
 
-  fillKeys(pairs: [hash: string, key: string][]): void {
-    if (!pairs.length) return;
-    const set = this.db.prepare("UPDATE docs SET key = ? WHERE hash = ? AND key IS NULL");
-    this.db.transaction(() => { for (const [hash, key] of pairs) set.run(key, hash); })();
+  publishFolderFills(): void {
+    this.db.exec("UPDATE OR REPLACE meta SET key='place_revision' WHERE key='places_filled'");
+  }
+
+  private placesChanged(): void { this.setSyncMeta("place_revision", randomUUID()); }
+
+  fillKeys(rows: Row[]): void {
+    if (!rows.length) return;
+    const folderId = this.folderIds();
+    const missing = this.db.prepare(`SELECT id, project, folder FROM docs WHERE hash=@hash AND machine IS NULL AND +session_id IS @session_id
+      AND (coalesce(session_id, '?') <> '?' OR path = @path)
+      AND ((key IS NULL AND @key IS NOT NULL) OR (folder IS NULL AND @hasFolder))`);
+    const set = this.db.prepare("UPDATE docs SET key=coalesce(key,?), folder=coalesce(folder,?) WHERE id=?");
+    this.db.transaction(() => {
+      let changed = false;
+      for (const r of rows) {
+        const key = r.key ?? null;
+        for (const m of missing.all({ hash: r.hash, path: r.path, session_id: r.session_id, key, hasFolder: +!!r.folder }) as { id: number; project: string; folder: number | null }[]) {
+          const place = m.folder ?? folderId(m.project, r.folder);
+          if (place || key) set.run(key, place, m.id);
+          if (place && !m.folder) changed = true;
+        }
+      }
+      if (changed) this.db.prepare("INSERT OR IGNORE INTO meta(key,value) VALUES ('places_filled',?)").run(randomUUID());
+    }).immediate();
   }
 
   purgeTombed(): number {
@@ -499,13 +584,13 @@ export class SqliteBackend {
       for (const ctext of texts) {
         const cid = insChunk.run(BigInt(docId), ctext).lastInsertRowid as number | bigint;
         ins.vec.run(BigInt(cid), new Float32Array(vecs[k++]), owner.project, owner.source, owner.agent);
-        ins.fts.run(BigInt(cid), ctext);
+        ins.fts.run(BigInt(cid), spaced(ctext));
       }
     };
   }
 
   memRowsByPath(path: string, agent: string): { id: number | bigint; hash: string; ts: string | null }[] {
-    return this.db.prepare(`SELECT id, hash, ts FROM docs WHERE source IN ${MIRROR_SOURCES} AND path=? AND agent=? AND machine IS NULL`).all(path, agent) as { id: number | bigint; hash: string; ts: string | null }[];
+    return this.db.prepare(`SELECT id, hash, ts FROM docs WHERE source IN ${MIRROR_SOURCES} AND path=? AND +agent=? AND machine IS NULL`).all(path, agent) as { id: number | bigint; hash: string; ts: string | null }[];
   }
 
   setDocTs(id: number | bigint, ts: string): void {
@@ -525,16 +610,20 @@ export class SqliteBackend {
     return new Map(rows.map((r) => [r.path, r.mark]));
   }
 
-  saveFileMarks(marks: Map<string, string>): void {
-    const ins = this.db.prepare("INSERT INTO file_marks(path, mark) VALUES (?, ?)");
+  saveFileMarks(marks: Map<string, string>, keep = false): void {
+    const ins = this.db.prepare("INSERT OR REPLACE INTO file_marks(path, mark) VALUES (?, ?)");
     this.db.transaction(() => {
-      this.db.prepare("DELETE FROM file_marks").run();
+      if (!keep) this.db.prepare("DELETE FROM file_marks").run();
       for (const [path, mark] of marks) ins.run(path, mark);
     })();
   }
 
   allMemRows(): { id: number | bigint; path: string; agent: string }[] {
     return this.db.prepare(`SELECT id, path, agent FROM docs WHERE source IN ${MIRROR_SOURCES} AND machine IS NULL`).all() as { id: number | bigint; path: string; agent: string }[];
+  }
+
+  private dropUnusedFolders() {
+    this.db.exec("DELETE FROM folders WHERE NOT EXISTS (SELECT 1 FROM docs WHERE folder=folders.id)");
   }
 
   purgeDocs(ids: (number | bigint)[], why: PurgeWhy, keys: (string | null)[] = []): void {
@@ -564,6 +653,7 @@ export class SqliteBackend {
         delDoc.run(id);
         unwait.run(id);
       });
+      if (toPurge.length) this.dropUnusedFolders();
     });
     tx(ids);
   }
@@ -596,9 +686,11 @@ export class SqliteBackend {
   forgetRows(tomb: { hash: string; key: string | null }[], purge: number[], move: { id: number; session: string; path: string; project: string }[]): void {
     const ins = this.db.prepare("INSERT INTO sync_tomb(hash, key) VALUES (?, ?) ON CONFLICT(hash) DO NOTHING");
     const out = this.db.prepare("INSERT INTO sync_out(op, hash, body) VALUES ('del', ?, ?)");
-    const mv = this.db.prepare("UPDATE docs SET session_id = ?, path = ?, project = ? WHERE id = ?");
+    const folderId = this.folderIds();
+    const paths = this.db.prepare("SELECT paths FROM folders WHERE id=(SELECT folder FROM docs WHERE id=?)").pluck();
+    const mv = this.db.prepare("UPDATE docs SET session_id = ?, path = ?, project = ?, folder = ? WHERE id = ?");
     const chunks = this.db.prepare("SELECT id FROM chunks WHERE doc_id = ?");
-    const revise = this.db.prepare("INSERT OR REPLACE INTO sentences(chunk_id, bits) SELECT chunk_id, bits FROM sentences WHERE chunk_id = ?");
+    const revise = this.db.prepare("INSERT OR REPLACE INTO sentences(chunk_id, bits, own) SELECT chunk_id, bits, own FROM sentences WHERE chunk_id = ?");
     const vecProject = ALL_LANES.map((l) => this.db.prepare(`UPDATE ${l.vec} SET project = ? WHERE rowid = ?`));
     this.db.transaction(() => {
       const syncing = this.syncOn();
@@ -607,10 +699,12 @@ export class SqliteBackend {
       }
       this.purgeDocs(purge, "local");
       for (const m of move) {
-        mv.run(m.session, m.path, m.project, m.id);
+        const prior = paths.get(m.id) as string | undefined;
+        mv.run(m.session, m.path, m.project, prior ? folderId(m.project, JSON.parse(prior)) : null, m.id);
         for (const { id: cid } of chunks.all(m.id) as { id: number }[]) { for (const v of vecProject) v.run(m.project, BigInt(cid)); revise.run(cid); }
       }
-    })();
+      if (move.length) { this.dropUnusedFolders(); this.placesChanged(); }
+    }).immediate();
   }
 
   optimizeKeywords(): void {
@@ -691,8 +785,10 @@ export class SqliteBackend {
     this.db.transaction(() => {
       if (this.syncMeta("sync_machine") !== to) this.setSyncMeta("sync_marks_due", to);
       if (from !== null) {
-        this.db.prepare("UPDATE docs SET machine = ? WHERE machine IS NULL").run(from);
+        this.db.prepare("UPDATE docs SET machine = ?, folder = NULL WHERE machine IS NULL").run(from);
         this.db.prepare("UPDATE docs SET machine = NULL WHERE machine = ?").run(to);
+        this.dropUnusedFolders();
+        this.placesChanged();
       }
       this.setSyncMeta("sync_machine", to);
       this.setSyncMeta("sync_reoffer_due", this.syncMeta("sync_reoffer_due") ?? "now");
@@ -728,7 +824,7 @@ export class SqliteBackend {
           if (tombed.get(c.hash) || (c.row.session_id && (forgotten.get(c.row.session_id) || parts?.get(c.row.session_id)?.has(c.hash)))) continue;
           const mirror = c.row.source === "memory" || c.row.source === "document";
           if (mirror ? note.get(c.hash, c.machine) !== undefined : anyRow.get(c.hash)) continue;
-          const id = insDoc.run({ ...c.row, hash: c.hash, key: c.key, machine: c.machine }).lastInsertRowid;
+          const id = insDoc.run({ ...c.row, folder: null, hash: c.hash, key: c.key, machine: c.machine }).lastInsertRowid;
           if (c.row.kind === "conversation") waiting.run(id);
           stored++;
         } else if (c.op === "del" && c.why === "rm") {
@@ -737,7 +833,7 @@ export class SqliteBackend {
           tomb.run(c.hash, c.key);
           if (fresh) keep.run(c.hash, JSON.stringify({ why: "rm", key: c.key }));
           if (fresh) for (const key of new Set([c.key, ...rows.map((r) => r.key)])) if (key) search.run(key);
-          this.purgeDocs(rows.map((r) => r.id), "local");
+          this.purgeDocs(this.withTwins(rows.map((r) => r.id)), "local");
         } else if (c.op === "del") {
           this.purgeDocs(note.all(c.hash, c.machine) as number[], "local");
         } else {
@@ -787,27 +883,35 @@ export class SqliteBackend {
       .all(...ids) as RemovalRow[];
   }
 
-  distinctProjects(): string[] {
-    return this.distinct("project");
+  revision() {
+    return this.db.pragma("data_version", { simple: true }) + ":" + this.db.prepare("SELECT total_changes()").pluck().get();
+  }
+
+  folderGate(rule: ReturnType<typeof folderRule>) {
+    const f = folderFilter(this.db, rule);
+    if (!f) return;
+    const db = this.db;
+    const hidden = () => db.prepare(`SELECT id FROM docs d WHERE NOT (${f.sql})`).pluck().all(...f.args) as number[];
+    return { ...f, hidden };
+  }
+
+  private names?: { key: string; projects: string[] };
+  projects(gate: Gate, wanted?: Set<string>): string[] {
+    if (wanted || !gate.cacheKey) return visibleProjects(this.db, gate, wanted);
+    const key = gate.cacheKey + this.revision();
+    if (this.names?.key !== key) this.names = { key, projects: visibleProjects(this.db, gate) };
+    return this.names.projects;
   }
 
   distinctAgents(): string[] {
     if (!hasAgentShape(this.db)) return ["claude"];
-    return this.distinct("agent");
+    return valuesOf(this.db, "agent");
   }
 
   memCountUnder(agent: string, project: string, prefix: string): number {
     if (!hasAgentShape(this.db)) return 0;
     const row = this.db.prepare(`SELECT COUNT(*) AS n FROM docs WHERE source IN ${MIRROR_SOURCES} AND agent=? AND project=? AND substr(path, 1, length(?)) = ?`).get(agent, project, prefix, prefix) as { n: number };
     return row.n;
-  }
-
-  private distinct(col: "project" | "agent"): string[] {
-    const next = this.db.prepare(`SELECT MIN(${col}) FROM docs WHERE ${col} > ?`).pluck();
-    const out: string[] = [];
-    let v = this.db.prepare(`SELECT MIN(${col}) FROM docs`).pluck().get() as string | null;
-    for (; v !== null; v = next.get(v) as string | null) out.push(v);
-    return out;
   }
 
   total(): number {

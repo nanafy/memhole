@@ -12,6 +12,7 @@ const { makeBackend } = await import("../core/backend.ts");
 const { hybridSearch } = await import("../core/search.ts");
 const { searchTool } = await import("../core/tools.ts");
 const { renderSearch } = await import("../core/cli.ts");
+const { shownMessages } = await import("../core/whole-turns.mjs");
 
 let failed = 0;
 const ok = (cond: boolean, msg: string) => { console.log(`${cond ? "ok  " : "FAIL"}  ${msg}`); if (!cond) failed++; };
@@ -36,7 +37,7 @@ ok(ids.length === 3 && ids.includes(own) && !ids.includes(copy) && ids.includes(
   `copies of one note from two machines take one place, this machine's own (${ids.join()}; own ${own}, copy ${copy})`);
 
 const res = await searchTool(be, { query, k: 3, depth: "normal", rerank: false }, {}, fakeEncoder);
-const shown = Array.isArray(res) ? res : [];
+const shown = shownMessages(res);
 const from = (id: number) => shown.find((h) => h.id === id)?.machine;
 const text = renderSearch(query, res);
 ok(from(turn) === "laptop" && from(own) === undefined && from(mine) === undefined && text.includes(`id ${turn} · transcript`) && /id \d+ .* · from laptop/.test(text),

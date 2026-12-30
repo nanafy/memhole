@@ -1,4 +1,5 @@
 import type { EngineInterface, Register, RenderElement } from 'claude-code'
+import { bestFirst } from './reply'
 import { memhole } from './run'
 import { loadSaved, savedTree } from './saved-view'
 
@@ -23,10 +24,8 @@ function show($: EngineInterface, next: View) {
   $.ui.invalidate('ui.render')
 }
 
-export function hitsFrom(answer: unknown): Hit[] {
-  const list = Array.isArray(answer) ? answer : (answer as { results?: unknown })?.results
-  return Array.isArray(list) ? list.filter((h): h is Hit => typeof h?.id === 'number' && typeof h?.text === 'string') : []
-}
+export const hitsFrom = (answer: unknown): Hit[] =>
+  bestFirst(answer).filter((h: Partial<Hit>): h is Hit => typeof h.id === 'number' && typeof h.text === 'string')
 
 async function search($: EngineInterface, query: string) {
   show($, { kind: 'busy', query })

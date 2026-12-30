@@ -23,6 +23,9 @@ In Antigravity (agy), the memhole plugin's start hook adds a system message that
 "memhole, from earlier chats in this folder" and names its dump under `memhole-last-session/`.
 Treat it as the beam below.
 
+When lines above the beam say that another agent worked in this project after the last chat, those chats are newer than the dump. Open each with the
+`memory_timeline` call its line gives, and count them as part of the last session.
+
 The SessionStart hook already beamed in the **raw chronology** (the user's asks in order) and wrote a full time-ordered dump to the file the beam names (under the OS temp dir, `claude-last-session/<project>.md`). That layer is deliberately dumb and faithful. This skill is the opposite: the *interpreted* handoff — what it all meant, what's actually open, what to do next. Interpretation is where checkpoints go wrong, so the whole skill is about not getting it wrong.
 
 ## Depth (arg)

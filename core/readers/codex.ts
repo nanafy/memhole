@@ -1,10 +1,10 @@
 import { createReadStream, existsSync, readdirSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { createInterface } from "node:readline";
 import * as zlib from "node:zlib";
 import { classify } from "../classify.ts";
 import { codexPath, isMemTool } from "../codex-common.mjs";
 import { codexToolName } from "../codex-tools.ts";
+import { chatFolders, linesOf, recordedFolders, wasLost } from "../lines.mjs";
 import { blockText, projectKey, sha, toolRow } from "./shared.ts";
 import type { ReadOpts, Reader, Row } from "./types.ts";
 
@@ -16,32 +16,35 @@ const harnessKinds = (payload: any) => {
 
 async function rowsForRollout(fp: string, opts: ReadOpts): Promise<Row[]> {
   const rows: Row[] = [];
-  let session: string | null = null, chat: string | null = null, project = "?", chain = "";
-  const calls = new Map<string, { name: string; input: string }>();
-  const outputs: { id: string; output: unknown; ts: string | null }[] = [];
+  const track = chatFolders();
+  let folder: string[] = [];
+  let session: string | null = null, chat: string | null = null, project = "?", chain = "", lateChain = "";
+  const calls = new Map<string, { name: string; input: string; late: boolean; folder: string[] }>();
+  const outputs: { id: string; output: unknown; folder: string[]; ts: string | null; late: boolean }[] = [];
   const source = createReadStream(fp);
   const input = fp.endsWith(".zst") ? source.pipe(zlib.createZstdDecompress()) : source;
   if (input !== source) source.on("error", error => input.destroy(error));
-  const rl = createInterface({ input, crlfDelay: Infinity });
-  for await (const line of rl) {
+  for await (const line of linesOf(input)) {
     if (!line) continue;
     let ev: any; try { ev = JSON.parse(line); } catch { continue; }
-    const p = ev.payload;
+    const p = ev.payload, late = wasLost(line);
     if (ev.type === "session_meta") {
       if (session === null) {
         session = typeof p?.id === "string" ? p.id : "?";
         if (typeof p?.session_id === "string" && p.session_id !== session) chat = p.session_id;
-        if (typeof p?.cwd === "string") project = projectKey(p.cwd);
+        if (typeof p?.cwd === "string" && p.cwd) project = projectKey(p.cwd);
       }
+      folder = track(p?.cwd);
       continue;
     }
+    if (ev.type === "turn_context") folder = track(p?.cwd);
     if (ev.type !== "response_item") continue;
     if (p?.type === "function_call" || p?.type === "custom_tool_call") {
-      if (typeof p.call_id === "string") calls.set(p.call_id, { name: codexToolName(p), input: String(p.arguments ?? p.input ?? "") });
+      if (typeof p.call_id === "string") calls.set(p.call_id, { folder, name: codexToolName(p), input: String(p.arguments ?? p.input ?? ""), late });
       continue;
     }
     if (p?.type === "function_call_output" || p?.type === "custom_tool_call_output") {
-      if (typeof p.call_id === "string") outputs.push({ id: p.call_id, output: p.output, ts: ev.timestamp ?? null });
+      if (typeof p.call_id === "string") outputs.push({ folder, id: p.call_id, output: p.output, ts: ev.timestamp ?? null, late });
       continue;
     }
     if (p?.type !== "message") continue;
@@ -50,13 +53,14 @@ async function rowsForRollout(fp: string, opts: ReadOpts): Promise<Row[]> {
       .map((b: any) => b.text)
       .join("\n")
       .trim();
-    chain = sha("codex:" + chain + "\n" + p.role + "\n" + text);
+    const hash = sha("codex:" + chain + (late ? lateChain : "") + "\n" + p.role + "\n" + text);
+    if (late) lateChain = hash; else chain = hash;
     if (!text || (p.role !== "user" && p.role !== "assistant")) continue;
-    rows.push({ source: "transcript", project, session_id: session, role: p.role, ts: ev.timestamp ?? null, path: fp, text, hash: chain, kind: harnessKinds(p) ? "injected" : classify(text), agent: "codex", tool: null });
+    rows.push({ source: "transcript", project, folder: recordedFolders(folder), session_id: session, role: p.role, ts: ev.timestamp ?? null, path: fp, text, hash, kind: harnessKinds(p) ? "injected" : classify(text), agent: "codex", tool: null, late });
   }
   for (const o of outputs) {
     const call = calls.get(o.id);
-    if (call) rows.push(toolRow({ project, session_id: session, ts: o.ts, path: fp, agent: "codex" }, opts, "codex-tool:" + o.id, call.name, call.input, blockText(o.output, "input_text")));
+    if (call) rows.push(toolRow({ project, folder: recordedFolders(call.folder.concat(o.folder)), session_id: session, ts: o.ts, path: fp, agent: "codex", late: call.late || o.late }, opts, "codex-tool:" + o.id, call.name, call.input, blockText(o.output, "input_text")));
   }
   if (chat) for (const row of rows) row.chat = chat;
   return rows;
@@ -64,23 +68,25 @@ async function rowsForRollout(fp: string, opts: ReadOpts): Promise<Row[]> {
 
 const isRollout = (fp: string) => basename(fp).startsWith("rollout-");
 
-async function rolloutCallIds(fp: string): Promise<Set<string>> {
+async function rolloutInfo(fp: string) {
   const calls = new Set<string>(), outputs = new Set<string>();
+  let header = true, start: string | undefined;
   try {
     const source = createReadStream(fp);
     const input = fp.endsWith(".zst") ? source.pipe(zlib.createZstdDecompress()) : source;
     if (input !== source) source.on("error", (error) => input.destroy(error));
-    for await (const line of createInterface({ input, crlfDelay: Infinity })) {
-      if (!line.includes('"call_id"')) continue;
+    for await (const line of linesOf(input)) {
+      if (!line.includes('"call_id"') && (!header || !line.includes('"session_meta"'))) continue;
       try {
-        const p = JSON.parse(line).payload;
+        const { type, payload: p } = JSON.parse(line);
+        if (header && type === "session_meta") { start = typeof p?.cwd === "string" ? p.cwd : undefined; header = false; }
         if (typeof p?.call_id !== "string") continue;
         if (p.type === "function_call" || p.type === "custom_tool_call") calls.add(p.call_id);
         else if (p.type === "function_call_output" || p.type === "custom_tool_call_output") outputs.add(p.call_id);
       } catch {  }
     }
   } catch {  }
-  return new Set([...calls].filter((id) => outputs.has(id)));
+  return { start, calls: new Set([...calls].filter((id) => outputs.has(id))) };
 }
 
 function findRollout(seen: string, session: string): string | null {
@@ -102,30 +108,32 @@ function findRollout(seen: string, session: string): string | null {
 
 async function rowsForCodexHooks(fp: string, opts: ReadOpts): Promise<Row[]> {
   const rows: Row[] = [];
-  const known = new Map<string, Set<string>>();
-  const located = new Map<string, string | null>();
-  const rl = createInterface({ input: createReadStream(fp, "utf8"), crlfDelay: Infinity });
-  for await (const line of rl) {
+  const known = new Map<string, Awaited<ReturnType<typeof rolloutInfo>>>();
+  const located = new Map<string, string | null>(), chats = new Map<string, { start?: string; cwd?: string }>();
+  for await (const line of linesOf(createReadStream(fp))) {
     let event: any; try { event = JSON.parse(line); } catch { continue; }
-    if(event.event==='ToolOutput' && typeof event.session==='string' && typeof event.cwd==='string' &&
-        typeof event.at==='string' && typeof event.call==='string' && String(event.tool).startsWith('mcp__') &&
+    if (typeof event?.session !== "string") continue;
+    const seen = codexPath(event.path);
+    if (seen && !located.has(seen)) located.set(seen, findRollout(seen, event.session));
+    const rollout = seen ? located.get(seen)! : null;
+    if (rollout && !known.has(rollout)) known.set(rollout, await rolloutInfo(rollout));
+    const info = rollout ? known.get(rollout) : undefined;
+    const chat = chats.get(event.session) ?? {};
+    if (typeof event.cwd === "string" && event.cwd) chat.cwd = event.cwd;
+    chat.start = info?.start || chat.start || chat.cwd;
+    chats.set(event.session, chat);
+    const cwd = chat.cwd || chat.start;
+    const folder = chat.start && cwd && chat.start !== cwd ? [chat.start, cwd] : cwd;
+    const place = { project: cwd ? projectKey(cwd) : "?", folder, session_id: event.session, ts: event.at, path: codexPath(event.path) ?? fp, agent: "codex" };
+    if(event.event==='ToolOutput' && typeof event.at==='string' && typeof event.call==='string' && String(event.tool).startsWith('mcp__') &&
         !isMemTool(event.tool) && typeof event.input==='string' && typeof event.output==='string'){
-      const seen = codexPath(event.path);
-      if (seen && !located.has(seen)) located.set(seen, findRollout(seen, event.session));
-      const rollout = seen ? located.get(seen)! : null;
-      if (rollout) {
-        if (!known.has(rollout)) known.set(rollout, await rolloutCallIds(rollout));
-        if (known.get(rollout)!.has(event.call)) continue;
-      }
-      rows.push(toolRow({project:projectKey(event.cwd),session_id:event.session,ts:event.at,
-        path:codexPath(event.path)??fp,agent:'codex'},opts,'codex-tool:'+event.call,event.tool,event.input,event.output));
+      if (info?.calls.has(event.call)) continue;
+      rows.push(toolRow(place,opts,'codex-tool:'+event.call,event.tool,event.input,event.output));
       continue;
     }
     if (event.event !== "PostToolUse" || !["start", "end", "chat"].includes(event.action) ||
-        !isMemTool(event.tool) || !String(event.tool ?? "").endsWith("memory_private") || typeof event.session !== "string" ||
-        typeof event.cwd !== "string" || typeof event.at !== "string") continue;
-    rows.push(toolRow({ project: projectKey(event.cwd), session_id: event.session, ts: event.at,
-      path: codexPath(event.path) ?? fp, agent: "codex" }, opts,
+        !isMemTool(event.tool) || !String(event.tool ?? "").endsWith("memory_private") || typeof event.at !== "string") continue;
+    rows.push(toolRow(place, opts,
       `codex-hook:${event.session}:${event.call ?? event.at}`, "mcp__mem__memory_private",
       JSON.stringify({action:event.action}), "marked by Codex lifecycle hook"));
   }

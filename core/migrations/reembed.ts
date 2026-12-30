@@ -8,6 +8,7 @@ import { EMBED } from "../models.ts";
 import { getConfig, readIndexSettings } from "../config.ts";
 import { ALL_LANES, CONVERSATION_LANE, LANES, laneOf } from "../lanes.ts";
 import { dropSentences } from "../sentences.ts";
+import { spaced } from "../unspaced.ts";
 
 const DB_PATH = resolve(process.argv[2] ?? getConfig().dbPath);
 process.env.MEMHOLE_DB = DB_PATH;
@@ -113,7 +114,7 @@ async function reembed() {
       const lane = inserters.get(laneOf(r.source).vec)!;
       insC.run(BigInt(r.id), r.doc_id, r.text);
       lane.vec.run(BigInt(r.id), f32From(r.embedding), r.project, r.source, r.agent);
-      lane.fts.run(BigInt(r.id), r.text);
+      lane.fts.run(BigInt(r.id), spaced(r.text));
     }
   });
   let cursor = 0, moved = 0;

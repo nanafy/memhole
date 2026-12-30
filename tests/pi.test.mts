@@ -100,6 +100,7 @@ edge("--C--work-aaa--", "2025-12-03T10-00-00-000Z_fork.jsonl", [
 ]);
 await runIngest(quiet);
 const edgeRows = q<Doc>("SELECT session_id, role, text, kind, project, ts, tool FROM docs WHERE agent='pi' AND project IN ('C--work-edge', 'C--work-zzz', 'C--work-aaa')");
+ok(q("SELECT paths FROM folders f JOIN docs d ON d.folder=f.id WHERE d.session_id='edge-session'")[0]?.paths === JSON.stringify(["C:\\work\\edge"]), "pi rows keep their working folders");
 ok(edgeRows.filter((t) => t.session_id === "v1-session" && t.kind === "conversation").length === 2, "a version-1 file, whose lines have no ids, is read");
 ok(!edgeRows.some((t) => /careful coding assistant|extension's own note/.test(t.text)), "system and custom messages with text are not turns");
 ok(edgeRows.some((t) => t.kind === "injected" && t.text.startsWith('<skill name="deploy"')) && edgeRows.some((t) => t.kind === "conversation" && t.text === "ship the docs site"),
@@ -125,6 +126,15 @@ const parent = [{ type: "session", id: sid }, line(1, say("user", "first")), lin
 edge("cuts", "a.jsonl", parent);
 edge("cuts", "b.jsonl", [{ type: "session", id: fork }, ...parent.slice(1, 3)]);
 await runIngest(quiet);
+const { found: searchable } = await import("./fixture/folder-search.mts");
+ok(searchable("orchard", sid), "a private folder leaves a pi chat without a directory searchable");
+const legacy = new Database(process.env.MEMHOLE_DB!);
+legacy.exec("UPDATE docs SET folder=NULL WHERE project='?'; DELETE FROM file_marks");
+legacy.close();
+ok(!searchable("orchard", sid), "an old ? row stays hidden until the reader confirms it had no folder");
+const reread = await runIngest(quiet);
+ok(!reread.written && searchable("orchard", sid) && q("SELECT 1 FROM docs d JOIN folders f ON d.folder=f.id WHERE d.text='orchard' AND d.project='?' AND f.paths='[]'").length === 1,
+  "an old ? row gains an empty folder list and becomes searchable on reread");
 const select = async (about: string[]) => (await forgetForCaller(caller, { about })).match(/^- ([0-9a-f]+)/gm)?.map((s) => s.slice(2)) ?? [];
 const parts = await select(["ORCHARD", "sample"]);
 const cli = (selection: object) => spawnSync(process.execPath, ["dist/memhole.mjs", "forget", "pi", sid, "--selection", "--yes"],
@@ -142,6 +152,11 @@ writeUserConfig({ index: { ...readUserConfig().index, redactSecrets: true } });
 edge("cuts", "a.jsonl", [...parent, line(6, say("user", "future"))]);
 await runIngest(quiet);
 ok(kept().join() === "first,last,future" && !readUserConfig().forget?.some((e: any) => e.session === sid), "a re-read after changing redaction skips the cut and stores the next turn");
+const found = line(7, say("assistant", "found\u2028later"));
+edge("cuts", "a.jsonl", [...parent, found, line(6, say("user", "future"))]);
+edge("cuts", "b.jsonl", [{ type: "session", id: fork }, ...parent.slice(1, 3), found]);
+await runIngest(quiet);
+ok(kept().join() === "first,last,future" && q("SELECT 1 FROM docs WHERE session_id='" + fork + "' AND text LIKE 'found%'").length === 1, "a turn an earlier release lost stays out of a chat with a forgotten part");
 
 const rebuild = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
   import { runIngest } from "./core/ingest.ts";

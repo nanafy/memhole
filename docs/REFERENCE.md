@@ -26,9 +26,15 @@ README, word for word.
 
 ## Tools
 
-- **`memory_search`** is a hybrid search (meaning and exact keyword) over the whole corpus. Filters:
+- **`memory_search`** finds what was said, by meaning and by exact word, over the whole corpus. Ask the whole question, as you
+  would say it to a person: on 106 questions that found 47% of the right messages, and the keywords agents wrote for the
+  same questions found 35%. A hit is a chat, best first, with its nearest `exchanges` in the order they were said. An exchange is
+  what you typed and all that followed until you typed again. Its `place` is its rank among all of them, and its `turns` are
+  `[id, role, text]`. A turn said on another day than the exchange's `ts` ends with a time of its own, and `match` names the turn
+  nearest the question when it is not the longest. Filters:
   `project`, `agent` (claude | codex), `source` (memory | transcript | history | tool), `sort`
-  (relevance | recent | oldest), `k`, `rerank`. A `project` takes in the chats started in a worktree or
+  (relevance | recent | oldest), and `k`, the number of exchanges (20, or 30 for a question about you). With `sort: recent` or `oldest`, and in tool output and PDFs, a hit
+  is one message. A `project` takes in the chats started in a worktree or
   another folder inside it whose name starts with a symbol (`.claude/worktrees/x`, `.out`, `_bench`),
   here, in `memory_timeline` and in `memory_about`. A subfolder with a plain name is a project of its
   own, and a neighbour named like `app (old)` comes along with `app`, because its key looks the same. Every hit names its agent. **`depth: 'deep'` is the
@@ -40,18 +46,16 @@ README, word for word.
 - **Whole messages.** Try `memhole --whole "what did you recommend for backups?"` or
   `memory_search({query: "what did you recommend for backups?", depth: "whole"})`.
   This mode searches transcripts once. Omit `source` and `sort`. Project, agent and time filters still apply.
-  By default, memhole starts with 32 ranked matches and also considers user messages
-  the same search found by meaning. If you set `k`, it starts with only that many ranked
-  matches and skips the extra semantic matches. The reply favors what you
-  said, with extra room for previous answers when the question asks about advice in English.
-  It adds nearby user messages within two visible turns and sorts the selection by time.
+  The 120 exchanges nearest the question compete for the room, or the `k` nearest. A question about
+  you gets mostly what you said. Any other gets question and answer in turns, because the
+  answer is as likely in either. The best reply always comes when it fits. Any other waits when it would leave
+  what you said less than a third of the room, or less than it needs. The selection is sorted by time.
   MCP groups turns as `[id, role, text]` by chat and timestamp. The chat number is local to the reply.
-  The CLI JSON keeps a flat list. Use `memory_zoom` or `memhole zoom` on an id in `omitted` when a
-  selected turn could not fit the 20 KiB MCP budget. Use deep search for a broader investigation.
-- **`memory_rerank`** ranks hits from several searches against one question in one precise pass. Run
-  the searches with `rerank: false`, which skips the precise model and is faster, keep the ids worth
-  weighing (up to 120), and pass them with the real question. Each hit is scored on its passage
-  closest to the question, the way a search scores the passage that matched.
+  The CLI JSON keeps a flat list. `omitted` names the best twelve that did not fit the 20 KiB MCP budget;
+  open one with `memory_zoom` or `memhole zoom`. Use deep search for a broader investigation.
+- **`memory_rerank`** ranks messages from several searches against one question in one precise pass. Keep the ids worth
+  weighing (up to 120), and pass them with the real question. A small model reads each message's passage
+  closest to the question.
 - **`memory_timeline`** lists turns by date, one line each, up to 120 of them. Pass `queries`, 3 to 8 short
   questions that each take a different angle, and every question gets an equal share of the lines. This
   shows how a topic went: what was decided, dropped or reversed. Or pass `chat`, the id of any turn, to
@@ -118,25 +122,31 @@ An empty result leaves the draft unverified.
 
 ## How retrieval works
 
-The search runs in six steps:
+A search of your chats and notes runs in five steps:
 
-1. Sentence search: EmbeddingGemma-300M turns the question into a vector, and an exact scan finds the
-   sentences nearest it. Each sentence of a chat or note is stored as 96 bytes, one bit per dimension.
-2. Keyword search: BM25 through FTS5.
-3. Each of the two lists collapses to a pool of distinct messages.
-4. RRF merges the two pools.
-5. A small cross-encoder (`jina-reranker-v1-tiny`) reads the 400 characters around the best sentence of the
-   first 60 messages. Its order counts as a third list beside the other two.
-6. A long message shows its sentences nearest the question, in reading order, with "…" where text is left out.
+1. EmbeddingGemma-300M turns the question into a vector. No other model runs.
+2. An exact scan finds the sentences and the messages nearest it, each stored as 96 bytes, one bit per dimension.
+   BM25 through FTS5 finds the question's words. In a script without spaces, such as Chinese or Thai, a word is found by its
+   pairs of neighbouring characters.
+3. Messages join into exchanges: what you typed, and everything said until you typed again. Each exchange gets one score. It
+   adds up the exchange's nearest message, the nearest sentence you said in it, its words, the nearest sentence and the words
+   anywhere in its chat, and the exchange before it. A name such as `core/search.ts:45` counts as written when few exchanges hold it.
+   A question that says "I" or "my" counts your own sentences for more, and the talk around them for less.
+   One that names a day or a month, with no `since` or `until`, favours what was said then.
+4. The best exchanges come back chat by chat, in the order they were said. The best one gets up to 6,000 characters, each one after it half as much, down to 200.
+5. A message that is too long for its room shows the two stretches nearest the question, in reading order, with "…" where text is left
+   out. Beside the nearest messages stand what you asked and how it ended. A question about yourself shows what you said nearly whole.
 
-An index made before the sentence search fills it over the next sweeps, about a minute in each, newest
-passages first. Until every passage has its sentences, a search uses one vector per passage, as before, and
-returns 20 hits of up to 1,200 characters. To fill it at once from a clone, run `npm run ingest -- --fill`.
+Whole messages come from the same ranked exchanges. A search by time (`sort`), tool output and PDFs work on single messages. Two lists, by meaning and by word,
+merge by rank (RRF), and a small cross-encoder (`jina-reranker-v1-tiny`) reads the best ones again.
 Tool output and PDFs keep one vector per passage.
 
-The query embedding and the rerank run **in the process on the CPU** (ONNX). The GPU is only used
+An index made before the sentence search fills it over the next sweeps, about a minute in each, newest
+passages first. Until every passage has its sentences, every search works on single messages, with one vector per passage, and
+returns 20 hits of up to 1,200 characters. To fill it at once from a clone, run `npm run ingest -- --fill`.
+
+Every model runs **in the process on the CPU** (ONNX). The GPU is only used
 for the one-time bulk embed at ingest. Long messages are cut into chunks of about 1800 characters.
-A needle deep inside a long turn is scored on the passage that matched.
 
 ## Requirements
 
@@ -586,7 +596,9 @@ removed the database and one summary row, and left the `brain/` folder, the cach
 
 `memhole index` indexes new chats in the background, syncs when this machine is logged in, and returns at
 once. It goes through the same queue as Codex's hooks: a request made while a sweep runs is kept, and one
-worker runs sweeps until none is left. Its log is `memory.db.sweep.log` beside the index.
+worker runs sweeps until none is left. Its log is `memory.db.sweep.log` beside the index. With a session file's path in
+`MEMHOLE_INDEX_CHAT` it reads only that chat, unless a full sweep is due (one in ten minutes). The pi and Antigravity
+add-ons set it; opencode and Hermes keep every chat in one database, so theirs ask for a full sweep.
 
 **Upgrading from a version before 1.1.0.** Those versions wrote the command by hand into npm's global
 bin. npm refuses to install over a file it did not create. The error is `EEXIST: file already exists
@@ -615,8 +627,8 @@ memhole folders remove "~/notes/vault"        # stop indexing it; its files are 
 Flags: `--k N` (1 to 30), `--project P`, `--agent claude|codex|pi|opencode|antigravity|hermes|notes`,
 `--source memory|transcript|history|tool|document`, `--since DATE`, `--until DATE` (a date such as `2026-09-01`, or a time
 such as `2026-09-01T12:00:00Z`; the window is applied before retrieval, so every hit comes from inside it),
-`--sort relevance|recent|oldest`, `--no-rerank` (for
-code), `--deep` (the wider pass with its continuation directive), `--json`, `--help`, `--version`.
+`--sort relevance|recent|oldest`, `--no-rerank` (for code in
+tool output), `--deep` (the wider pass with its continuation directive), `--json`, `--help`, `--version`.
 `memhole setup` takes `--agents claude,codex`, `--tools none|apps|all`, `--redact-secrets yes|no`,
 `--keep-tool-days N|forever`, `--gpu auto|on|off`, `--gpu-above N` and `--workspace yes|no`. `memhole folders add` and `remove` change one
 notes folder at a time and leave the others listed; quote a folder, so a POSIX shell keeps a `~` for memhole
@@ -698,10 +710,18 @@ its text leaves that chat's file when the chat closes, with no second command. I
 forgotten copy does (below). A chat whose window was killed
 gives no sign that it closed, so its file waits for the first sweep after a quiet minute. The copies Claude Code
 keeps go too: the ones on other lines of the same file, the saved file of a large tool output, and your line in its
-list of typed prompts (`history.jsonl`) with any text you pasted there. With sync off it refuses a Codex, pi or opencode turn. `unhide` and `unprivate` undo the other two. Both lists live in `config.json`. A
-chat started in a worktree or a subfolder of a private folder is stored as a project of its own, so mark
-that folder too. Private
-mode means a session that runs inside a private folder, or `--private` on a search or a zoom. If
+list of typed prompts (`history.jsonl`) with any text you pasted there. With sync off it refuses a Codex, pi or opencode turn. `unhide` and `unprivate` undo the other two. Both lists live in `config.json`.
+A private folder covers messages whose recorded folders include it or a folder below it, worktrees included. Privacy follows the folders
+recorded when a message is indexed. Claude Code and Codex can record folder changes within a chat: one that starts there
+stays private after it leaves, and one that starts elsewhere is private for what is written inside. Other agents may
+record only a session's folders, so mark the whole chat private if it moves between public and private folders. Private
+folders are told apart by their real path. Where memhole has none, it goes by the project name: a neighbour named like
+`app-old` beside a private `app` can be hidden too, and a chat that only moved into `app` is not. That is so for synced
+messages, for chats whose file disappeared before memhole learned their folders, and for
+Claude's own memory notes. Private
+mode means a session that runs inside a private folder, or `--private` on a search or a zoom. From another
+machine only the project name of a private folder comes, so a folder here with that name opens it too, with all
+that is inside it, unless you marked a folder of that name here yourself. If
 `config.json` does not parse, search shows no results at all. An unread private list is not the same
 as an empty one.
 
@@ -967,7 +987,7 @@ the HTTPS certificate by itself. You need a server with Docker and its compose p
 points at it, and ports 80 and 443 open to the internet, which Caddy needs to get the certificate.
 
 ```bash
-git clone --depth 1 --branch v1.26.4 https://github.com/nanafy/memhole
+git clone --depth 1 --branch v1.29.0 https://github.com/nanafy/memhole
 cd memhole/deploy
 echo "DOMAIN=sync.example.com" > .env
 mkdir backups && sudo chown 1000:1000 backups    # the server runs as UID 1000
@@ -1028,6 +1048,75 @@ steps (shrunk): [back up the server, write on m0, sync m0, hide on m0 (#0), reti
 
 A seed picks from the list of actions, so it replays only on the code that printed it; the steps are the lasting record. What the
 simulation cannot see (a proxy, HTTPS, Windows with Linux, real Claude sessions) is checked by hand before a release.
+
+## Back up and restore the index
+
+The index is the only copy of most of your history, because the agents delete their old chat files. `memhole backup to`
+writes it into a folder you name, and `memhole restore from` builds it again from there. Name a folder that a cloud
+drive's program syncs (Google Drive, OneDrive, Dropbox), a USB disk or a network share. memhole itself talks to no
+cloud service and holds no login.
+
+```bash
+memhole backup to "~/Google Drive" --encrypt    # makes a key file, then writes ~/Google Drive/memhole-backup
+memhole backup to "~/Google Drive"              # every later backup: only what changed, encrypted with the kept key
+memhole restore from "~/Google Drive"           # on a new machine that has a copy of the key file: builds the index
+memhole restore from "~/Google Drive" --at list  # names the days that have a backup; --at 2026-12-29 restores that day's
+memhole restore finish --without-files          # ends the hold a restore leaves, so indexing starts again
+```
+
+**What a backup holds.** Every row of the index, and `config.json` with its hide, private and forget rules. It does not
+hold the agents' chat files, the search models or your notes folders. The index has the text of every message, and the
+models download again.
+
+**What it writes.** Rows go into small gzip files, each named by a hash of what it holds, so a file that is already in
+the folder is never written again. A list names the files of one backup and is written last, so a backup that was cut
+off is never taken for a whole one. The newest two backups are kept, and the newest one of each of the last 7 days. On an index of 2.5 million rows (5.3 GB) the
+first backup wrote 3,376 files, about 2 GB, into a Google Drive folder in five minutes, and a run with nothing new took
+under a minute. The folder you back up to is remembered, in the file `memory.db.backup-folder` beside the index. From then on memhole backs up there by itself: after it has indexed, and at most once an hour, so a backup is never far behind. `memhole backup` with no folder does it now, and `memhole backup off` stops it. While a forgotten chat is still open, or another delete is not finished, the run by itself waits, since that backup could not be restored. By itself memhole only writes where this index already has a backup: when the drive is not there, or another disk has its letter, nothing is written, the footer says `mem: backup failed` until a backup succeeds, and the reason is in the file `memory.db.backup-last` beside the index. `--verify` also reads back
+every file the new backup names.
+
+**Encryption.** With `--encrypt` memhole makes a random key and seals every file of the backup with it (AES-256-GCM),
+all but a short `readme.txt` that says the folder is encrypted. Whoever
+gets into the drive sees that readme, the folder's name, which can show a machine's name, and how many files there
+are and how large, and nothing of what they hold. This machine keeps the key as the file `backup-key` in memhole's data folder, so later
+backups ask nobody. That key guards the copy in the drive and nothing on this machine, where the index lies beside it.
+Every encrypted backup names the file and says to keep a copy: **a copy of that file opens the backup on any machine, and
+without one nobody can open it, memhole included.** Keep a copy where neither this machine nor the backup folder is,
+such as a phone or a USB stick. On a new machine, put the copy in memhole's data folder under the same name, then restore. There is no passphrase, so
+there is nothing to remember and nothing that resets a lost key. A folder is
+encrypted or it is not, so an index that already has a plain backup gets its encrypted one in another folder.
+
+**Restore.** Run it on a new machine before memhole indexes its first chat there. A restore needs the index's place to
+be free or to hold an index with no messages, and it never replaces one that has any. It builds the index beside its
+name and then puts it in place, with the hide and private rules of the backup joined into this machine's config file.
+`--previous` takes the backup before the newest, when the newest has not fully arrived in the folder. `--at 2026-12-29`
+takes the newest backup of that day, to take back a wrong removal or a bad update, and `--at list` names the days and
+restores nothing. On a machine that has an index, move `memory.db` and its `-wal` and `-shm` files to another folder first,
+with every memhole program closed. When this machine has forgotten a chat since that day, the restore names it and stops, and
+says which entry of `config.json` to take out to bring the chat back. The backup above
+was restored in 196 seconds with 305 MB of memory, and 160 of 160 test searches gave the same top hits as before.
+
+After a restore the index is on hold: search works, and nothing new is indexed. `memhole restore finish
+--without-files` ends the hold. It joins the backup's forget rules, lists what the next indexing removes, and indexing
+starts again. That indexing removes the rows of notes whose files are not on this machine, so first put your notes folders
+back where they were and add them to the settings again (`/memhole:setup`), which a restore does not bring along. The rows of chats stay, with or without their files.
+
+**Limits.**
+
+- A backup taken while a forgotten chat was still open, or while a removed turn was not cleared yet, is not restored.
+  The restore names what waits. Back up again once that chat has closed.
+- A restore needs free disk of about twice the index's size for a while.
+- After a memhole update that changes how messages are stored, the next backup writes every message again, about 0.9 GB
+  on the index above.
+- A restored index scores keyword hits slightly differently, up to 2.7% on the index above.
+- Paths in the restored rows are the old machine's.
+- A cloud drive keeps its own trash and old versions, which memhole cannot empty. Text that `memhole rm`
+  or a forget removed can stay in memhole's own folder for 7 days, so that a wrong removal can be taken back: the newest two
+  backups stay, along with the last backup of each of the past 7 days, and `--at` selects that day's newest whole one. Only a later backup drops
+  an old one, and the newest two always stay. So after a pause in the backups it stays longer, and after `memhole backup off` it stays for good.
+- Days are kept from 1.29.0 on. A backup by an older version has no day, and an older version that backs up into the folder
+  drops all but the newest two.
+- Backup and restore were run on Windows. On Linux and macOS only the test suite has run them.
 
 ## Configuration
 
@@ -1179,9 +1268,9 @@ Code's `settings.json`; the `server` setting below is the switch that belongs to
 | `checkpointLevel` | `CHECKPOINT_LEVEL` | `balanced` | how much of the last session the SessionStart beam carries |
 | `recap` | `MEMHOLE_RECAP` | `on` | `off` starts a chat with no note on the last one, in every agent. A program that starts many chats sets it, so that each begins the same and they share the provider's cache |
 | `tracePath` | `MEMHOLE_TRACE` | (off) | append the ids each search returned to this file, for evals |
-| `deepResults` | `MEMHOLE_DEEP_K` | `30`, or `20` without sentence search | hits a search returns when it asks for no count (depth deep, the default); 1 to 30 |
-| `normalResults` | `MEMHOLE_NORMAL_K` | `8` | hits a search returns at depth normal when it asks for no count; 1 to 30 |
-| `snippetChars` | `MEMHOLE_SNIPPET_CHARS` | `400`, or `1200` without sentence search | characters of a hit a search shows before the ellipsis; zoom shows the whole turn; 100 to 20000 |
+| `deepResults` | `MEMHOLE_DEEP_K` | `20`, or `30` messages in a search by time | exchanges a search returns when it asks for no count (depth deep, the default); 1 to 30 |
+| `normalResults` | `MEMHOLE_NORMAL_K` | `8` | exchanges a search returns at depth normal when it asks for no count; 1 to 30 |
+| `snippetChars` | `MEMHOLE_SNIPPET_CHARS` | `400`, or `1200` without sentence search | characters of a message a search shows before the ellipsis. The best exchange gets fifteen times as much for its messages, each one after it half of the one before, and none less than half of this. Zoom shows the whole turn; 100 to 20000 |
 | `aboutLines` | `MEMHOLE_ABOUT_LINES` | `15` | lines of a file `memory_about` shows on each side of the line you name; 1 to 200 |
 | `syncServer` | `MEMHOLE_SYNC_SERVER` | (off) | the sync server that keeps one index for all your machines, such as `https://sync.example.com`; `memhole sync login` saves it |
 | `syncNotes` | `MEMHOLE_SYNC_NOTES` | `off` | `on` also syncs notes folders and their PDFs; leave it off when the folder is synced already, by Dropbox or Obsidian |
@@ -1193,7 +1282,8 @@ These are not settings. Each one is here so you know what it does and why it is 
 
 | Group | Number | Value | What it does | Why it is fixed |
 |---|---|---|---|---|
-| Search quality | `POOL`, `SENTENCE_POOL` | 60, 150 | distinct documents pulled from each of the two retrievers, without and with sentence search | measured: at 30, a document at rank 47 in the keyword arm was lost (`core/search.ts`) |
+| Search quality | `WORK`, `MINE` | seven weights each | how much each sign of an exchange counts, for a question about work and for one about you | fitted once over ten sets of questions (`core/exchanges.ts`) |
+| Search quality | `POOL`, `SENTENCE_POOL` | 60, 150 | distinct documents pulled from each of the two retrievers in a search of single messages, without and with sentence search | measured: at 30, a document at rank 47 in the keyword arm was lost (`core/search.ts`) |
 | Search quality | `OVERFETCH` | 6 | chunks pulled per document wanted, before they are collapsed to documents | tied to `POOL` |
 | Search quality | `RRF_K` | 60 | the constant that blends the two ranked lists | the standard fusion constant |
 | Search quality | `RERANK_TOP`, `SENTENCE_RERANK` | 32, 60 | the least number of candidates the reranker reads, without and with sentence search | on 479 test questions 32 beat 80 at recall@10 (+1.1, p=0.035) at 40% of the time; 20 lost |

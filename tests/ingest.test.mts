@@ -31,8 +31,10 @@ let serverDown = false;
   return { ok: true, status: 200, json: async () => ({ data: inputs.map((s) => ({ embedding: Array.from(fakeEmbed(s)) })) }) } as unknown as Response;
 };
 
-const { runIngest, DOC_PREFIX, readerKey, installedVersion } = await import("../core/ingest.ts");
-const { getConfig } = await import("../core/config.ts");
+const { runIngest, planChats, DOC_PREFIX, readerKey, installedVersion } = await import("../core/ingest.ts");
+const { READERS } = await import("../core/harnesses.ts");
+const { codexContextFiles } = await import("../core/codex-context.mjs");
+const { getConfig, readIndexSettings } = await import("../core/config.ts");
 const cfg = getConfig();
 
 const line = (o: object) => JSON.stringify(o) + "\n";
@@ -96,6 +98,7 @@ const callsAfter1 = embedCalls;
 const meta = q<{ key: string; value: string }>("SELECT key, value FROM meta");
 ok(meta.some((m) => m.key === "embed_model"), "fresh index records its embedding model in meta");
 ok(!meta.some((m) => m.key === "first_index"), "a first sweep that reaches its end clears the first-index mark");
+ok(meta.some((m) => m.key === "keywords_spaced"), "and the sweep has looked for passages in scripts without spaces");
 const { makeBackend } = await import("../core/backend.ts");
 const newIndex = makeBackend(join(root, "new.db"));
 ok(newIndex.firstIndexPending(), "a new index starts with the first-index mark, so gpu auto puts its first sweep on the GPU");
@@ -347,7 +350,7 @@ const rgone = await runIngest(quiet);
 renameSync(`${projects}-away`, projects);
 ok(rgone.orphansPurged === 0 && n("SELECT COUNT(*) n FROM docs WHERE source='memory'") === notesBefore,
   "a missing Claude projects folder keeps Claude's memory notes, so a moved or unmounted folder costs nothing");
-const { READERS } = await import("../core/harnesses.ts");
+
 const mirrorAgents = READERS.filter((r) => r.keep === "mirror").map((r) => r.agent);
 ok(new Set(mirrorAgents).size === mirrorAgents.length, `every mirror reader has its own agent label, which the orphan pass uses to find a row's reader (${mirrorAgents})`);
 
@@ -761,6 +764,126 @@ ok(storedOld === 1 && n("SELECT COUNT(*) n FROM docs WHERE path = ?", slash(oldB
 ok(q<{ key: string }>("SELECT key FROM docs WHERE text LIKE 'hello alpha%'")[0]?.key === "u1", "a re-read gives a row stored without a key its key");
 ok(lockstep(), "every lane still matches chunks after the sync deletes");
 
+const CHAT = "aaaaaaaa-0000-4000-8000-000000000001", OTHER = "aaaaaaaa-0000-4000-8000-000000000002";
+const chatFile = join(proj, `${CHAT}.jsonl`), otherFile = join(proj, `${OTHER}.jsonl`), helper = join(proj, CHAT, "subagents", "agent-9.jsonl");
+const leaving = join(proj, "memory", "note-leaving.md");
+writeFileSync(leaving, "A note about pelicans that goes away.\n");
+await runIngest(quiet);
+mkdirSync(join(proj, CHAT, "subagents"), { recursive: true });
+writeFileSync(chatFile, user("n1", CHAT, "2026-08-02T10:00:00.000Z", "the named chat talks about lighthouses"));
+writeFileSync(helper, user("n2", CHAT, "2026-08-02T10:00:30.000Z", "its subagent counts the lighthouses"));
+writeFileSync(otherFile, user("o1", OTHER, "2026-08-02T10:00:00.000Z", "another chat talks about windmills"));
+const says = (text: string) => n("SELECT COUNT(*) n FROM docs WHERE text LIKE ?", `%${text}%`);
+const marksNow = () => new Map(q<{ path: string; mark: string }>("SELECT path, mark FROM file_marks").map((m) => [m.path, m.mark]));
+const marksBefore = marksNow(), notesHeld = n("SELECT COUNT(*) n FROM docs WHERE source = 'memory'");
+const steps: string[] = [];
+const stepping = { ...quiet, after: async () => { steps.push("after"); }, afterChats: async () => { steps.push("afterChats"); } };
+rmSync(leaving);
+const named = await runIngest({ ...stepping, chats: [CHAT] });
+ok(!named.full && named.files === 2 && says("about lighthouses") === 1 && says("counts the lighthouses") === 1, "a chat named by its id is read with its subagents");
+ok(says("windmills") === 0 && says("about pelicans") === 1 && n("SELECT COUNT(*) n FROM docs WHERE source = 'memory'") === notesHeld, "no other chat is read, and a deleted note waits for a full sweep");
+ok([...marksBefore].every(([path, mark]) => marksNow().get(path) === mark) && marksNow().size === marksBefore.size + 2, "every other file keeps its mark");
+appendFileSync(chatFile, user("n3", CHAT, "2026-08-02T10:01:00.000Z", "and then about harbours"));
+await runIngest({ ...stepping, chats: [process.platform === "win32" ? chatFile.toUpperCase() : chatFile] });
+ok(says("then about harbours") === 1 && n("SELECT COUNT(DISTINCT path) n FROM docs WHERE session_id = ?", CHAT) === 2, "a chat named by its file, in whatever case, keeps the walk's spelling");
+const gone = await runIngest({ ...stepping, chats: ["aaaaaaaa-0000-4000-8000-00000000dead", join(root, "config.json"), "../proj-a/sess-0001"] });
+ok(gone.files === 0 && gone.written === 0, "a chat with no file, a file outside every root and a name that is no id read nothing");
+const whole = await runIngest({ ...stepping, chats: [CHAT], needsFull: () => true });
+ok(whole.full && says("windmills") === 1 && says("about pelicans") === 0, "a full sweep reads the rest and drops the deleted note");
+ok(whole.written === 1, `the full sweep stores nothing twice (${whole.written} new)`);
+ok(steps.join() === "afterChats,afterChats,afterChats,after", "each kind of sweep runs its own closing step");
+const thread = "bbbbbbbb-0000-4000-8000-000000000001", day = join(cfg.codexHome, "sessions", "2026", "08", "02");
+mkdirSync(day, { recursive: true }); mkdirSync(join(root, "codex-context"), { recursive: true });
+const helperThread = thread.replace(/1$/, "2"), rollout = join(day, `rollout-2026-08-02T10-00-00-${thread}.jsonl`);
+for (const fp of [rollout, join(day, `rollout-2026-08-02T10-05-00-${helperThread}.jsonl`), ...[thread, helperThread].map((t) => codexContextFiles(t, root)[1])]) writeFileSync(fp, "");
+const planned = planChats(cfg, readIndexSettings(), READERS, [rollout]).files.map((f) => `${f.r.id} ${f.fp.split("/").at(-1)!.slice(-20)}`);
+ok(planned.filter((f) => f.startsWith("codex ")).length === 2 && planned.filter((f) => f.startsWith("codex-hooks ")).length === 2, `a named Codex chat brings its subagents, each with its journal (${planned.join(", ")})`);
+ok(lockstep(), "every lane still matches chunks after sweeps of named chats");
+const child = join(root, "life", "sub"), neighbour = join(root, "life-sub"), when = "2026-09-15T00:00:00Z";
+const transcript = join(proj, "moved.jsonl");
+writeFileSync(transcript, line({ type: "progress", snapshot: "x".repeat(4 * 1024 * 1024) }) +
+  user("outside", "moved", when, "first orchard question", { cwd: neighbour }) + user("inside", "moved", when, "second orchard question", { cwd: child }));
+writeFileSync(rollout, sessionMeta(when, thread, { cwd: neighbour }) + msg(when, "user", "outside apple") +
+  cx(when, "turn_context", { cwd: child }) + msg(when, "user", "inside apple"));
+writeFileSync(codexContextFiles(thread, root)[1], [neighbour, child].map((cwd, i) => line({ event: "PostToolUse", session: thread, path: rollout,
+  tool: "mcp__mem__memory_private", action: i ? "end" : "start", call: "folder" + i, at: when, cwd })).join(""));
+const third = join(root, "third");
+appendFileSync(transcript, user("continued", "moved", when, "third orchard question") +
+  line({ type: "assistant", sessionId: "moved", message: { content: [{ type: "tool_use", name: "Bash", id: "cross", input: {} }] } }) +
+  line({ type: "user", sessionId: "moved", cwd: third, message: { content: [{ type: "tool_result", tool_use_id: "cross", content: "done" }] } }));
+appendFileSync(rollout, cx(when, "response_item", { type: "function_call", call_id: "cross2", name: "Bash" }) +
+  cx(when, "turn_context", { cwd: third }) + cx(when, "response_item", { type: "function_call_output", call_id: "cross2", output: "done" }));
+const noteDir = join(root, "notes266");
+mkdirSync(noteDir); writeFileSync(join(noteDir, "crop.md"), "harvest this week");
+writeFileSync(join(proj, "memory", "fruit.md"), "orchards again");
+setIndex({ agents: "all", folders: [noteDir], tools: ["*"] });
+await runIngest(quiet);
+const foldersOf = (where: string) => q("SELECT paths FROM docs d JOIN folders f ON d.folder=f.id WHERE " + where + " ORDER BY d.id").map((r) => JSON.parse(r.paths));
+const places = (where: string) => foldersOf(where).map((paths) => paths.at(-1));
+for (const where of ["session_id='moved' AND source='transcript'", "session_id='" + thread + "' AND source='transcript'", "session_id='" + thread + "' AND tool LIKE '%memory_private'"])
+  ok(foldersOf(where)[1]?.join() === [neighbour, child].join(), "each message keeps the starting and current folders: " + where);
+ok(foldersOf("d.text='third orchard question'")[0]?.join() === [neighbour, child].join(), "a missing cwd keeps the last folder");
+for (const sid of ["moved", thread])
+  ok(foldersOf("session_id='" + sid + "' AND tool='Bash'")[0]?.join() === [neighbour, child, third].join(), "the tool keeps start, call and result folders: " + sid);
+const notesPlaced = () => slash(places("d.text LIKE '%harvest this week%'")[0] ?? "") === slash(noteDir) &&
+  slash(places("d.text='orchards again'")[0] ?? "") === slash(join(proj, "memory"));
+ok(notesPlaced(), "both sorts of note keep the containing directory without a session");
+const local = makeBackend(), { putRecord } = await import("../integrations/sync/push.ts");
+const puts = local.ownRows(q("SELECT hash FROM docs WHERE session_id='moved'").map((r) => r.hash)).map(putRecord);
+ok(puts.length === 4 && puts.every((p) => !("folder" in p.row)), "the folder never joins a sync record");
+local.close();
+const old = new Database(cfg.dbPath);
+old.exec("DROP INDEX docs_folder; ALTER TABLE docs DROP COLUMN folder; DROP TABLE folders; DELETE FROM file_marks"); old.close();
+const callsBefore = embedCalls, filled = await runIngest(quiet);
+ok(!filled.written && embedCalls === callsBefore && places("session_id='moved' AND source='transcript'").join() === [neighbour, child, child].join() && notesPlaced(),
+  "an old index gets folders on the ordinary reread without new embeddings");
+
+const chats = Array.from({ length: 100 }, (_, i) => {
+  const id = "upgrade" + i, path = join(proj, id + ".jsonl");
+  writeFileSync(path, user(id, id, when, "pear harvest " + i, { cwd: child }));
+  return path;
+});
+await runIngest({ ...quiet, chats });
+const { passagesOf } = await import("../core/sentences.ts");
+const connection = open(), reader = new SqliteBackend(connection);
+const scan = () => {
+  reader.sentenceKnn(fakeEmbed("pear"), 10, {});
+  return passagesOf(connection).blocks.values().next().value;
+};
+for (const mode of ["interrupted", "complete", "unchanged"]) {
+  if (mode !== "unchanged") rawDb(db => db.exec("UPDATE docs SET folder=NULL WHERE session_id LIKE 'upgrade%'; DELETE FROM file_marks"));
+  const first = scan(), stop = new Error("stop the sweep");
+  let checks = 0, reloads = 0;
+  await runIngest({ chats, log: msg => {
+    if (!msg.includes(" file ")) return;
+    checks++;
+    if (scan() !== first) reloads++;
+    if (mode === "interrupted") throw stop;
+  } }).catch(e => { if (e !== stop) throw e; });
+  ok(!!first && checks === (mode === "interrupted" ? 1 : 2) && !reloads && (scan() !== first) === (mode !== "unchanged"),
+    `${mode} sweep reloads only at exit and only after a fill (${reloads} during ${checks} searches)`);
+}
+reader.close();
+
+const owners = makeBackend(join(root, "owners.db")), odb = (owners as any).db;
+const own = [null, "?", "parent", "remote", "owner"].map((session_id, i) => ({ session_id, hash: "owner" + i, path: "original", text: "fruit", role: "user", ts: when, project: "fruit", source: "transcript", agent: "claude", kind: "conversation" as const, tool: null }));
+for (const row of own) owners.writeRows([row], [[]], [], { machine: row.session_id === "remote" ? "away" : null });
+owners.fillKeys(own.map(r => ({ ...r, path: "other", folder: child, session_id: r.session_id === "parent" ? "fork" : r.session_id })));
+const assigned = () => odb.prepare("SELECT hash FROM docs WHERE folder IS NOT NULL ORDER BY hash").pluck().all().join();
+ok(assigned() === "owner4", "a missing session id needs its own file, and a fork or a remote copy cannot fill a local folder");
+owners.fillKeys(own.map(r => ({ ...r, folder: child })));
+ok(assigned() === "owner0,owner1,owner2,owner4", "the original file fills even a missing session id, never a remote row");
+const plans: string[] = [], prepare = odb.prepare.bind(odb);
+odb.prepare = (sql: string) => {
+  if (/FROM docs WHERE hash=/.test(sql)) plans.push(prepare("EXPLAIN QUERY PLAN " + sql).all({ hash: "", path: "", session_id: "", key: null, hasFolder: 1 }).map((s: any) => s.detail).join());
+  return prepare(sql);
+};
+owners.fillKeys(own);
+odb.prepare = prepare;
+ok(plans.length > 0 && plans.every((plan) => /docs_hash/.test(plan)), "a fill finds each message by its hash: " + plans);
+owners.adoptMachine("machine-A", "machine-B");
+ok(!assigned(), "adopting the index drops the previous machine's folders");
+owners.close();
 rmSync(root, { recursive: true, force: true });
 console.log(failed === 0 ? "\nALL GREEN" : `\n${failed} FAILED`);
 process.exit(failed === 0 ? 0 : 1);

@@ -1,5 +1,5 @@
 import { readFileSync, statSync } from "node:fs";
-import { basename, extname } from "node:path";
+import { basename, dirname, extname } from "node:path";
 import { projectKey, projectOf, sha } from "./shared.ts";
 import type { Reader, Row } from "./types.ts";
 
@@ -12,7 +12,7 @@ export function rowsForMemory(fp: string, mtime: Date, folder?: string, raw = re
   const text = folder === undefined ? body : `${basename(fp, extname(fp))}\n\n${body}`;
   const place = folder === undefined ? { project: projectOf(fp), agent: "claude" } : { project: projectKey(folder), agent: "notes" };
   const hash = sha(folder === undefined ? "memory:" + fp + text : `notes:${place.project}\n${fp}\n${text}`);
-  return [{ source, ...place, session_id: null, role: null, ts, path: fp, text, hash, kind: "conversation", tool: null }];
+  return [{ source, ...place, folder: dirname(fp), session_id: null, role: null, ts, path: fp, text, hash, kind: "conversation", tool: null }];
 }
 
 export const claudeMemory: Reader = {

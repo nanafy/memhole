@@ -1,4 +1,4 @@
-import ts from "typescript";
+import ts from "typescript6";
 
 const KEEP = /^\/\/\/\s*<reference|@ts-(?:ignore|expect-error|nocheck|check)\b|[@#]__(?:PURE|NO_SIDE_EFFECTS)__|@vite-ignore|webpackIgnore/;
 const TYPE_TAG = /@(?:param|returns?|type|typedef|template|callback|property|prop|satisfies|import|overload|enum|this|extends|augments|implements)\b/;

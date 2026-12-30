@@ -8,6 +8,7 @@ import { readTrail } from "./trail.ts";
 import { READERS } from "./harnesses.ts";
 import { RUN, runsOf, words } from "./runs.mjs";
 import { liveSessions } from "./live-sessions.ts";
+import { IN_CALL } from "./markers.mjs";
 import { liveDropDir, recordLiveDrops } from "./live-drop.mjs";
 
 export { RUN };
@@ -31,8 +32,10 @@ export type ChatText = { sources: { text: string; ts: number }[]; foreign: { tex
 
 export function chatText(rows: Row[], goes: (r: Row) => boolean): ChatText {
   const sources: ChatText["sources"] = [], foreign: ChatText["foreign"] = [];
+  const answered = new Set(rows.flatMap((r) => (r.tool === IN_CALL ? [r.key] : [])));
   for (const r of rows) {
     const ts = Date.parse(String(r.ts));
+    if (r.kind === "tool" && r.key && answered.has(r.key)) continue;
     if (r.kind !== "conversation") { foreign.push({ text: r.kind === "tool" ? r.text.split("\n").slice(2).join("\n") : r.text, ts: ts || 0 }); continue; }
     if (goes(r) && r.source === "transcript" && (r.role === "user" || r.role === "assistant") && Number.isFinite(ts)) sources.push({ text: r.text, ts });
   }
@@ -85,7 +88,7 @@ export function trailCalls(be: Backend, projectsDir: string, dataDir: string, ha
     if (!ids.length) continue;
     const list = byChat.get(t.chat) ?? [];
     const alt = ids.join("|");
-    list.push({ at: Date.parse(t.ts), id: new RegExp(`"id"\\s*:\\s*(?:${alt})(?!\\d)|\\bid (?:${alt}) ·|^(?:${alt}) (?:\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d|no date) [\\w-]+: `, "m") });
+    list.push({ at: Date.parse(t.ts), id: new RegExp(`"id"\\s*:\\s*(?:${alt})(?!\\d)|\\[\\s*(?:${alt})\\s*,\\s*"(?:user|assistant|agent-prompt|note)"|\\bid (?:${alt}) ·|^## Chat \\d+, id (?:${alt}), |^(?:${alt}) (?:\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d|no date) [\\w-]+: `, "m") });
     byChat.set(t.chat, list);
   }
   const out = new Map<string, { key: string; file: string; chat: string }>();

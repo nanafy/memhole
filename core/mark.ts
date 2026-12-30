@@ -1,4 +1,4 @@
-import { resolve } from "node:path";
+import { folderPath } from "./index-values.mjs";
 import { readUserConfig, withConfigLock, writeUserConfig } from "./user-config.mjs";
 import { makeGate, readRules, type Rules } from "./visibility.ts";
 import { projectKey } from "./harnesses.ts";
@@ -12,7 +12,7 @@ export type Stamp = [l: number, c: number, machine: string];
 export type RuleChange = { list: string; action: "add" | "remove"; value: string; stamp: Stamp };
 type Clocks = Record<string, Record<string, Stamp>>;
 
-const after = (a: Stamp, b: Stamp) => (a[0] !== b[0] ? a[0] > b[0] : a[1] !== b[1] ? a[1] > b[1] : a[2] > b[2]);
+export const after = (a: Stamp, b: Stamp) => (a[0] !== b[0] ? a[0] > b[0] : a[1] !== b[1] ? a[1] > b[1] : a[2] > b[2]);
 const readClocks = (home?: string): Clocks => {
   const c = readUserConfig(home).syncClocks;
   return c && typeof c === "object" ? (c as Clocks) : {};
@@ -41,7 +41,7 @@ const LISTS: Record<string, (r: Rules) => { get: () => string[]; set: (v: string
   "private.projects": (r) => ({ get: () => r.private.projects, set: (v) => { r.private.projects = v; } }),
 };
 
-const folderKey = (folder: string) => projectKey(resolve(folder));
+const folderKey = (folder: string) => projectKey(folderPath(folder));
 const KEYS_SENT = "sync_keys_sent";
 const keysSent = (be: Backend): string[] => JSON.parse(be.syncMeta(KEYS_SENT) ?? "[]");
 
@@ -54,11 +54,11 @@ export function applyMark(be: Backend, m: Mark): MarkResult {
     if (!rules) throw new Error("config.json does not parse; fix it before marking turns");
     const before = JSON.stringify(rules);
     const add = m.verb === "hide" || m.verb === "private";
-    const meta = new Map(be.docMeta(m.ids).map((r) => [r.id, r]));
+    const ids = m.folder || m.session ? m.ids : be.withTwins(m.ids), meta = new Map(be.docMeta(ids).map((r) => [r.id, r]));
     const refused = m.ids.filter((id) => !meta.has(id)).map((id) => ({ id, reason: "no row with this id" }));
-    const rows = m.ids.flatMap((id) => meta.get(id) ?? []);
+    const rows = ids.flatMap((id) => meta.get(id) ?? []);
     let values: string[];
-    if (m.folder) values = [resolve(m.folder).replace(/\\/g, "/")];
+    if (m.folder) values = [folderPath(m.folder)];
     else if (m.session) {
       for (const r of rows) if (!r.session_id) refused.push({ id: r.id, reason: "a memory note belongs to no session" });
       values = rows.flatMap((r) => r.session_id ?? []);
@@ -92,7 +92,7 @@ export function keepPrivate(be: Backend, ids: number[]): void {
   if (!ids.length) return;
   const rules = readRules();
   if (!rules) throw new Error("config.json does not parse, so no turn moves to another chat until it does");
-  const chatOnly = { hidden: [], forget: [], private: { folders: [], projects: [], turns: [], sessions: rules.private.sessions } };
+  const chatOnly = { aliasPairs: rules.aliasPairs, hidden: [], forget: [], private: { ...rules.private, turns: [] } };
   const seen = makeGate(be, chatOnly, false).visible(ids);
   const held = ids.filter((id) => !seen.has(id));
   if (held.length) applyMark(be, { verb: "private", ids: held, session: false });

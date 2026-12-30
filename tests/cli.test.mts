@@ -120,7 +120,7 @@ ok(onnxWeightPath("C", "a/b", "q8") === join("C", "a/b", "onnx", "model_quantize
   "onnxWeightPath maps q8 / fp16 / fp32 to transformers.js file names");
 
 {
-  const TOKENS = ["--help", "--help=x", "--version", "--", "--project", "--k", "--json", "--bogus", "q", "repeats"];
+  const TOKENS = ["--help", "--help=x", "--version", "--", "--project", "--k", "--json", "--bogus", "q", "repeats", "backup", "to", "--backup", "--verify", "--replace", "--take-over", "restore", "from", "finish", "--previous", "--without-files", "--at"];
   const shapes: string[][] = [[]];
   for (let len = 1; len <= 3; len++) {
     const prev = shapes.filter((s) => s.length === len - 1);
@@ -176,7 +176,7 @@ if (!existsSync(bundle)) {
   const broken = { ...isolated, EMBED_URL: "not a url" };
   const sanity = run(["q"], broken);
   ok(sanity.status === 1 && /EMBED_URL/.test(sanity.stderr), `a broken config really does fail the normal path: exit ${sanity.status}`);
-  for (const argv of [["--help"], ["zoom", "1", "--help"], ["--help=x"], ["--project", "--", "--help"], ["--k", "5", "--help"], ["--version"]]) {
+  for (const argv of [["--help"], ["zoom", "1", "--help"], ["--help=x"], ["--project", "--", "--help"], ["--k", "5", "--help"], ["restore", "finish", "--without-files", "--help"], ["restore", "from", "x", "--previous", "--help"], ["--version"]]) {
     const r = run(argv, broken);
     const wanted = argv.includes("--version") ? pkgVersion : "usage:";
     ok(r.status === 0 && r.stdout.startsWith(wanted), `answered without loading the config: [${argv.join(" ")}] exit ${r.status}`);
@@ -297,5 +297,14 @@ const hsl = parseArgs(["--", "hooks", "sync"]), hsw = parseArgs(["--whole", "hoo
 ok(hsl.cmd === "search" && hsl.args.query === "hooks sync" && hsw.cmd === "search" && hsw.args.depth === "whole" && hsw.args.query === "hooks sync",
   "-- hooks sync and --whole hooks sync stay searches");
 ok(USAGE.includes("hooks") && USAGE.includes("sync"), "usage documents hooks sync");
+{
+  const at = (...more: string[]) => { try { const c = parseArgs(["restore", "from", "x", ...more]); return c.cmd === "restore" && c.verb === "from" ? String(c.at) : c.cmd; } catch (e) { return `error: ${(e as Error).message}`; } };
+  ok(at() === "null" && at("--at", "2026-12-29") === "2026-12-29" && at("--at", "list") === "list" && /^error: --at takes a day/.test(at("--at", "yesterday")) && /^error: --at takes a day/.test(at("--at", "2026-13-40")) && /^error: --at names the backup itself/.test(at("--at", "2026-12-29", "--previous")),
+    `restore from takes --at with a day or the word list, and refuses another word, a day that is none and --previous beside it (${at("--at", "2026-13-40")})`);
+  let finish = ""; try { parseArgs(["restore", "finish", "--at", "list"]); } catch (e) { finish = (e as Error).message; }
+  ok(finish === "--at goes with memhole restore from <folder>", `restore finish refuses --at (${finish})`);
+}
+ok(USAGE.includes("\n  memhole restore from <folder> [--previous] [--at <day>|list]\n  memhole restore finish --without-files\n") && !/cannot restore/.test(USAGE) && /"backup", "restore", "mcp"/.test(USAGE),
+  "usage has both forms of restore beside the backup's, lists the word among those that can start a search, and no longer says that this version cannot restore");
 console.log(failed ? `\n${failed} FAILED` : "\nall cli tests passed");
 process.exit(failed ? 1 : 0);

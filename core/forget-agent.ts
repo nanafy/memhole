@@ -1,3 +1,4 @@
+import { withKept } from "./backup-days.ts";
 import { existsSync } from "node:fs";
 import { dirname } from "node:path";
 import { getConfig, readIndexSettings } from "./config.ts";
@@ -5,6 +6,7 @@ import { codexContextFiles } from "./codex-context.mjs";
 import { readUserConfigOrNull } from "./user-config.mjs";
 import { isChatId, isSessionId, sealedSessions } from "./forget-list.mjs";
 import { markForgotten } from "./forget.ts";
+import { HELD_DELETE, onHold } from "./restore-hold.ts";
 import { cascadeSummary } from "./cascade.ts";
 
 export type Caller = { agent: "codex" | "agy" | "hermes" | "pi" | "opencode"; chat: string; root: string };
@@ -57,7 +59,11 @@ export async function chatOf(caller: Caller): Promise<{ sessions: string[]; nati
   return chat.sessions.every(isChatId) ? { sessions: chat.sessions } : { error: "a Hermes session in this chat has an id memhole cannot use" };
 }
 
-export async function forgetForCaller(caller: Caller, args: { deleteAfterClose?: string; preview?: boolean; about?: string[]; parts?: string[]; minutes?: number },
+export async function forgetForCaller(...asked: Parameters<typeof forgetAsked>): Promise<string> {
+  return withKept(await forgetAsked(...asked), getConfig().dbPath);
+}
+
+async function forgetAsked(caller: Caller, args: { deleteAfterClose?: string; preview?: boolean; about?: string[]; parts?: string[]; minutes?: number },
   { tool = "memory_forget", sweep = async () => { (await import("./sweep-queue.mjs")).requestSweep(); } }: { tool?: string; sweep?: () => unknown } = {}): Promise<string> {
   const chat = await chatOf(caller);
   if ("error" in chat) return `Nothing was forgotten: ${chat.error}.`;
@@ -70,13 +76,15 @@ export async function forgetForCaller(caller: Caller, args: { deleteAfterClose?:
     return indexedParts(caller.agent === "agy" ? "antigravity" : caller.agent, chat.sessions, args, tool);
   }
   const { openBackend } = await import("./tool-run.ts");
+  const held = onHold(getConfig().dbPath);
+  const kept = held && caller.agent === "agy" ? "agy's own copy of the chat stays for as long." : KEPT[caller.agent];
   if (args.preview) {
     const { projectsDir, dbPath } = getConfig();
     const { planIndexed } = await import("./forget-index.ts");
     const plan = await planIndexed(openBackend(), projectsDir, dirname(dbPath), chat.sessions, caller.agent, { holders: false });
     const choice = chat.native ? ` Alternatively, only if the user explicitly wants Codex's own copy deleted too, pass deleteAfterClose: ${chat.native} on confirmation. After the trusted SessionEnd hook runs, memhole asks Codex to delete this standalone thread. If the hook never runs or Codex refuses, its copy stays.` : "";
-    return `Nothing was forgotten yet. Forgetting this whole chat takes its ${plan.purge.length} row(s) out of memhole's index and also deletes every copy memhole can find: ${cascadeSummary(plan.found)}. ` +
-      `A turn a fork made before then copied stays with the fork. ${KEPT[caller.agent]}${choice} It cannot be undone. Tell the user this count and that it cannot be undone, and call ${tool} again without preview only after they say yes.`;
+    return `Nothing was forgotten yet. Forgetting this whole chat ${held ? `hides its ${plan.purge.length} row(s) from search. ${HELD_DELETE} Then a sweep takes them` : `takes its ${plan.purge.length} row(s)`} out of memhole's index and also deletes every copy memhole can find: ${cascadeSummary(plan.found)}. ` +
+      `A turn a fork made before then copied stays with the fork. ${kept}${choice} It cannot be undone. Tell the user this count and that it cannot be undone, and call ${tool} again without preview only after they say yes.`;
   }
   const rows = chat.sessions.reduce((n, s) => n + openBackend().sessionRows(s).length, 0);
   if (native) markForgotten({ session: caller.chat, agent: "codex", scope: "agent", native });
@@ -90,11 +98,11 @@ export async function forgetForCaller(caller: Caller, args: { deleteAfterClose?:
     try { be.tombChats(chat.sessions.map((session) => ({ session, agent: caller.agent }))); } finally { be.close(); }
   } catch {  }
   await sweep();
-  const later = `The sweep that starts now takes its ${rows} row(s) and every copy memhole finds out of the index.`;
+  const later = held ? `Its ${rows} row(s) stay in the index, hidden from search. ${HELD_DELETE}` : `The sweep that starts now takes its ${rows} row(s) and every copy memhole finds out of the index.`;
   if (caller.agent === "agy") {
-    return `This chat is forgotten. Search hides it at once, in every mode, and memhole stores nothing more from it. ${later} ${KEPT.agy} agy's logs keep the chat's id. ` +
+    return `This chat is forgotten. Search hides it at once, in every mode, and memhole stores nothing more from it. ${later} ${kept} agy's logs keep the chat's id. ` +
       (sealed ? "This chat is sealed: start a new agy chat to keep working." : "This chat is not sealed, since memhole runs here without its agy plugin: keep working if you like, but nothing more from it is remembered.");
   }
   return `This chat is forgotten. Search hides it at once, in every mode, and memhole stores nothing more from it. ${later} ` +
-    `${native ? "After the SessionEnd hook runs, memhole asks Codex to delete its copy. If the hook never runs or Codex refuses, its copy stays." : KEPT[caller.agent]} ${SEAL[caller.agent]} Do not repeat, sum up or mention what was forgotten.`;
+    `${native ? "After the SessionEnd hook runs, memhole asks Codex to delete its copy. If the hook never runs or Codex refuses, its copy stays." : kept} ${SEAL[caller.agent]} Do not repeat, sum up or mention what was forgotten.`;
 }

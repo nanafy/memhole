@@ -10,14 +10,15 @@ import { FORGET_DESCRIPTION, FORGET_TOOL, PREVIEW_DESCRIPTION, SEALED, forgetCha
 
 const MARK = "// Written by memhole hooks add";
 
-const RUN = `function index() {
+const RUN = `function index(chat) {
   let ok = true;
+  const env = { ...process.env, MEMHOLE_INDEX_CHAT: chat || "" };
   try {
     if (process.platform === "win32") {
-      const r = spawnSync('start "" /b memhole index', { shell: true, stdio: "ignore", windowsHide: true, timeout: 5000 });
+      const r = spawnSync('start "" /b memhole index', { shell: true, stdio: "ignore", windowsHide: true, timeout: 5000, env });
       ok = !r.error && r.status === 0;
     } else {
-      const c = spawn("memhole", ["index"], { detached: true, stdio: "ignore" });
+      const c = spawn("memhole", ["index"], { detached: true, stdio: "ignore", env });
       c.on("error", () => { ok = false; });
       c.unref();
     }
@@ -128,9 +129,10 @@ function turn(chat, open) {
 const sealed = (chat) => !!data && isId(chat) && existsSync(join(data, "sealed", chat));
 // agy writes a CHECKPOINT step to the chat's log when it compacts the chat. This reads only what the log gained since
 // the last look, kept in the data folder, which sits at <agy home>/plugin_data/<plugin> beside brain/.
+const logOf = (chat) => (data && isId(chat) ? join(dirname(dirname(data)), "brain", chat, ".system_generated", "logs", "transcript_full.jsonl") : "");
 function compactedSince(chat) {
-  if (!data || !isId(chat)) return false;
-  const log = join(dirname(dirname(data)), "brain", chat, ".system_generated", "logs", "transcript_full.jsonl");
+  const log = logOf(chat);
+  if (!log) return false;
   const mark = join(data, "compact", chat);
   let from = 0, size = 0;
   try { from = Number(readFileSync(mark, "utf8")) || 0; } catch {}
@@ -187,11 +189,12 @@ try {
       if (text) out = { injectSteps: [...(out.injectSteps ?? []), ...note(text).injectSteps] };
     }
   } else if (process.argv[2] === "stop") {
-    try { turn(chatOf(JSON.parse(input || "{}")), false); } catch {}
+    let chat = "";
+    try { chat = chatOf(JSON.parse(input || "{}")); turn(chat, false); } catch {}
     const db = indexPath();
     const prevReq = lastLine(db + ".sweep-request");
     const startedAt = Date.now();
-    const launched = index();
+    const launched = index(logOf(chat));
     await waitBrief(db, prevReq, startedAt, launched);
   }
 } catch {}

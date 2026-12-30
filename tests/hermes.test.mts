@@ -153,6 +153,7 @@ ok(q("SELECT 1 FROM docs WHERE agent='hermes'").length === 0, "index.agents with
 
 writeFileSync(config, JSON.stringify({ index: { agents: "all", tools: ["*"] } }));
 const r1 = await runIngest(quiet);
+ok(q("SELECT paths FROM folders f JOIN docs d ON d.folder=f.id WHERE d.session_id='hses_1'")[0]?.paths === JSON.stringify(["C:/work/demo/sub", "C:/work/demo"]), "hermes rows keep their working folders");
 type Doc = { session_id: string; role: string; text: string; kind: string; project: string; ts: string; tool: string | null; source: string };
 const docs = (where = "1") => q<Doc>(`SELECT session_id, role, text, kind, project, ts, tool, source FROM docs WHERE agent='hermes' AND ${where}`);
 const turns = docs("source='transcript'"), tools = docs("source='tool'");
@@ -212,6 +213,11 @@ await runIngest(quiet);
 ok(!shown("hses_late").length && !shown("hses_late_2").length,
   `a whole-chat mark made after compression hides the turns from before it (${shown("hses_late").join("|")})`);
 be.close();
+writer.prepare("INSERT INTO sessions (id, source, started_at) VALUES ('mobile', 'telegram', ?)").run(t0 + 300);
+addMsg.run("mobile", "user", "What is a kumquat?", null, null, null, t0 + 301, 0, 1);
+await runIngest(quiet);
+const { found } = await import("./fixture/folder-search.mts");
+ok(found("kumquat", "mobile"), "a private folder leaves a Hermes messenger chat searchable");
 
 const { hermes, hermesStartState, hermesChat } = await import("../core/readers/hermes.ts");
 const fromProfile = hermes.roots({ ...getConfig(), hermesHome: join(hermesHome, "profiles", "work") }, {} as Parameters<typeof hermes.roots>[1]).sort();

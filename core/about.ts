@@ -1,10 +1,10 @@
 import { readFileSync, existsSync } from "node:fs";
 import { run } from "./exec-guard.ts";
-import { repoRootFor, projectGroup, projectScope } from "./projects.ts";
+import { repoRootFor, projectScope } from "./projects.ts";
 import { getConfig } from "./config.ts";
 import { settingNumber } from "./settings.ts";
 import type { Backend } from "./backend.ts";
-import type { Gate } from "./visibility.ts";
+import { currentGate, type Gate } from "./visibility.ts";
 
 export type Identifier =
   | { kind: "file"; path: string; line?: number; endLine?: number }
@@ -57,7 +57,7 @@ export type AboutResult = {
 const CAP = { fileLines: 60, commits: 10, indexRows: 12, candidates: 10, snippet: 400 };
 const CTX = 15;
 
-export function about(be: Backend, raw: string, project: string, gate?: Gate): AboutResult {
+export function about(be: Backend, raw: string, project: string, gate: Gate | null = currentGate(be)): AboutResult {
   const id = parseIdentifier(raw);
   const res: AboutResult = {
     identifier: raw,
@@ -66,7 +66,7 @@ export function about(be: Backend, raw: string, project: string, gate?: Gate): A
     sources_unavailable: [],
   };
 
-  const root = repoRootFor(project);
+  const root = repoRootFor(project, gate?.aliasPairs);
 
   if (id?.kind === "file") {
     if (!root) {
@@ -144,14 +144,13 @@ function resolveFile(res: AboutResult, root: string, rel: string, id: Identifier
   }
 }
 
-function resolveIndex(res: AboutResult, be: Backend, raw: string, project: string, gate?: Gate): void {
-  const resolved = projectScope(be.distinctProjects(), project, gate?.excludeProjects).keys;
-  const keys = (resolved.length ? resolved : projectGroup(project)).filter((k) => !gate?.excludeProjects.includes(k));
-  if (!keys.length) { res.index = { rows: [], total: 0, projects: [] }; res.sources_unavailable.push("index"); return; }
+function resolveIndex(res: AboutResult, be: Backend, raw: string, project: string, gate: Gate | null): void {
+  const keys = gate ? projectScope(be.projects(gate), project, gate.aliasPairs).keys : [];
+  if (!gate || !keys.length) { res.index = { rows: [], total: 0, projects: [] }; res.sources_unavailable.push("index"); return; }
   const like = `%${raw.replace(/[\\%_]/g, (c) => "\\" + c)}%`;
 
-  const found = be.indexDiscussion(keys, like, CAP.indexRows, CAP.snippet);
-  const ok = gate?.visible(found.rows.map((r) => r.id));
+  const found = be.indexDiscussion(keys, like, CAP.indexRows, CAP.snippet, gate.folders);
+  const ok = gate.visible(found.rows.map((r) => r.id));
   const rows = ok ? found.rows.filter((r) => ok.has(r.id)) : found.rows;
   const total = found.total - (found.rows.length - rows.length);
 

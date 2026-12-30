@@ -234,7 +234,7 @@ ok(all(not (SECRET_ENV & set(e.get("env") or {})) and (e.get("env") or {}).get("
 out = json.loads(a.handle_tool_call("memory_search", {"query": "after setup"}))
 notes = " ".join(out.get("notes", []))
 ok("memhole setup --agents claude,codex,hermes" in notes, f"an agent list without hermes comes back as a note on a result ({notes})")
-ok(f"memhole config hermesHome {hermes_root}" in notes,
+ok(f"memhole config hermesHome {Path(hermes_root).resolve()}`" in notes,
    "a Hermes root memhole does not read comes back as a note, named as the root even inside a profile")
 out = json.loads(a.handle_tool_call("memory_search", {"query": "list me"}))
 ok(out.get("results") == [{"id": 8, "query": "list me"}] and len(out.get("notes", [])) == 2,

@@ -239,7 +239,7 @@ On all 23,867 benchmark chats in one index with no search limit and Claude Sonne
   <picture>
     <source media="(max-width: 600px)" srcset="docs/assets/how-phone.svg">
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/how-dark.svg">
-    <img alt="How a search works on your PC with no LLM. You ask in plain words. memhole searches by meaning, one sentence at a time, and by exact word. A small local model rereads the top hits to help rank them. Your agent gets exact sentences with dates, and opens the rest of the message when needed." src="docs/assets/how-light.svg" width="838">
+    <img alt="How a search works on your PC with no LLM. You ask in plain words. memhole searches by meaning, one sentence at a time, and by exact word. What you asked and what was answered count together when it ranks the hits. Your agent gets exact sentences with dates, and opens the rest of the message when needed." src="docs/assets/how-light.svg" width="838">
   </picture>
 </p>
 
@@ -304,6 +304,7 @@ Full methodology, caveats, and raw CSVs are in [docs/BENCHMARKS.md](docs/BENCHMA
 | **Refusal shield** | Filters false model refusals and retry loops out of search and session recaps. [Refusal shield](docs/REFERENCE.md#refusal-shield) |
 | **Notes and PDFs** | Point it at a notes folder or an Obsidian vault and your agent searches it with your chats. PDFs get searched separately. |
 | **All your machines** | Sync your index across your machines with a self-hosted sync server. [Sync](docs/REFERENCE.md#sync-across-machines) |
+| **Backup** | Write the index into a folder your cloud drive syncs, encrypted with a key file if you ask, and build it again on a new machine. [Backup](docs/REFERENCE.md#back-up-and-restore-the-index) |
 | **Local** | The index stays on your machine with no account and no API key. [Privacy](docs/REFERENCE.md#privacy) |
 | **Nothing to maintain** | No markdown memory files to edit by hand, and no LLM calls to save or search your chats. |
 

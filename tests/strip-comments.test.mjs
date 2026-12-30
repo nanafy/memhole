@@ -1,5 +1,5 @@
 import { readFileSync, readdirSync } from "node:fs";
-import ts from "typescript";
+import ts from "typescript6";
 import { kindOf, sameProgram, stripComments } from "../scripts/strip-comments.mjs";
 
 let failed = 0;

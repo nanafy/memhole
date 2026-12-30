@@ -1,6 +1,9 @@
 import { scanIdentifiers } from "./about.ts";
 import { chatKey, isHelperFile } from "./backend.ts";
 
+import type { HitExchange } from "./exchange-hits.ts";
+import { nearestTurn } from "./whole-turns.mjs";
+
 const SHARED_KEYS = ["source", "agent", "project", "machine"] as const;
 
 type Hit = Record<string, unknown>;
@@ -9,17 +12,18 @@ const CHATS = new Set(["transcript", "tool"]);
 const SECONDS = /^(\d{4}-\d\d-\d\dT\d\d:\d\d):[\d.]+Z$/;
 
 function thin(hit: Hit, chatOf: Map<string, number>): Hit {
-  const { score: _, path, session, identifiers, ...rest } = hit;
-  const out: Hit = { ...rest };
-  if (typeof hit.ts === "string") out.ts = hit.ts.replace(SECONDS, "$1Z");
+  const { score: _, path, session, identifiers, exchanges, ...rest } = hit;
+  const out: Hit = { ...rest }, minute = (ts: unknown) => typeof ts === "string" ? ts.replace(SECONDS, "$1Z") : ts;
+  if (typeof hit.ts === "string") out.ts = minute(hit.ts);
   if (typeof path === "string" && CHATS.has(String(hit.source))) {
     const key = chatKey(path, session as string | undefined);
     if (!chatOf.has(key)) chatOf.set(key, chatOf.size + 1);
     out.chat ??= chatOf.get(key);
     if (hit.role === "user" && (hit.subagent || isHelperFile(path))) out.role = "agent-prompt";
   } else if (path !== undefined && hit.source !== "history") out.path = path;
-  const seen = new Set(scanIdentifiers(String(hit.text), Infinity));
-  const unseen = Array.isArray(identifiers) ? identifiers.filter((i) => !seen.has(i)) : [];
+  if (exchanges) return { ...out, exchanges: (exchanges as HitExchange[]).map((x) => ({ ...x, ts: minute(x.ts), turns: x.turns.map(([id, role, text, ts]) => (ts ? [id, role, text, minute(ts)] : [id, role, text])) })) };
+  if (!Array.isArray(identifiers) || !identifiers.length) return out;
+  const seen = new Set(scanIdentifiers(String(hit.text), Infinity)), unseen = identifiers.filter((i) => !seen.has(i));
   if (unseen.length) out.identifiers = unseen;
   return out;
 }
@@ -68,7 +72,9 @@ function conversations(hits: Hit[]) {
 export const REPLY_MAX = 48_000;
 
 function cutTexts(value: unknown, width: number): unknown {
-  const cut = (hits: Hit[]) => hits.map((h) => (typeof h.text === "string" && h.text.length > width ? { ...h, text: `${h.text.slice(0, width)}…` } : h));
+  const short = (text: string) => text.length > width ? `${text.slice(0, width)}…` : text;
+  const cut = (hits: Hit[]) => hits.map((h) => typeof h.text === "string" ? { ...h, text: short(h.text) }
+    : h.exchanges ? { ...h, exchanges: (h.exchanges as HitExchange[]).map((x) => ({ ...x, match: nearestTurn(x), turns: x.turns.map(([id, role, text, ...ts]) => [id, role, short(text), ...ts]) })) } : h);
   if (Array.isArray(value)) return cut(value);
   const reply = value as { results?: Hit[]; since_top?: { results: Hit[] } };
   if (!reply || typeof reply !== "object" || !Array.isArray(reply.results)) return value;

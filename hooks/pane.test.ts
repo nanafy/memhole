@@ -12,6 +12,8 @@ test('hits come from a bare list or the deep shape', () => {
   expect(hitsFrom(HITS).map(h => h.id)).toEqual([7, 9])
   expect(hitsFrom({ depth: 'deep', keep_going: '', results: HITS }).map(h => h.id)).toEqual([7, 9])
   expect(hitsFrom({ error: 'no project' })).toEqual([])
+  const chat = { project: 'C--code-demo', exchanges: [{ ts: '2026-09-18T00:52Z', turns: [[7, 'user', 'why?'], [8, 'assistant', 'the sweep was slow']] }, { ts: null, turns: [[9, 'user', 'thanks']] }] }
+  expect(hitsFrom([chat]).map(h => [h.id, h.project, h.text])).toEqual([[8, 'C--code-demo', 'the sweep was slow'], [9, 'C--code-demo', 'thanks']])
 })
 
 test('/memhole with words searches them and the pane lists the hits', async ($, on) => {

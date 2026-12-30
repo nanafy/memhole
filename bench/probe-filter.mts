@@ -80,13 +80,12 @@ for (const k of [30, 200, 1000, 4096, 4097, 20000]) {
 
 const POOL = 30;
 const projects = live
-  .prepare("SELECT project, COUNT(*) n FROM docs GROUP BY project ORDER BY n")
-  .all() as { project: string; n: number }[];
+  .prepare("SELECT COUNT(*) n FROM docs GROUP BY project ORDER BY n").all() as { n: number }[];
 const needed = (n: number) => Math.ceil((total / n) * POOL);
 const unservable = projects.filter((p) => needed(p.n) > (kCap ?? Infinity));
 console.log(`\nQ4 over-fetch feasibility (POOL=${POOL}, k cap=${kCap ?? "none"}):`);
 console.log(`  distinct projects: ${projects.length}`);
-console.log(`  smallest project: "${projects[0].project}" (${projects[0].n} rows) needs k≈${needed(projects[0].n).toLocaleString()}`);
+console.log(`  smallest project: ${projects[0].n} rows needs k≈${needed(projects[0].n).toLocaleString()}`);
 console.log(`  projects over-fetch CANNOT serve: ${unservable.length}/${projects.length}`);
 live.close();
 

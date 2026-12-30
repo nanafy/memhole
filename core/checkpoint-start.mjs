@@ -3,10 +3,11 @@ import { join, dirname, basename } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import { createHash } from "node:crypto";
 import { configPath, readUserConfigOrNull, resolveSetting, wantsRecap } from "./user-config.mjs";
-import { forgetCuts, forgottenSessions } from "./forget-list.mjs";
+import { forgetCuts, forgottenSessions, inCut, partCuts } from "./forget-list.mjs";
+import { chatFolders } from "./lines.mjs";
 import { startedChats } from "./started.mjs";
 import { isHarnessText, messageText } from "./markers.mjs";
-import { gitLines, gitState, indexCoverage, removedKeys } from "./checkpoint-facts.mjs";
+import { gitLines, gitState, indexCoverage, otherChats, privateMarks, removedKeys } from "./checkpoint-facts.mjs";
 
 
 const REMOVED = "[removed]";
@@ -59,7 +60,8 @@ function privateAction(msg) {
   return b ? b.input?.action ?? null : null;
 }
 
-function parseTurns(file, drop = new Set(), spans = true, cutFrom) {
+function parseTurns(file, drop, spans, cutFrom, rule) {
+  const project = basename(dirname(file)), track = chatFolders();
   const out = [];
   let inPrivate = false;
   for (const line of readFileSync(file, "utf8").split("\n")) {
@@ -71,6 +73,7 @@ function parseTurns(file, drop = new Set(), spans = true, cutFrom) {
     } catch {
       continue;
     }
+    const dirs = track(d?.cwd);
     if (d.type !== "user" && d.type !== "assistant") continue;
     if (d.isApiErrorMessage === true || d.message?.stop_reason === "refusal" || d.message?.model === "<synthetic>") continue;
     if (cutFrom !== undefined && (!d.timestamp || d.timestamp >= cutFrom)) break;
@@ -82,7 +85,7 @@ function parseTurns(file, drop = new Set(), spans = true, cutFrom) {
       inPrivate = true;
     }
     if (action === "end") { inPrivate = false; continue; }
-    if (inPrivate) continue;
+    if (inPrivate || (spans && rule.raw(project, dirs))) continue;
     let text = textOf(d.message);
     if (text === REMOVED || drop.has(d.uuid) || (text && drop.has(turnHash(d.uuid, text)))) continue;
     if (d.type === "assistant" && (text.startsWith("API Error:") || /safeguards flagged this message|appears to violate our usage policy|stopped by a safety classifier|\[general_harms\]/i.test(text))) continue;
@@ -252,6 +255,24 @@ function main() {
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: context } }));
 }
 
+const AGENTS = { codex: "Codex", antigravity: "Antigravity", hermes: "Hermes" };
+const OTHERS_MAX = 3;
+
+function othersLine(project, after, user, privateMode, passed) {
+  const priv = privateMarks(privateMode ? {} : user), hidden = new Set(Array.isArray(user.hidden) ? user.hidden : []);
+  const cuts = forgetCuts(user), parts = partCuts(user);
+  const open = (r) => !priv.sessions.has(r.chat) && !priv.turns.has(r.hash);
+  const shown = (r) => open(r) && !passed.has(r.chat) && !hidden.has(r.hash) && !parts.get(r.chat)?.has(r.hash) && !inCut(cuts, r.chat, r.ts);
+  const chats = otherChats(user, project, after, shown, !privateMode, OTHERS_MAX + 1);
+  if (!chats.length) return "";
+  return [
+    `**Another agent worked in this project${after ? " after your last Claude Code chat" : ""}:**`,
+    ...chats.slice(0, OTHERS_MAX).map((r) => `- ${AGENTS[r.agent] ?? r.agent}, last message ${ymd(r.ts)} ${hhmm(r.ts)} UTC: \`memory_timeline\` with \`chat: ${r.id}\``),
+    ...(chats.length > OTHERS_MAX ? ["- and more before these"] : []),
+    "Read them before you say where the work stands or go on with it.",
+  ].join("\n");
+}
+
 function beamFor(j) {
   let level = String(process.argv[2] || resolveSetting("checkpointLevel", "CHECKPOINT_LEVEL", DEFAULT_LEVEL).value).toLowerCase();
   if (!LEVELS[level]) level = DEFAULT_LEVEL;
@@ -263,34 +284,39 @@ function beamFor(j) {
   const projDir = dirname(transcriptPath);
   const curId = basename(transcriptPath, ".jsonl");
 
-  const forgotten = new Set(forgottenSessions(readUserConfigOrNull()));
-  const started = startedChats();
-  let prev;
-  try {
-    prev = readdirSync(projDir)
-      .filter((f) => f.endsWith(".jsonl") && basename(f, ".jsonl") !== curId && !forgotten.has(basename(f, ".jsonl")) && !started.has(basename(f, ".jsonl")))
-      .map((f) => {
-        const p = join(projDir, f);
-        return { p, m: statSync(p).mtimeMs };
-      })
-      .sort((a, b) => b.m - a.m)[0];
-  } catch {
-    return;
-  }
-  if (!prev) return;
-
   const user = readUserConfigOrNull();
   if (user === null) return;
+  const passed = new Set([...forgottenSessions(user), ...startedChats().keys()]);
+  let chats = [];
+  try {
+    chats = readdirSync(projDir)
+      .filter((f) => f.endsWith(".jsonl") && basename(f, ".jsonl") !== curId && !passed.has(basename(f, ".jsonl")))
+      .flatMap((f) => {
+        const p = join(projDir, f);
+        try { return [{ p, m: statSync(p).mtimeMs }]; } catch { return []; }
+      })
+      .sort((a, b) => b.m - a.m);
+  } catch (e) {
+    if (e.code !== "ENOENT") return;
+  }
+
   const priv = user.private ?? {};
   const list = (v) => (Array.isArray(v) ? v : []);
-  const norm = (p) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-  const privateMode = !!cwd && list(priv.folders).some((f) => norm(cwd) === norm(f) || norm(cwd).startsWith(norm(f) + "/"));
-  if (!privateMode && list(priv.sessions).includes(basename(prev.p, ".jsonl"))) return;
+  const { rule } = privateMarks(user);
+  const privateMode = !!cwd && rule.closed(cwd);
   const removed = removedKeys();
   if (removed === null) return;
-  const cutFrom = forgetCuts(user).get(basename(prev.p, ".jsonl"));
-  const turns = parseTurns(prev.p, new Set([...removed, ...list(user.hidden), ...(privateMode ? [] : list(priv.turns))]), !privateMode, cutFrom);
-  if (!turns.length) return;
+  const drop = new Set([...removed, ...list(user.hidden), ...(privateMode ? [] : list(priv.turns))]), cuts = forgetCuts(user);
+  let prev, turns = [];
+  for (const chat of chats) {
+    const id = basename(chat.p, ".jsonl");
+    if (!privateMode && list(priv.sessions).includes(id)) continue;
+    turns = parseTurns(chat.p, drop, !privateMode, cuts.get(id), rule);
+    if (turns.length) { prev = chat; break; }
+  }
+  const until = [...turns].reverse().find((t) => t.ts)?.ts ?? "";
+  const others = wantsRecap() ? othersLine(basename(projDir), until, user, privateMode, passed) : "";
+  if (!turns.length) return others;
 
   let dumpPath = "";
   try {
@@ -302,7 +328,7 @@ function beamFor(j) {
     dumpPath = prev.p;
   }
 
-  return wantsRecap() ? renderBeam(turns, gitState(cwd), dumpPath, level, prev) : undefined;
+  return wantsRecap() ? [others, renderBeam(turns, gitState(cwd), dumpPath, level, prev)].filter(Boolean).join("\n\n") : undefined;
 }
 
 try {

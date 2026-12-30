@@ -154,7 +154,7 @@ ok(code === 0, `the server exits when its client closes standard input (${code})
 if (code === "still running") server.kill();
 
 const db = join(home, "memory.db");
-const asked = spawnSync(process.execPath, [entry, "index"], { cwd: work, env, encoding: "utf8", timeout: 30_000 });
+const asked = spawnSync(process.execPath, [entry, "index"], { cwd: work, env: { ...env, MEMHOLE_INDEX_CHAT: "/a chat.jsonl" }, encoding: "utf8", timeout: 30_000 });
 ok(asked.status === 0 && /in the background/.test(asked.stdout), `memhole index returns at once (${asked.status}: ${(asked.stdout + asked.stderr).trim().slice(-200)})`);
 const lastLine = (f: string) => { try { return readFileSync(f, "utf8").trim().split("\n").at(-1) ?? ""; } catch { return ""; } };
 let served = false;
@@ -162,6 +162,7 @@ for (let i = 0; i < 240 && !served; i++) {
   await new Promise((r) => setTimeout(r, 500));
   served = !!lastLine(db + ".sweep-request") && lastLine(db + ".sweep-done") === lastLine(db + ".sweep-request") && !existsSync(db + ".sweep-worker");
 }
+ok(Buffer.from(lastLine(db + ".sweep-request").split(":")[2] ?? "", "base64url").toString() === "/a chat.jsonl", "the request names the chat an add-on gave");
 ok(served, `the queue worker runs the packaged sweep for that request and exits (${lastLine(db + ".sweep.log").slice(-200)})`);
 
 for (let i = 0; i < 60 && existsSync(join(home, "memory.db.lock")); i++) await new Promise((r) => setTimeout(r, 500));

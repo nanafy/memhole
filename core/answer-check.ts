@@ -1,3 +1,4 @@
+import type { SearchGate } from "./visibility.ts";
 import type { DocRow, SqliteBackend } from "./backend.ts";
 import { ftsQuery, OVERFETCH, POOL } from "./search.ts";
 import { isInside } from "./names.mjs";
@@ -156,20 +157,20 @@ function findGoal(query: string, draft: string, rows: Evidence[], lookup: (terms
 }
 
 export function checkAnswer(be: SqliteBackend, query: string, ids: number[], check: AnswerCheck,
-  visible: (ids: number[]) => Set<number>, since: string | undefined, until: string) {
+  gate: SearchGate, since: string | undefined, until: string) {
   const read = (keys: number[]) => {
-    const allowed = visible(keys);
+    const allowed = gate.visible(keys);
     return [...be.hydrateDocs(keys.filter(id => allowed.has(id)), true).values()].filter((r): r is Evidence =>
       r.source === "transcript" && r.role === "user" && !!r.ts && Number.isFinite(Date.parse(r.ts)) &&
       (!since || r.ts >= since) && r.ts < until);
   };
-  const rows = read(ids), known = be.distinctProjects();
+  const rows = read(ids), known = be.projects(gate);
   const first = rows[0];
   const lookup = (terms: string, start = since) => {
     if (!first || !oneScope(rows, known)) return [];
     const limit = POOL * OVERFETCH;
     const chunks = be.bm25(ftsQuery(terms), limit, {
-      source: "transcript", projectKeys: [...new Set(rows.map(r => r.project))], agent: first.agent, since: start, until,
+      source: "transcript", projectKeys: [...new Set(rows.map(r => r.project))], agent: first.agent, since: start, until, gate,
     });
     if (chunks.length === limit) return [];
     return read([...new Set(be.chunkDocs(chunks).values())]).filter(r => oneScope([...rows, r], known));

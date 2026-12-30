@@ -87,7 +87,7 @@ try {
    if(counts.size)console.log('mem usage: '+[...counts].map(([k,v])=>`${v} ${k}`).join(', '));
    else if(events.findLast(e=>e.turn===hook.turn_id && e.event==='UserPromptSubmit')?.historyRequested)console.log('mem: history not consulted for this request about past work.');
  } else if(hook.hook_event_name==='SessionStart' && hook.source==='compact'){
-   const ids=[...new Set(events.flatMap(e=>e.ids??[]).reverse())].slice(0,30).reverse() as number[];
+   const ids=[...new Set(events.toReversed().flatMap(e=>e.ids??[]))].slice(0,30) as number[];
    const visible=gate.visible(ids);
    if(visible.size){console.log('Memory evidence retained across compaction (zoom before relying on it):');
      for(const id of ids)if(visible.has(id)){const r=be.getDoc(id);if(r)console.log(`@mem:${id} ${r.ts??''} ${r.text.slice(0,240).replace(/\s+/g,' ')}`);}}

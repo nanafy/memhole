@@ -48,8 +48,8 @@ ok((npmEntry.packageArguments ?? []).map((a) => a.value).join(" ") === "mcp", "s
 ok(pkg.name === "memhole" && pkg.bin.memhole === "dist/memhole.mjs" && pkg.bin.memsearch === "dist/memsearch.mjs",
   "package.json is memhole and installs memhole, plus memsearch from its own entry");
 
-const transformers = pkg.dependencies["@huggingface/transformers"];
-ok(/^\d+\.\d+\.\d+$/.test(transformers), `package.json pins one version of transformers (${transformers})`);
+const loose = Object.entries(pkg.dependencies).filter(([, v]) => !/^\d+\.\d+\.\d+$/.test(v)).map(([n, v]) => `${n} ${v}`);
+ok(loose.length === 0, `package.json pins one version of every package it needs (${loose.join(", ") || Object.keys(pkg.dependencies).length})`);
 const library = createRequire(createRequire(import.meta.url).resolve("@huggingface/transformers"));
 const engine = join(dirname(library.resolve("onnxruntime-node/package.json")), "bin");
 const libs = readdirSync(engine, { recursive: true }).filter((f) => /onnxruntime.*\.(dll|dylib|so(\.\d+)*)$/.test(f));

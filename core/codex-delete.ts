@@ -1,11 +1,11 @@
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
-import { createInterface } from "node:readline";
 import type { Backend } from "./backend.ts";
 import { codexThreads } from "./codex-chat.ts";
 import { codexContextFiles, codexPath } from "./codex-context.mjs";
 import { getConfig } from "./config.ts";
 import { nativeCodex } from "./forget-list.mjs";
+import { linesOf } from "./lines.mjs";
 import { readUserConfigOrNull } from "./user-config.mjs";
 import { VERSION } from "./usage.ts";
 
@@ -30,7 +30,7 @@ function deleteThread(home: string, threadId: string): Promise<void> {
     child.once("close", () => finish(new Error("Codex closed without answering")));
     const send = (method: string, params: object, id?: number) =>
       child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
-    createInterface({ input: child.stdout }).on("line", (line) => {
+    const answer = (line: string) => {
       if (done) return;
       let message;
       try { message = JSON.parse(line); } catch { return; }
@@ -41,7 +41,8 @@ function deleteThread(home: string, threadId: string): Promise<void> {
       ready = true;
       send("initialized", {});
       send("thread/delete", { threadId }, 2);
-    });
+    };
+    (async () => { for await (const line of linesOf(child.stdout)) answer(line); })().catch(finish);
     send("initialize", { clientInfo: { name: "memhole", version: VERSION } }, 1);
   });
 }

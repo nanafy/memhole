@@ -60,7 +60,7 @@ const of = (i: number) => hits.find((h) => h.id === ids[i])!;
 check("hits before and after the move share one chat number", of(3).chat === of(7).chat && of(3).chat !== of(0).chat && of(5).chat !== of(3).chat, hits);
 check("without Switchboard nobody started a chat", !hits.some((h) => h.subagent) && of(3).role === "user" && !("subagent" in opened(ids[3])) && !(await chat(ids[0])).subagents);
 check("the messages typed in a moved chat are one list", (await chat(ids[7])).lines.map((l) => l.id).join() === [ids[3], ids[6]].join());
-check("each chat counts for what the person keeps asking", new Set(be.typed([]).map((r) => r.chat)).size === 3);
+check("each chat counts for what the person keeps asking", new Set(be.typed().map((r) => r.chat)).size === 3);
 const gate = () => currentGate(be, false, root)!;
 const recap = () => sessionRecap(db, be, gate(), root, "new", "test", true).find((l) => l.startsWith("Previous session"));
 
@@ -81,7 +81,7 @@ check("zoom names the subagent that asked for this one", opened(ids[5]).subagent
 check("the text names each with the id that opens it", renderTimeline(mine).includes(`${ids[5]} 2026-12-24 10:05 counter-2, for critic-1`));
 const topic = await timelineTool(be, { queries: ["weakest word lighthouse text"] }, {}, encoder);
 check("a line by a subagent says so", "lines" in topic && topic.lines.find((l) => l.id === ids[4])!.who === "subagent critic-1" && topic.lines.find((l) => l.id === ids[3])!.who === "agent-prompt" && topic.chats?.length === 1 && topic.chats[0].typed === 2, topic);
-check("what agents ask each other is not what the person keeps asking", be.typed([]).map((r) => r.chat).join() === [TOP, TOP].join() && [...be.hydrateDocs(ids, true).keys()].join() === [ids[0], ids[8]].join());
+check("what agents ask each other is not what the person keeps asking", be.typed().map((r) => r.chat).join() === [TOP, TOP].join() && [...be.hydrateDocs(ids, true).keys()].join() === [ids[0], ids[8]].join());
 const late = said(TWO, agy, "assistant", 30, "it has nine words", "antigravity");
 be.writeRows([late], [[late.text]], [Array.from(vec(late.text))]);
 check("the last chat of the person is not a subagent's", recap()?.includes(TOP) === true, recap());

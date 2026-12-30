@@ -15,9 +15,11 @@ import { SqliteBackend } from "../core/backend.ts";
 import { resolveProjectKeys, REPO_ROOTS } from "../core/projects.ts";
 import { about } from "../core/about.ts";
 import { checkTool, rerankTool, searchTool, zoomManyTool, zoomTool } from "../core/tools.ts";
+import { shownMessages } from "../core/whole-turns.mjs";
 import { excerpt } from "../core/excerpt.ts";
 import { interleave, renderTimeline, timelineTool } from "../core/timeline.ts";
 import { leanReply } from "../core/lean-reply.ts";
+import { OMITTED } from "../core/whole.ts";
 import { DEEP_DIRECTIVE } from "../core/deep-directive.ts";
 import { fakeEmbed, fakeEncoder } from "./fixture/fake-encoder.mjs";
 
@@ -203,7 +205,8 @@ check("V1", schemaVersion(db) === SCHEMA_VERSION, `user_version ${schemaVersion(
 }
 
 const QUERIES = ["alpha topic approach message", "alpha schema reranker decision", "alpha vector index recall"];
-const alphaKeys = resolveProjectKeys(be.distinctProjects(), ALPHA).keys;
+const { currentGate } = await import("../core/visibility.ts");
+const alphaKeys = resolveProjectKeys(be.projects(currentGate(be)!), ALPHA).keys;
 const inGroup = (p: string) => alphaKeys.includes(p);
 
 let f1 = 0, f2 = 0;
@@ -281,7 +284,7 @@ check("L2", !normalPools.dense.includes(toolDoc.id) && !normalPools.sparse.inclu
     `normal search identical with a document added: ${same}/${queries.length}; source 'document': ${docHits.length} hit(s), first ${docHits[0]?.id} (want ${docId}); conversation keyword rows for it ${inConv}; empty document lane -> ${"error" in docMiss ? "error" : "hits"}; mirror lookups ${mirrored}; after purge vec_doc/fts_doc/chunks ${left.join("/")}`);
 }
 
-const distinct = be.distinctProjects();
+const distinct = be.projects(currentGate(be)!);
 const cased = resolveProjectKeys(distinct, ALPHA.toUpperCase());
 check("N1", cased.keys.length === 1 && cased.keys[0] === ALPHA, `resolve("${ALPHA.toUpperCase()}") -> ${JSON.stringify(cased.keys)}`);
 const miss = resolveProjectKeys(distinct, "totally-not-a-real-project-zzz");
@@ -433,8 +436,8 @@ check("L1", under.index?.total === 1 && under.index.rows[0]?.text.includes("my_f
   sbe.writeRows(requests, extra, extra.flat().map(fakeEmbed).map(v => Array.from(v)));
   const ask = { query: "orchard schedule", depth: "whole" as const, since: "2026-12-08", rerank: false };
   const reused = await searchTool(sbe, ask, {}, fakeEncoder);
-  check("S6", "whole" in reused && new Set(reused.results.map(r => r.id)).size === requests.length &&
-    reused.results.length === requests.length, "whole search reuses user matches beyond the fusion cutoff once");
+  check("S6", "whole" in reused && new Set(reused.results.map(r => r.id)).size === RERANK_TOP &&
+    reused.results.length === RERANK_TOP, "whole search takes each of its matches once");
   const limited = await searchTool(sbe, { ...ask, k: 1 }, {}, fakeEncoder);
   check("S7", "whole" in limited && limited.results.length === 1, "an explicit k limits the direct matches");
   const crowded = requests.map((r, i) => ({ ...said("09", r.text + " multilingual ".repeat(80), 100 + i), role: "user" }));
@@ -442,8 +445,8 @@ check("L1", under.index?.total === 1 && under.index.rows[0]?.text.includes("my_f
   sbe.writeRows(crowded, chunks, chunks.flat().map(fakeEmbed).map(v => Array.from(v)));
   const capped = await searchTool(sbe, { ...ask, since: "2026-12-09" }, {}, fakeEncoder);
   check("S8", "whole" in capped && capped.omitted.length > 0 && Buffer.byteLength(leanReply(capped)) <= 20 * 1024 &&
-    new Set([...capped.results.map(r => r.id), ...capped.omitted]).size === crowded.length &&
-    capped.results.every(r => sbe.getDoc(r.id)?.text === r.text), "extra matches respect the byte limit and keep zoom IDs");
+    capped.omitted.length === OMITTED && new Set([...capped.results.map(r => r.id), ...capped.omitted]).size === capped.results.length + OMITTED &&
+    capped.results.every(r => sbe.getDoc(r.id)?.text === r.text), "a reply stays under the byte limit, holds whole messages, and names the best of what did not fit");
   const record = (i: number, ts: string, text: string, project = ALPHA) => {
     const row = { ...said("10", text, 200 + i), role: "user", ts: ts + ":00.000Z", project };
     const parts = passagesFor(row, ["*"]);
@@ -511,13 +514,13 @@ check("L1", under.index?.total === 1 && under.index.rows[0]?.text.includes("my_f
   sdb.close();
   for (const ext of ["", "-wal", "-shm"]) rmSync(sPath + ext, { force: true });
   const st = "depth" in deep ? deep.since_top : undefined;
-  const top = "depth" in deep ? deep.results[0] : undefined;
-  const found = !!st && top?.id !== moved && st.from === top?.ts && st.results.some((h) => h.id === moved) &&
-    st.results.every((h) => !!h.ts && h.ts > st.from) && st.note.startsWith(`Today is ${st.today}.`) && st.note.includes("what is true now");
+  const top = shownMessages(deep)[0], later: { id: number; ts: string | null }[] = shownMessages(st);
+  const found = !!st && top?.id !== moved && st.from === top?.ts && later.some((h) => h.id === moved) &&
+    later.every((h) => !!h.ts && h.ts > st.from) && st.note.startsWith(`Today is ${st.today}.`) && st.note.includes("what is true now");
   const lastSt = "depth" in last ? last.since_top : undefined;
   check("S3", found && "depth" in timed && !timed.since_top && Array.isArray(plain) &&
     !!lastSt && lastSt.results.length === 0 && lastSt.note.includes("found no later turn"),
-    `top ${top?.ts?.slice(0, 10)} -> since_top ${st ? st.results.map((h) => h.ts?.slice(0, 10)).join(",") : "missing"}; ` +
+    `top ${top?.ts?.slice(0, 10)} -> since_top ${st ? later.map((h) => h.ts?.slice(0, 10)).join(",") : "missing"}; ` +
     `sorted by time -> ${"depth" in timed && timed.since_top ? "a since_top" : "none"}; top is newest -> ${lastSt ? `${lastSt.results.length} later` : "missing"}`);
 }
 
@@ -554,8 +557,8 @@ check("L1", under.index?.total === 1 && under.index.rows[0]?.text.includes("my_f
   check("D3", !before && moved && back, `note re-stamped into the window: before ${before}, after ${moved}, restored ${back}`);
 
   const day = await searchTool(be, { query: "alpha topic approach message", k: 20, since: "2026-07-12", until: "2026-07-12", rerank: false, depth: "normal" }, {}, fakeEncoder);
-  check("D4", Array.isArray(day) && day.length > 0 && day.every((h) => h.ts?.startsWith("2026-07-12")),
-    Array.isArray(day) ? `one bare date: ${day.length} hits, days ${[...new Set(day.map((h) => h.ts?.slice(0, 10)))].join(",")}` : `error ${"error" in day ? day.error : "deep"}`);
+  const days: string[] = shownMessages(day).map((h) => h.ts?.slice(0, 10));
+  check("D4", days.length > 0 && days.every((d) => d === "2026-07-12"), `one bare date: ${days.length} hits, days ${[...new Set(days)].join(",")}`);
 
   const bad = await searchTool(be, { query: "x", since: "yesterday" });
   const flipped = await searchTool(be, { query: "x", since: "2026-08-01", until: "2026-07-01" });
@@ -566,10 +569,8 @@ check("L1", under.index?.total === 1 && under.index.rows[0]?.text.includes("my_f
 }
 
 {
-  const pool = async (query: string) => {
-    const r = await searchTool(be, { query, k: 8, rerank: false, depth: "normal" }, {}, fakeEncoder);
-    return Array.isArray(r) ? r.map((h) => h.id) : [];
-  };
+  const pool = async (query: string): Promise<number[]> =>
+    shownMessages(await searchTool(be, { query, k: 8, rerank: false, depth: "normal" }, {}, fakeEncoder)).map((h) => h.id);
   const ids = [...(await pool("alpha topic approach message")), ...(await pool("beta keyword token"))];
   const distinct = new Set(ids).size;
   const r = await rerankTool(be, { query: "alpha schema reranker decision", ids: [...ids, ...ids, 987654321], k: 5 }, {}, fakeEncoder);
@@ -586,7 +587,7 @@ check("L1", under.index?.total === 1 && under.index.rows[0]?.text.includes("my_f
     `the long note (${passages.length} passages) was scored on passage ${passages.indexOf(scored ?? "") + 1}, the one the question quotes`);
 
   const found = await searchTool(be, { query: passages.at(-1)!, depth: "normal" }, {}, fakeEncoder);
-  const shown = [Array.isArray(found) ? found.find((h) => h.id === longId)?.text : undefined, "error" in deep ? undefined : deep.results[0]?.text];
+  const shown = [shownMessages(found).find((h) => h.id === longId)?.text, "error" in deep ? undefined : deep.results[0]?.text];
   check("R4", shown.every((t) => t?.startsWith("…") && t.includes(passages.at(-1)!.slice(0, 200))), `the long note shows its matching passage: ${shown.map((t) => t?.slice(0, 40)).join(" | ")}`);
 
   const down = await rerankTool(be, { query: "alpha", ids: ids.slice(0, 4) }, {}, { ...fakeEncoder, rerank: async () => null });

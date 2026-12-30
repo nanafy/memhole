@@ -23,7 +23,7 @@ function lockIndex() {
   }
 }
 
-process.exitCode = await run(entryArgs("ingest"));
+process.exitCode = await run([...entryArgs("ingest"), ...process.argv.slice(2)]);
 const release = lockIndex();
 if (!release) console.log("[sweep] another ingest active — leaving embed server up for it");
 else try { stopOwnedServer(cfg.dbPath, basename(cfg.embedModelPath)); } finally { release(); }

@@ -72,7 +72,7 @@ export function formGroups(rows: Member[], near: number[][], decided: ReadonlySe
 export async function findPairs(be: Backend, gate: Gate, min: number | null = EMBED.repeatCut ?? null): Promise<Pairs> {
   const t0 = performance.now();
   if (min === null) return { cut: null, typed: 0, months: {}, ms: 0, rows: [], near: [] };
-  const clean = be.typed(gate.excludeProjects).filter((r) => words(r.text) >= MIN_WORDS && !isHarness(r.text));
+  const clean = be.typed(gate.folders).filter((r) => words(r.text) >= MIN_WORDS && !isHarness(r.text));
   const seen = gate.visible(clean.map((r) => r.id));
   const rows = clean.filter((r) => seen.has(r.id));
   const months: Record<string, number> = {};

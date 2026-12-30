@@ -1,5 +1,5 @@
-export const SWITCHES = ["json", "all", "deep", "whole", "no-rerank", "help", "version", "yes", "private", "public", "session", "reset", "replace", "repull", "account-token", "codex-index-only", "now", "unsure", "new-only", "selection"];
-export const VALUED = ["k", "project", "agent", "source", "since", "until", "sort", "before", "after", "agents", "tools", "redact-secrets", "keep-tool-days", "gpu", "gpu-above", "workspace", "data", "port", "host", "backup", "token", "name"];
+export const SWITCHES = ["json", "all", "deep", "whole", "no-rerank", "help", "version", "yes", "private", "public", "session", "reset", "replace", "repull", "account-token", "codex-index-only", "now", "unsure", "new-only", "selection", "verify", "take-over", "previous", "without-files", "encrypt"];
+export const VALUED = ["k", "project", "agent", "source", "since", "until", "sort", "before", "after", "agents", "tools", "redact-secrets", "keep-tool-days", "gpu", "gpu-above", "workspace", "data", "port", "host", "backup", "token", "name", "at"];
 
 declare const __MEMSEARCH_VERSION__: string;
 export const VERSION: string =
@@ -36,6 +36,10 @@ export const USAGE = `usage:
   memhole sync retire <machine>
   memhole sync serve [--data DIR] [--port N] [--host H] | --backup DIR [--data DIR]
   memhole sync add-user <name> [--reset] [--data DIR] [--json]
+  memhole backup [to <folder>] [--encrypt] [--verify] [--replace] [--take-over]
+  memhole backup off
+  memhole restore from <folder> [--previous] [--at <day>|list]
+  memhole restore finish --without-files
   memhole mcp
   memhole index
   memhole recap < hook.json
@@ -101,7 +105,21 @@ keeps one index for all of a person's machines, on 127.0.0.1:8787 with its files
 <home>/sync-server; put a TLS proxy in front of it before other machines reach it, and stop
 it with Ctrl+C. --backup copies its files while it runs. "memhole sync add-user" adds a
 person to it and prints their account token once; --reset gives them a new one and stops
-the old one. "memhole mcp" gives the same search tools to any agent that can add an MCP
+the old one. "memhole backup to" writes a backup of the index and the config file into
+<folder>/memhole-backup, which a cloud drive's program can sync; only what changed since the last one is
+written. --verify also reads every file it would keep, --replace lets an index that reaches less far
+overwrite the backup, and --take-over lets another copy of memhole write into a folder. --encrypt makes a
+key file and encrypts every file but a short readme with it; each later backup of this machine is encrypted too. A copy of
+that file opens the backup on another machine, and without one nobody can, so keep a copy elsewhere. The folder is remembered: after that memhole backs up
+there by itself, after indexing and at most once an hour, "memhole backup" alone does it now, and "memhole backup off" stops it. "memhole restore
+from" puts the index of the newest backup in <folder> back, with the hide and private rules of its config
+file; a folder name with a space is quoted. It needs the index's place to be free or to hold an index with no messages, and it never
+replaces one that has any. --previous takes the backup before the newest, when the newest has not fully
+arrived. The newest backup of each of the last 7 days stays in the folder: --at 2026-12-29 restores that
+day's, and --at list names the days. So text that memhole rm or a forget removed can stay in the backups
+for 7 days, and longer while no newer backups take their place. It restores no chat file, so nothing is indexed into the restored index until the files are back.
+"memhole restore finish --without-files" ends that hold for good with no chat file restored: it joins the
+backup's forget rules and says what the next indexing then removes. "memhole mcp" gives the same search tools to any agent that can add an MCP
 server, over standard input and output: add it as the command, with no arguments. As it starts,
 it indexes in the background and downloads the models if they are missing. "memhole index"
 indexes new chats in the background, syncs when this machine is logged in, and returns at
@@ -113,7 +131,7 @@ chat starts, "memhole recap": the last chat in that folder, read from the hook J
 standard input, "memhole handles": what each @mem handle in a prompt points at, and "memhole compacted": the
 memory searches the last agy compaction of the chat dropped. "memhole pane" serves the repeats inbox (Drafts,
 In use and Stash) as a web page on 127.0.0.1, which the agy plugin shows beside the chat; run by hand, it opens in the browser and saves for Claude Code unless --agent names antigravity. "hooks sync" updates every installed add-on in place from the current package without touching custom files. "hooks remove" takes one away, and alone it shows which are on. A query that starts with
-"zoom", "repeats", "saved", "setup", "folders", "config", "rm", "forget", "hide", "private", "sync", "mcp", "index", "recap",
+"zoom", "repeats", "saved", "setup", "folders", "config", "rm", "forget", "hide", "private", "sync", "backup", "restore", "mcp", "index", "recap",
 "handles", "compacted", "pane" or "hooks" is a search unless it is one of the forms above; "--" also ends flag parsing.`;
 
 export function earlyCommand(argv: string[]): "help" | "version" | null {

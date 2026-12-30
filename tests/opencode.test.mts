@@ -60,6 +60,7 @@ ok(q("SELECT 1 FROM docs WHERE agent='opencode'").length === 0, "index.agents wi
 
 writeFileSync(config, JSON.stringify({ index: { agents: "all" } }));
 const r1 = await runIngest(quiet);
+ok(q("SELECT paths FROM folders f JOIN docs d ON d.folder=f.id WHERE d.session_id='" + CHAT + "'")[0]?.paths === JSON.stringify(["C:/work/oc/cwd"]), "opencode rows keep their working folders");
 type Doc = { session_id: string; role: string; text: string; kind: string; project: string; ts: string; tool: string | null };
 const docs = (where = "1") => q<Doc>(`SELECT session_id, role, text, kind, project, ts, tool FROM docs WHERE agent='opencode' AND ${where}`);
 const turns = docs("source='transcript'"), tools = docs("source='tool'");
@@ -153,10 +154,12 @@ ok(docs("session_id='ses_x_b'").every((t) => t.project === "?"), "a chat with no
 const be = makeBackend();
 const visible = makeGate(be, { hidden: [], private: { folders: [], turns: [], sessions: [], projects: [] }, forget: [] }, false).visible([secret, other]);
 ok(!visible.has(secret) && visible.has(other), "a private span starts at its own chat's prompt, never at another chat's");
-const chats = be.typed([]).filter((r) => r.id === secret || r.id === other).map((r) => r.chat);
+const chats = be.typed().filter((r) => r.id === secret || r.id === other).map((r) => r.chat);
 ok(chats.length === 2 && new Set(chats).size === 2 && chats.every((c) => c.startsWith("ses_x_")),
   "repeats count each prompt in its own chat, never in the database file all the chats share");
 be.close();
+const { found } = await import("./fixture/folder-search.mts");
+ok(found("train", "ses_x_b"), "a private folder leaves an opencode chat without a directory searchable");
 
 writer.close();
 const stored = docs().length;

@@ -1,6 +1,7 @@
 export const MEMORY_TONES = {
   done: { tone: "green", semantic: "success", hex: "#55d990" },
   failed: { tone: "red", semantic: "error", hex: "#ff5858" },
+  "backup failed": { tone: "red", semantic: "error", hex: "#ff5858" },
   indexing: { tone: "yellow", semantic: "warning", hex: "#ffcf59" },
   pending: { tone: "yellow", semantic: "warning", hex: "#ffcf59" },
   installing: { tone: "yellow", semantic: "warning", hex: "#ffcf59" },
@@ -15,6 +16,7 @@ export function formatClock(at) {
 
 export function memoryLabel(state, time = "") {
   if (state === "done") return "mem \u2713 " + formatClock(time);
+  if (state === "held") return "mem: on hold after a restore";
   return "mem: " + (state === "failed" ? "index failed" : state);
 }
 

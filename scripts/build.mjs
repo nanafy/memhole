@@ -29,7 +29,7 @@ if (typeof version !== "string") {
   version = undefined;
 }
 
-const OPTIONAL_PEERS = ["effect", "sury", "@valibot/to-json-schema"];
+const OPTIONAL_PEERS = ["effect", "sury", "@valibot/to-json-schema", "jose"];
 const EXTERNAL = ["better-sqlite3", "sqlite-vec", "@huggingface/transformers", "onnxruntime-node", "usearch", "unpdf", ...OPTIONAL_PEERS];
 
 const fingerprints = fingerprintsAt(root, (id, e) => console.log(`${id} reader gets the version as its mark: ${e.message}`));

@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createInterface } from "node:readline";
+import { linesOf } from "../core/lines.mjs";
 import { resolveSetting } from "../core/user-config.mjs";
 import {claimRuntime, installActive, verifiedRuntime, runtimePaths} from '../core/runtime.mjs';
 import {installRuntime,probeRuntime} from './runtime.mjs';
@@ -27,6 +27,7 @@ const spawnServer = (stdio) => {
   return spawn(process.execPath,args,{cwd:app??root,stdio,windowsHide:true,env});
 };
 const send = (msg) => process.stdout.write(JSON.stringify(msg) + "\n");
+const eachLine = async (stream, use) => { for await (const line of linesOf(stream)) use(line); };
 const log = (s) => process.stderr.write(`[memhole] ${s}\n`);
 
 const serverOff = (() => {
@@ -76,8 +77,7 @@ function runStub(off = false) {
   let attempts = 0;
   let installing = false;
 
-  const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
-  rl.on("line", (line) => {
+  const fromClient = (line) => {
     if (mode === "spliced") {
       if (childReady) child.stdin.write(line + "\n"); else queued.push(line);
       return;
@@ -100,11 +100,12 @@ function runStub(off = false) {
     } else if (msg.id !== undefined) {
       send({ jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: `not available while installing: ${msg.method}` } });
     }
-  });
-  rl.on("close", () => {
+  };
+  const clientGone = () => {
     if (child) { try { child.stdin.end(); } catch {} child.on("close", () => process.exit(0)); setTimeout(() => process.exit(0), 5000).unref(); }
     else process.exit(0);
-  });
+  };
+  eachLine(process.stdin, fromClient).then(clientGone, clientGone);
 
   const poll = setInterval(async () => {
     if (off || mode !== "stub" || installing) return;
@@ -139,8 +140,7 @@ function runStub(off = false) {
     mode = "spliced";
     child = spawnServer(["pipe", "pipe", "inherit"]);
     const deadline = setTimeout(() => { if (!childReady) { const c = child; revert(`did not answer initialize within ${SPLICE_DEADLINE_MS / 1000} s`); c.kill(); } }, SPLICE_DEADLINE_MS);
-    const out = createInterface({ input: child.stdout, crlfDelay: Infinity });
-    out.on("line", (line) => {
+    eachLine(child.stdout, (line) => {
       if (childReady) { process.stdout.write(line + "\n"); return; }
       let msg; try { msg = JSON.parse(line); } catch { return; }
       if (msg.id !== INIT_ID) return;
@@ -150,7 +150,7 @@ function runStub(off = false) {
       for (const q of queued.splice(0)) child.stdin.write(q + "\n");
       send({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
       log("runtime ready; real server attached");
-    });
+    }).catch(() => {});
     child.on("close", (code, signal) => { clearTimeout(deadline); revert(`exited (${signal ?? `code ${code}`})`); });
     child.on("error", (e) => { clearTimeout(deadline); revert(`failed to start: ${e.message}`); });
     child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: INIT_ID, method: "initialize", params: initParams ?? {

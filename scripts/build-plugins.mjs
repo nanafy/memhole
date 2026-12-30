@@ -92,6 +92,7 @@ async function claudePlugin(out) {
  }
  cpSync(join(root,'core/use-first.mjs'),join(out,'hooks/use-first.ts'));lf(join(out,'hooks/use-first.ts'));
  cpSync(join(root,'core/mem-status.mjs'),join(out,'hooks/footer.ts'));lf(join(out,'hooks/footer.ts'));
+ cpSync(join(root,'core/whole-turns.mjs'),join(out,'hooks/reply.ts'));lf(join(out,'hooks/reply.ts'));
  cpSync(join(root,'scripts/win'),join(out,'scripts/win'),{recursive:true});
  const own=Object.fromEntries(HOOK_PROGRAMS.map(name=>['programs/'+name,join(root,PLUGIN_PROGRAMS[name])]));
  await build({...bundleOptions,outdir:out,external:['tsx'],entryPoints:{'scripts/entry':join(root,'scripts/entry.mjs'),

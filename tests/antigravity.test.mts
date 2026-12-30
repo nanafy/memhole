@@ -26,7 +26,7 @@ cpSync(log, join(root, "agy", "brain", CHAT, ".system_generated", "logs", "trans
 const list = new Database(join(root, "agy", "conversation_summaries.db"));
 list.exec("CREATE TABLE conversation_summaries (conversation_id text PRIMARY KEY, workspace_uris text NOT NULL)");
 const WORKSPACE = join(root, "fruit");
-list.prepare("INSERT INTO conversation_summaries VALUES (?, ?)").run(CHAT, JSON.stringify([pathToFileURL(WORKSPACE).href]));
+list.prepare("INSERT INTO conversation_summaries VALUES (?, ?)").run(CHAT, JSON.stringify([pathToFileURL(WORKSPACE).href, "file:///home/linux/other", "file:///%ZZ", pathToFileURL(join(root, "second")).href]));
 list.close();
 
 (globalThis as any).fetch = async (_url: string, init: { body: string }) => {
@@ -53,6 +53,7 @@ const turns = docs("AND source='transcript'");
 const tools = docs("AND source='tool'");
 ok(turns.filter((t) => t.kind !== "injected").length === 4 && tools.length === 1, `4 turns and 1 tool row from one log, its copies left alone (${turns.length} turns, ${tools.length} tool rows)`);
 ok(turns.every((t) => t.session_id === CHAT && t.project === projectKey(WORKSPACE)), "rows carry the chat id and the project of agy's first workspace folder");
+ok(q("SELECT paths FROM folders f JOIN docs d ON d.folder=f.id WHERE d.session_id='" + CHAT + "'")[0]?.paths === JSON.stringify([WORKSPACE, "/home/linux/other", join(root, "second")]), "antigravity rows keep their working folders");
 ok(turns[0]?.role === "user" && turns[0].text === "Read notes.txt in this folder and tell me in one sentence what the capital of the fruit kingdom is.",
   "the user's turn is what they typed, without the time and settings agy wraps it in");
 ok(turns.some((t) => t.role === "assistant" && t.text === "Mango") && turns.some((t) => t.role === "user" && t.text.startsWith("Thanks. Now answer in one word")),
@@ -82,5 +83,37 @@ ok(calls.find((t) => t.tool === "list_dir")?.text.endsWith("\nnotes.txt") === tr
 const user = docs("AND source='transcript' AND role='user'").map((t) => t.text);
 ok(user.includes("mark this private") && user.includes("a different question after a rewind"), "a rewound step with new text is kept beside the old one");
 
+const { found } = await import("./fixture/folder-search.mts");
+const summaries = new Database(join(root, "agy", "conversation_summaries.db"));
+step({ type: "USER_INPUT", step_index: 11, created_at: "2026-12-05T06:02:00Z", content: "Add a persimmon" });
+summaries.exec("BEGIN EXCLUSIVE");
+let skipped = "";
+try { await runIngest({ log: (s) => { skipped += s; } }); } finally { summaries.exec("ROLLBACK"); }
+ok(skipped.includes("skipped 1 file(s)") && docs("AND role='user' AND source='transcript'").length === user.length, "a locked list reports an unread log and keeps its previous rows");
+await runIngest(quiet);
+ok(docs("AND text='Add a persimmon'").length === 1, "the next sweep picks up the missing turn without another edit");
+for (const [id, addresses] of [["pippin", "[]"], ["quince", '["file:///%ZZ"]'], ["apricot", "{"], ["plum", null], ["pear", null]] as const) {
+  if (addresses !== null) summaries.prepare("INSERT INTO conversation_summaries VALUES (?, ?)").run(id, addresses);
+  const dir = join(root, "agy", "brain", id, ".system_generated", "logs");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "transcript_full.jsonl"), JSON.stringify({ type: "USER_INPUT", step_index: 1, created_at: "2026-12-05T07:00:00Z", content: "Tell me about " + id }));
+}
+await runIngest(quiet);
+ok(found("pippin", "pippin"), "a private folder leaves an Antigravity chat with an empty workspace list searchable");
+ok(found("quince", "quince", []) && docs("AND session_id='quince' AND project='?' AND folder IS NULL").length === 1, "an unusable workspace address keeps its chat indexed under an unknown folder");
+ok(found("quince", "quince", []) && !found("quince", "quince"), "a private folder hides an unknown workspace");
+summaries.exec("UPDATE conversation_summaries SET workspace_uris='[]' WHERE conversation_id='apricot'");
+const marked = join(root, "private");
+for (const [id, dir] of [["plum", WORKSPACE], ["pear", marked]]) {
+  ok(found(id, id, []) && !found(id, id, [marked]), "an unlisted chat has an unknown folder: " + id);
+  summaries.prepare("INSERT INTO conversation_summaries VALUES (?, ?)").run(id, JSON.stringify([pathToFileURL(dir).href]));
+  appendFileSync(join(root, "agy", "brain", id, ".system_generated", "logs", "transcript_full.jsonl"), "\n");
+}
+summaries.close();
+await runIngest(quiet);
+ok(found("apricot", "apricot"), "a malformed workspace list is retried when repaired");
+ok(docs("AND session_id IN ('plum','pear') AND project='?' AND folder IS NOT NULL").length === 2, "a reread fills both folders and keeps the original project");
+ok(found("plum", "plum", [marked]), "an open folder makes a previously unlisted chat searchable");
+ok(found("pear", "pear", []) && !found("pear", "pear", [marked]), "a private folder keeps a previously unlisted chat hidden");
 if (failed) { console.error(`\n${failed} failed`); process.exit(1); }
 console.log("\nall passed");

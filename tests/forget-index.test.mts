@@ -93,7 +93,7 @@ ok(texts(E).length === 0 && be.forgottenTable().sort().join() === [C, E].sort().
   const say = (ts: string, role: string, text: string) => line({ type: "message", id: ts.slice(-6), timestamp: ts, message: { role, content: [{ type: "text", text }] } });
   const opening = say("2026-12-18T09:00:00.000Z", "user", "the opening question both pi chats hold");
   writeFileSync(join(dir, "a-parent.jsonl"), line({ type: "session", version: 3, id: P, timestamp: "2026-12-18T09:00:00.000Z", cwd: "/p" }) + opening + say("2026-12-18T09:01:00.000Z", "assistant", "only the parent pi chat says this"));
-  writeFileSync(join(dir, "b-fork.jsonl"), line({ type: "session", version: 3, id: F, timestamp: "2026-12-18T09:05:00.000Z", cwd: "/p" }) + opening + say("2026-12-18T09:06:00.000Z", "user", "the fork's own pi question"));
+  writeFileSync(join(dir, "b-fork.jsonl"), line({ type: "session", version: 3, id: F, timestamp: "2026-12-18T09:05:00.000Z", cwd: "/other" }) + opening + say("2026-12-18T09:06:00.000Z", "user", "the fork's own pi question"));
   const read = async (f: string) => pi.rows(join(dir, f), { redactSecrets: false, root: join(root, "pi"), mtime: new Date() });
   const parent = await read("a-parent.jsonl");
   write(parent.map((r) => ({ ...r, tool: null, key: null })) as any);
@@ -104,7 +104,15 @@ ok(texts(E).length === 0 && be.forgottenTable().sort().join() === [C, E].sort().
   ok(piPlan.move.length === 1 && !piPlan.tomb.some((t) => t.hash === shared) && piPlan.tomb.length === 1, "the plan moves the turn the fork holds and tombs only the parent's own");
   await forgetIndexed(be, { projectsDir: join(root, "claude", "projects"), dataDir: root, redactSecrets: false }, [P], "pi");
   ok(texts(P).length === 0 && texts(F).includes("the opening question both pi chats hold") && texts(F).includes("the fork's own pi question"), "the fork keeps the turn it copied, and the parent's rows are gone");
+  ok(db.prepare("SELECT paths FROM folders f JOIN docs d ON d.folder=f.id WHERE hash=?").pluck().get(shared) === JSON.stringify(["/p"]), "a shared turn keeps its original folder when a forget moves it");
+  ok(db.prepare("SELECT f.* FROM folders f JOIN docs d ON d.folder=f.id WHERE hash=?").get(shared)?.project === "-other", "a moved turn's place follows its new project");
   ok(!texts(F).includes("only the parent pi chat says this"), "the parent's own turn does not move");
+  const last = db.prepare("SELECT max(id) FROM folders").pluck().get();
+  be.purgeDocs(be.sessionRows(F).map(r => r.id), "local");
+  ok(!db.prepare("SELECT 1 FROM folders f WHERE NOT EXISTS (SELECT 1 FROM docs d WHERE d.folder=f.id)").get(), "the last message takes its old place with it");
+  db.exec("DELETE FROM folders WHERE id=" + last);
+  write([{ ...row("new", "another workspace"), folder: "/new" } as any]);
+  ok(db.prepare("SELECT max(id) FROM folders").pluck().get() > last, "a deleted place number cannot be reused");
 }
 
 if (failed) { console.log(`\n${failed} FAILED`); process.exit(1); }

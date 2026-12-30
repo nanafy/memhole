@@ -10,6 +10,7 @@ delete process.env.MEMHOLE_DB; delete process.env.MEMORY_DB;
 const { parseIdentifier, scanIdentifiers } = await import("../core/about.ts");
 const { chunkText, CHUNK_SIZE, CHUNK_OVERLAP } = await import("../core/chunk.ts");
 const { ftsQuery } = await import("../core/search.ts");
+const { namedDays } = await import("../core/named-days.ts");
 const { classify } = await import("../core/classify.ts");
 const { INJECTED, NOTIFICATION, isHarnessText, messageText } = await import("../core/markers.mjs");
 const { getConfig } = await import("../core/config.ts");
@@ -53,10 +54,26 @@ ok(chunks.every((c) => /[.!?]$/.test(c) || c === chunks[chunks.length - 1]), "ch
 const noSpaces = "x".repeat(5000);
 ok(chunkText(noSpaces).length >= 3 && chunkText(noSpaces).join("").length >= 5000, "text with no boundaries still splits (hard cut) and never stalls");
 
+const days = (q: string) => { const w = namedDays(q, Date.parse("2026-12-25T08:00:00Z")); return w ? `${w.since.slice(0, 13)} ${w.until.slice(0, 13)}` : "none"; };
+const sept22 = "2026-09-21T12 2026-09-24T12";
+ok(["on September 22", "Sept. 22nd", "the 22nd of September", "22 sep 2026", "2026-09-22-notes.md"].every((q) => days(q) === sept22), "a day is read in each of its forms, from noon before it to noon two days after");
+ok(days("Dec 30") === "2025-12-29T12 2026-01-01T12", "a date with no year is the last one that has come");
+ok(days("in July 2023") === "2023-06-30T12 2023-08-02T12" && days("from Dec 3 to Dec 9") === "2026-12-02T12 2026-12-11T12", "a month is a stretch, and so are two days");
+ok(["in Sept. 2025", "in September of 2025", "September 2025", "in September last year"].every((q) => days(q) === "2025-08-31T12 2025-10-02T12"), "a month takes its year from behind it, whatever stands between them");
+ok(["September 3-9, 2025", "3 to 9 September 2025", "from September 3 to September 9, 2025"].every((q) => days(q) === "2025-09-02T12 2025-09-11T12"), "a stretch of days takes the year it gives once");
+ok(["on may 7th", "the 7th of may", "May 7", "on may 7"].every((q) => days(q) === "2026-05-06T12 2026-05-09T12"), "May and March count in small letters where they are plainly a date");
+ok(["it may 10 times fail", "march 3 steps", "Jan 2025 and Dec 2026", "version 1.2 decimals", "2026-13-40", "email from April", "what did we decide"].every((q) => days(q) === "none"), "a verb, a name, a wide stretch and a number that is no date name none");
+ok(["since July", "before May 3", "until the 3rd of May", "since mid-September 2026", "since early July"].every((q) => days(q) === "none"), "nor does a stretch with one end");
+ok(["the 2000 token limit on September 22", "port 2049 on September 22"].every((q) => days(q) === sept22), "a number that no chat is from is no year");
+ok(days("from Dec 20 to Jan 5") === "2025-12-19T12 2026-01-07T12" && days("Dec 28, 2025 to Jan 3") === "2025-12-27T12 2026-01-05T12", "a stretch can run over New Year");
+
 ok(ftsQuery("hello world") === '"hello" OR "world"', `ftsQuery quotes + ORs terms: ${ftsQuery("hello world")}`);
 ok(ftsQuery('a "quoted" (thing) AND/OR') === '"a" OR "quoted" OR "thing" OR "AND" OR "OR"', "punctuation and FTS operators cannot break the MATCH");
 ok(ftsQuery("!!! ???") === '""', "no terms -> empty phrase, not a syntax error");
 ok(ftsQuery("café_x 42") === '"café_x" OR "42"', "unicode letters, underscore and digits are terms");
+ok(ftsQuery("数据库 fix") === '"数 据" OR "据 库" OR "fix"', "a word in a script without spaces is asked for by its pairs of neighbours");
+ok(ftsQuery("useEffect无限2次 字") === '"useEffect" OR "无 限" OR "2" OR "次" OR "字"', "it ends where another script begins, and one character stands alone");
+ok(ftsQuery("เดี๋ยว") === '"เ ดี๋" OR "ดี๋ ย" OR "ย ว"' && ftsQuery("हिन्दी") === '"हिन्दी"', "a mark stays with its letter, and a script with spaces keeps its words whole");
 
 ok(classify("hello", true) === "injected", "isMeta wins regardless of text");
 ok(classify("<task-notification>\nfoo") === "notification", "notification marker at start");

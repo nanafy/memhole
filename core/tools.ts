@@ -2,9 +2,9 @@ import Database from "better-sqlite3";
 import * as sqliteVec from "sqlite-vec";
 import { dirname, isAbsolute } from "node:path";
 import { appendFileSync, existsSync, mkdirSync } from "node:fs";
-import { wholeReply, type WholeReply } from "./whole.ts";
+import { WHOLE_EXCHANGES, talkOf, wholeReply, type WholeReply } from "./whole.ts";
 import { checkAnswer, type AnswerCheck } from "./answer-check.ts";
-import { RERANK_TOP, hybridSearch, searchWithPool, rerankDocs, zoom, type Hit, type SortOrder } from "./search.ts";
+import { RERANK_TOP, hybridSearch, rerankDocs, zoom, type Hit, type SortOrder } from "./search.ts";
 import { MAX_POOLED, SOURCES } from "./names.mjs";
 import { scanIdentifiers } from "./about.ts";
 import { assertSchema, createIndex, hasDocs, openDb } from "./db.ts";
@@ -13,11 +13,16 @@ import { getConfig, readIndexSettings } from "./config.ts";
 import { SqliteBackend, isHelperFile, type Filters } from "./backend.ts";
 import { askedFor, startedChats } from "./started.mjs";
 import type { Encoder } from "./encoder.ts";
+import { chatHits, nearness, type ChatHit, type Label } from "./exchange-hits.ts";
+import type { ExchangeMessage, Ranking } from "./exchanges.ts";
+import { namedDays } from "./named-days.ts";
+import { searchEncoder } from "./onnx-thread.ts";
 import { excerpt, gather } from "./excerpt.ts";
 import { WINDOW } from "./sentences.ts";
 import { SINCE_TOP_K, depthK, deepResponse, sinceTopNote } from "./deep-directive.ts";
 import { settingNumber, settingText } from "./settings.ts";
-import { UNREADABLE, currentGate, makeGate, privateMode, readRules, type Gate } from "./visibility.ts";
+import { shownMessages } from "./whole-turns.mjs";
+import { UNREADABLE, currentGate, makeGate, privateMode, readRules, type Gate, type SearchGate } from "./visibility.ts";
 import { EMBED } from "./models.ts";
 import { LIMITS, POOL, fullReply, groupsOf, keptPairs, listReply, offerPool, type Group, type Marked, type Offers, type PoolGroup, type Repeats, type RepeatsReply, type View } from "./repeats.ts";
 import { dropUnclaimedDraft, editMarks, liveMarks, marksPath, readMarks, type RepeatMark, type Verdict } from "./repeat-marks.ts";
@@ -84,10 +89,10 @@ export const FIRST_INDEX_NOTE =
   "a turn missing here may still be indexed. Search again when it ends.";
 
 export type SearchError = { error: string; requested: string; known_keys: string[]; hint: string };
-export type SinceTopHit = SearchHit | { id: number; ts: string | null; in_results: true };
-export type SinceTop = { from: string; today: string; note: string; results: SinceTopHit[] };
-export type DeepReply = { depth: "deep"; keep_going: string; results: SearchHit[]; since_top?: SinceTop };
-export type SearchResult = SearchHit[] | DeepReply | WholeReply | SearchError;
+export type SinceTopHit<H = SearchHit> = H | { id: number; ts: string | null; in_results: true };
+export type SinceTop<H = SearchHit> = { from: string; today: string; note: string; results: SinceTopHit<H>[] };
+export type DeepReply<H = SearchHit> = { depth: "deep"; keep_going: string; results: H[]; since_top?: SinceTop<H> };
+export type SearchResult = SearchHit[] | ChatHit[] | DeepReply | DeepReply<ChatHit> | WholeReply | SearchError;
 
 export type RerankArgs = { query: string; ids: number[]; k?: number };
 export type RerankHit = Omit<SearchHit, "score"> & { rank: number };
@@ -117,11 +122,11 @@ export function openReadBackend(): SqliteBackend {
   return new SqliteBackend(db);
 }
 
-export function searchFilters(backend: SqliteBackend, args: Pick<SearchArgs, "project" | "agent" | "since" | "until">, gate: Gate): Filters | SearchError {
+export function searchFilters(backend: SqliteBackend, args: Pick<SearchArgs, "project" | "agent" | "since" | "until">, gate: SearchGate): Filters | SearchError {
   let projectKeys: string[] | undefined;
   if (args.project) {
-    const shown = backend.distinctProjects().filter((p) => !gate.excludeProjects.includes(p));
-    const { keys, suggestions } = projectScope(shown, args.project, gate.excludeProjects);
+    const shown = backend.projects(gate);
+    const { keys, suggestions } = projectScope(shown, args.project, gate.aliasPairs);
     if (keys.length === 0) {
       return {
         error: `no project matches "${args.project}"`,
@@ -155,7 +160,70 @@ export function searchFilters(backend: SqliteBackend, args: Pick<SearchArgs, "pr
   if (since && until && since >= until) {
     return { error: "since is not before until", requested: `${args.since} .. ${args.until}`, known_keys: [], hint: "the window is empty; put the earlier date in since" };
   }
-  return { projectKeys, agent, since, until, excludeProjects: gate.excludeProjects, gate: gate.visible };
+  return { projectKeys, agent, since, until, gate };
+}
+
+const NOT_YET = (query: string): SearchError => ({
+  error: "the first index has not finished",
+  requested: query,
+  known_keys: [],
+  hint: "memhole is still reading this machine's chats for the first time, so no hits does not mean it was never discussed; " +
+    "search again when the first index ends (memory_stats counts the rows indexed so far)",
+});
+
+const LATER_FROM = 12, SAME_TOPIC = 3;
+const MINE_K = 1.5;
+
+async function nearestExchanges(backend: SqliteBackend, args: SearchArgs, filters: Filters, n: number, encoder: Encoder = searchEncoder): Promise<Ranking & { after: (time: number, n: number) => Ranking }> {
+  const pending = encoder.embedQuery(args.query);
+  pending.catch(() => {});
+  const day = args.since || args.until ? null : namedDays(args.query, Date.now()), rank = backend.rankExchanges(args.query, filters, day), qvec = await pending;
+  return { ...rank(qvec, n), after: (time, n) => backend.rankExchanges(args.query, { ...filters, since: new Date(time + 1).toISOString() }, day)(qvec, n) };
+}
+
+function labels(backend: SqliteBackend): Label {
+  const names = backend.machineNames();
+  return (row) => {
+    const session = backend.docMeta([row.id])[0]?.session_id ?? undefined, sub = subagentOf(session);
+    return { ...(session ? { session } : {}), ...sub, ...sentBy(names, row.machine), role: row.role === "user" && (sub.subagent || isHelperFile(row.path)) ? "agent-prompt" : row.role ?? "note" };
+  };
+}
+
+async function searchWhole(backend: SqliteBackend, args: SearchArgs, filters: Filters, encoder?: Encoder): Promise<WholeReply | SearchError> {
+  const talks = backend.hasSentences(filters)
+    ? (await nearestExchanges(backend, args, filters, args.k ?? WHOLE_EXCHANGES, encoder)).exchanges.map(talkOf)
+    : (await hybridSearch(backend, args.query, args.k ?? RERANK_TOP, filters, "relevance", args.rerank ?? true, encoder)).map((h) => (h.role === "user" ? { said: [h.id], replies: [] } : { said: backend.askedBefore(h, filters), replies: [h.id] }));
+  const partial = backend.firstIndexPending(), reply = wholeReply(backend, args.query, talks, labels(backend), partial ? FIRST_INDEX_NOTE : undefined);
+  trace(args, reply.results.map((m) => m.id));
+  return partial && !talks.length ? NOT_YET(args.query) : reply;
+}
+
+async function searchExchanges(backend: SqliteBackend, args: SearchArgs, filters: Filters, deep: boolean, encoder?: Encoder): Promise<ChatHit[] | DeepReply<ChatHit> | SearchError> {
+  const usual = depthK(args.depth, args.k), found = await nearestExchanges(backend, args, filters, args.k ?? Math.round(usual * MINE_K), encoder), first = found.mine ? found.exchanges : found.exchanges.slice(0, usual);
+  const label = labels(backend), results = chatHits(backend, first, found, label), partial = backend.firstIndexPending();
+  trace(args, shownMessages(results).map((m) => m.id));
+  if (partial && !results.length) return NOT_YET(args.query);
+  if (!deep) return results;
+  const reply = deepResponse(results, partial ? FIRST_INDEX_NOTE : undefined) as DeepReply<ChatHit>;
+  const nearest = (all: ExchangeMessage[]) => all.reduce((a, b) => (nearness(b, found.mine) > nearness(a, found.mine) ? b : a)), top = first[0]?.messages() ?? [], best = top.length ? nearest(top).at : 0;
+  if (!(best > 0)) return reply;
+  const from = new Date(best).toISOString(), today = new Date(), later = found.after(best, LATER_FROM);
+  const its = new Set(top.map((m) => m.id)), shown = new Set(shownMessages(results).map((m) => m.id)), others = later.exchanges.filter((x) => !x.messages().some((m) => its.has(m.id)));
+  const after = others.filter((x) => x.score > others[0].score - SAME_TOPIC).sort((a, b) => b.last - a.last).slice(0, SINCE_TOP_K);
+  reply.since_top = {
+    from, today: today.toISOString().slice(0, 10), note: sinceTopNote(today, from, after.length, filters.until),
+    results: after.flatMap((x): SinceTopHit<ChatHit>[] => {
+      const above = x.messages().filter((m) => shown.has(m.id)), one = above.length ? nearest(above) : undefined;
+      return one ? [{ id: one.id, ts: new Date(one.at).toISOString(), in_results: true }] : chatHits(backend, [x], later, label, true);
+    }),
+  };
+  return reply;
+}
+
+function trace(args: SearchArgs, ids: number[]): void {
+  const path = settingText("tracePath");
+  if (!path) return;
+  try { appendFileSync(path, JSON.stringify({ q: args.query, project: args.project ?? null, ids }) + "\n"); } catch {  }
 }
 
 export async function searchTool(backend: SqliteBackend, args: SearchArgs, mode: ReadMode = {}, encoder?: Encoder): Promise<SearchResult> {
@@ -163,8 +231,7 @@ export async function searchTool(backend: SqliteBackend, args: SearchArgs, mode:
   if (!gate) return { error: UNREADABLE, requested: args.query, known_keys: [], hint: "fix the JSON in config.json (memhole config shows its path)" };
   const filters = searchFilters(backend, args, gate);
   if ("error" in filters) return filters;
-  const whole = args.depth === "whole";
-  if (whole && ((args.source && args.source !== "transcript") || (args.sort && args.sort !== "relevance"))) {
+  if (args.depth === "whole" && ((args.source && args.source !== "transcript") || (args.sort && args.sort !== "relevance"))) {
     return { error: "whole search needs transcript relevance matches", requested: args.query, known_keys: [],
       hint: "omit source and sort for whole search, or use normal or deep for other sources and sort orders" };
   }
@@ -189,18 +256,11 @@ export async function searchTool(backend: SqliteBackend, args: SearchArgs, mode:
         "or memory_setup addFolders, then memory_refresh. Leave source out to search conversations and notes",
     };
   }
+  if (args.depth === "whole") return searchWhole(backend, args, { ...filters, source: "transcript" }, encoder);
   const deep = args.depth !== "normal";
-  const byPassage = whole && args.k === undefined;
-  const { hits, dense } = await searchWithPool(backend, args.query, whole ? args.k ?? RERANK_TOP : depthK(args.depth, args.k, backend.hasSentences({ source: args.source })), {
-    ...filters, source: whole ? "transcript" : args.source, byPassage,
-  }, args.sort ?? "relevance", args.rerank ?? true, encoder);
-  const trace = settingText("tracePath");
-  if (trace) {
-    try {
-      appendFileSync(trace,
-        JSON.stringify({ q: args.query, project: args.project ?? null, ids: hits.map((h) => h.id) }) + "\n");
-    } catch {  }
-  }
+  if ((args.sort ?? "relevance") === "relevance" && backend.hasSentences({ source: args.source })) return searchExchanges(backend, args, { ...filters, source: args.source }, deep, encoder);
+  const hits = await hybridSearch(backend, args.query, depthK(args.depth, args.k, backend.hasSentences({ source: args.source })), { ...filters, source: args.source }, args.sort ?? "relevance", args.rerank ?? true, encoder);
+  trace(args, hits.map((h) => h.id));
   const names = backend.machineNames();
   const shaped = (list: Hit[]): SearchHit[] => { const sessions = sessionsOf(backend, list); return list.map((h) => shape(h, sessions)); };
   const shape = (h: Hit, sessions: Map<number, string>): SearchHit => ({
@@ -212,17 +272,7 @@ export async function searchTool(backend: SqliteBackend, args: SearchArgs, mode:
     ...subagentOf(sessions.get(h.id)), ...sentBy(names, h.machine),
   });
   const partial = backend.firstIndexPending();
-  if (partial && hits.length === 0) {
-    return {
-      error: "the first index has not finished",
-      requested: args.query,
-      known_keys: [],
-      hint: "memhole is still reading this machine's chats for the first time, so no hits does not mean it was never discussed; " +
-        "search again when the first index ends (memory_stats counts the rows indexed so far)",
-    };
-  }
-  if (whole) return wholeReply(backend, args.query, hits, gate.visible, (m) => sentBy(names, m),
-    filters.since, filters.until, partial ? FIRST_INDEX_NOTE : undefined, args.k === undefined ? dense : []);
+  if (partial && hits.length === 0) return NOT_YET(args.query);
   const results: SearchHit[] = shaped(hits);
   if (!deep) return results;
   const reply: DeepReply = deepResponse(results, partial ? FIRST_INDEX_NOTE : undefined);
@@ -252,7 +302,7 @@ export function checkTool(backend: SqliteBackend, args: RerankArgs & { check: An
   const start = since === undefined ? undefined : bound(since, false);
   const end = until === undefined ? new Date().toISOString() : bound(until, true);
   if (!end || start === null || (start && start >= end)) return { error: "invalid review window" };
-  return checkAnswer(backend, args.query, ids, args.check, gate.visible, start, end);
+  return checkAnswer(backend, args.query, ids, args.check, gate, start, end);
 }
 
 export async function rerankTool(backend: SqliteBackend, args: RerankArgs, mode: ReadMode = {}, encoder?: Encoder): Promise<RerankResult> {
@@ -334,7 +384,7 @@ async function repeatsNow(backend: SqliteBackend, mode: ReadMode, publicOnly = f
   } catch (e) { return { error: (e as Error).message }; }
   const privateOn = !publicOnly && privateMode(rules, mode.private, mode.folder);
   const gate = makeGate(backend, rules, privateOn);
-  const pairs = await keptPairs(backend, gate, JSON.stringify([backend.maxDocId(), backend.total(), { ...rules, cuts: [...(rules.cuts ?? [])] }, privateOn]));
+  const pairs = await keptPairs(backend, gate, JSON.stringify([backend.revision(), gate.cacheKey]));
   return { gate, marks, setup, offers, found: groupsOf(pairs, new Set(marks.keys())) };
 }
 

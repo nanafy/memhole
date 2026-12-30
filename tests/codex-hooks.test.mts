@@ -24,7 +24,8 @@ const {openDb}=await import('../core/db.ts');
 const {projectKey,READERS}=await import('../core/harnesses.ts');
 const db=openDb(process.env.MEMHOLE_DB);
 const insert=db.prepare("INSERT INTO docs(source,project,session_id,role,ts,path,hash,text,kind,agent) VALUES ('transcript',?,'earlier','assistant','2026-10-27T12:00:00Z','rollout',?,?,'conversation','codex')");
-const ids=['public','secret','hidden'].map(hash=>Number(insert.run(projectKey(workspace),hash,`${hash} evidence`).lastInsertRowid));db.close();
+const ids=['public','secret','hidden'].map(hash=>Number(insert.run(projectKey(workspace),hash,`${hash} evidence`).lastInsertRowid));const elsewhere=db.prepare("INSERT INTO docs(source,project,session_id,role,ts,path,hash,text,kind,agent) VALUES ('transcript','elsewhere','other','assistant','2026-09-01T12:00:00Z','other',?,?,'conversation','codex')");
+const many=Array.from({length:45},(_,i)=>Number(elsewhere.run(`row${i}`,`row number ${i} of the list`).lastInsertRowid));db.close();
 const base={session_id:'test-session',cwd:workspace,transcript_path:join(home,'rollout-current.jsonl'),turn_id:'turn-1'};
 const pluginRoot=process.env.MEMORY_CODEX_TEST_ROOT ?? resolve('.');
 function hook(event:string,extra={}){
@@ -53,6 +54,11 @@ const compact=hook('SessionStart',{source:'compact'});
 assert.match(compact.hookSpecificOutput.additionalContext,/public evidence/);
 assert(!compact.hookSpecificOutput.additionalContext.includes('secret evidence'));
 assert(!compact.hookSpecificOutput.additionalContext.includes('hidden evidence'));
+const chatReply=[{project:'p',exchanges:[{place:2,ts:null,turns:[[21,'user','the longest text here'],[22,'assistant','short']]},{place:1,ts:null,match:31,turns:[[31,'user','match'],[32,'assistant','a longer text']]}]}];
+const {hitIds}=await import('../scripts/codex-hook.mjs');assert.deepEqual(hitIds({content:[{type:'text',text:JSON.stringify({results:chatReply})}]}),[31,21],'a search that answers by chat hands over one message of each exchange, best first');
+for(const [n,from] of [[1,0],[2,20]])hook('PostToolUse',{session_id:'long',tool_name:'mcp__memhole__memory_search',tool_use_id:'long-'+n,tool_response:{content:[{type:'text',text:JSON.stringify({results:many.slice(from,from+20).map(id=>({id,role:'user',text:'x'}))})}]}});
+const kept=[...hook('SessionStart',{session_id:'long',source:'compact'}).hookSpecificOutput.additionalContext.matchAll(/@mem:(\d+)/g)].map(m=>Number(m[1]));
+assert.deepEqual([...kept].sort((a,b)=>a-b),[...many.slice(0,10),...many.slice(20,40)],'a compaction keeps the best hits of the last searches');
 const stop=hook('Stop');assert.match(stop.systemMessage,/1 search/);
 assert.equal(stop.hookSpecificOutput,undefined,'Stop only accepts common output fields');
 for(const [queries,blocks] of [[[1,2,3,4,5,6,7,8].map(String),false],[Array(8).fill('x'),true]]){
@@ -155,4 +161,11 @@ assert.deepEqual(hook('UserPromptSubmit',{session_id:sealedId,turn_id:'sealed-1'
  {decision:'block',reason:'This chat is forgotten and sealed. Start a new chat to keep working.'},'a prompt in a forgotten Codex chat is refused');
 assert.notEqual(hook('UserPromptSubmit',{turn_id:'open-1',prompt:'continue working'})?.decision,'block','a prompt in another chat goes on');
 writeFileSync(process.env.MEMHOLE_CONFIG,JSON.stringify(config));
+const queue=join(home,'queue.db');writeFileSync(queue+'.sweep-worker',String(process.pid));
+const named=(event:string)=>{
+ spawnSync(process.execPath,[join(pluginRoot,'scripts/codex-hook.mjs')],{input:JSON.stringify({...base,hook_event_name:event}),timeout:15000,env:{...process.env,MEMORY_CODEX_HOOK_TEST:'0',MEMHOLE_DB:queue},windowsHide:true});
+ return Buffer.from(readFileSync(queue+'.sweep-request','utf8').trim().split('\n').at(-1)!.split(':')[2]??'','base64url').toString();
+};
+assert.equal(named('Stop'),base.transcript_path,'a reply names its chat');
+assert.equal(named('SessionEnd'),'','a chat that closes names none');
 console.log('PASS Codex hooks: workspace context, private-safe chronology, compaction restoration, usage counts, code-mode private markers, transport framing');

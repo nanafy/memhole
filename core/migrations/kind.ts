@@ -6,14 +6,14 @@ import { createInterface } from "node:readline";
 import { join, resolve } from "node:path";
 import { KIND_SQL, LEGACY_SKILL_TITLES } from "../classify.ts";
 import { messageText } from "../markers.mjs";
-import { PROJECT_ALIASES } from "../projects.ts";
+import { projectGroup } from "../projects.ts";
 import { getConfig } from "../config.ts";
 import { hasAgentShape } from "../db.ts";
 import { ALL_LANES, LANES } from "../lanes.ts";
 
 const PROJECTS = getConfig().projectsDir;
 const sha = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 16);
-const canon = (p: string) => (PROJECT_ALIASES[p] ? PROJECT_ALIASES[p][0] : p);
+const canon = (p: string) => projectGroup(p, getConfig().aliasPairs)[0];
 
 const path = resolve(process.argv.slice(2).find((a) => !a.startsWith("-")) ?? getConfig().dbPath);
 const apply = process.argv.includes("--apply");

@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { closeSync, existsSync, openSync, readSync } from "node:fs";
 import { createRequire } from "node:module";
+import { aliasNames, folderFilter, folderRule, visibleProjects } from "./index-values.mjs";
 import { indexPath } from "./user-config.mjs";
 
 function git(cwd, args) {
@@ -58,6 +59,50 @@ export function readIndex(query) {
 }
 
 export const removedKeys = () => (existsSync(indexPath()) ? readIndex((db) => new Set(db.prepare("SELECT DISTINCT key FROM sync_scrub").pluck().all())) : new Set());
+
+const list = (v) => (Array.isArray(v) ? v : []);
+
+export function privateMarks(config) {
+  const priv = config.private ?? {};
+  return { turns: new Set(list(priv.turns)), sessions: new Set(list(priv.sessions)),
+    rule: folderRule(priv, config.aliasPairs) };
+}
+
+function codexHelper({ agent, path, chat }) {
+  if (agent !== "codex") return false;
+  let fd;
+  try {
+    fd = openSync(path, "r");
+    const head = Buffer.alloc(1 << 16), size = readSync(fd, head, 0, head.length, 0);
+    const root = JSON.parse(head.toString("utf8", 0, size).split("\n", 1)[0]).payload?.session_id;
+    return typeof root === "string" && root !== chat;
+  } catch {
+    return false;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+export const otherChats = (config, project, after, shown, marks, most) => readIndex((db) => {
+  const wanted = aliasNames([project], config.aliasPairs), folds = process.platform === "win32" || process.platform === "darwin";
+  const { rule, sessions: closed } = privateMarks(marks ? config : {}), folders = folderFilter(db, rule);
+  const meta = db.prepare("SELECT session_id chat, hash, ts FROM docs WHERE id=?");
+  const visible = (ids) => new Set(ids.filter((id) => shown(meta.get(id))));
+  const keys = visibleProjects(db, { folders, closed, visible }, wanted).filter((k) => folds || k === project || k.toLowerCase() !== project.toLowerCase());
+  const rows = db.prepare(`SELECT session_id chat, agent, ts, id, hash, path, project FROM docs d WHERE project IN (SELECT value FROM json_each(?)) AND +ts > ?
+    AND +source = 'transcript' AND +kind = 'conversation' AND +agent <> 'claude' AND +session_id IS NOT NULL ${folders ? "AND " + folders.sql : ""} ORDER BY ts DESC, id DESC`).all(JSON.stringify(keys), after, ...(folders?.args ?? []));
+  const typed = db.prepare("SELECT 1 FROM docs WHERE session_id = ? AND role = 'user' AND kind = 'conversation' LIMIT 1");
+  const marked = db.prepare("SELECT 1 FROM docs WHERE session_id = ? AND tool LIKE '%memory_private' LIMIT 1");
+  const seen = new Set(), found = [];
+  for (const r of rows) {
+    if (found.length === most) break;
+    if (seen.has(r.chat) || !shown(r)) continue;
+    seen.add(r.chat);
+    const own = r.agent === "codex" ? !codexHelper(r) : typed.get(r.chat);
+    if (own && !(marks && marked.get(r.chat))) found.push(r);
+  }
+  return found;
+}) ?? [];
 
 export function indexCoverage(sessionId) {
   return readIndex((db) => {

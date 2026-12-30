@@ -49,15 +49,16 @@ The `SessionEnd` hook indexes when a Claude Code session ends. Paths and port ar
 `scripts/sweep-detached.mjs` picks the platform path itself.
 
 Every trigger asks one queue (`core/sweep-queue.mjs`) for a sweep: the `SessionEnd` hook, the prompt
-hook (`core/fresh-index.mjs`, at most once every 10 minutes), `memhole mcp` once when the tool server
-starts it, Codex's hooks and `memhole index`. A request
+hook (`core/fresh-index.mjs`, at most once every 10 minutes), `memhole mcp` when the tool server starts it
+and no full sweep ended in the last 10 minutes or a request waits with no worker, Codex's hooks and `memhole index`. A request
 appends one line to `memory.db.sweep-request`. One worker (`scripts/sweep-queue.mjs`) runs sweeps until
 every request made before its last sweep started is covered, so a request made while a sweep runs gets
 a sweep of its own right after. Nothing runs at server shutdown: under a headless Claude Code session on
 Windows a server was killed within 200 ms of stdin closing, and once with no close at all (measured
 2026-09-14). So a session whose end sweep never ran is indexed when the next server starts, and Codex,
-which runs `SessionEnd` only on a normal close, is indexed the same way. A sweep with nothing new walks
-and hashes 1.83 GB of transcripts in about 14 s.
+which runs `SessionEnd` only on a normal close, is indexed the same way. A request that names its chat gets a
+sweep of that chat alone, 0.5 s with nothing new on 2026-12-25, and a full sweep, about 15 s there, runs at most
+every 10 minutes.
 
 The trick that makes this reliable is **detachment** — the hook does NO slow work inline:
 
@@ -130,6 +131,10 @@ claim never reads as current. Retention of the reversal itself is guaranteed by 
 (full, ordered), not the beam: `skim`/`balanced` carry no outcomes (they point at the dump),
 and `heavy` inlines only the recent *tail* — a mid-session reversal outside that window stays
 in the dump, and the beam says so. The deep, verified reconstruction is `/checkpoint`.
+The beam is Claude Code's own last chat with something to show. When another agent (Codex, Antigravity, pi, opencode, Hermes) went on in the same
+folder after it, a line above the beam names up to three of those chats, each with the `memory_timeline` call that opens it.
+It comes from the index, so a chat shows once it is indexed. One that is private, hidden, forgotten or started by another
+chat is left out, except that a helper of opencode or Hermes counts as a chat.
 To start chats with no beam at all, run `memhole config recap off` or set `MEMHOLE_RECAP=off`. The arg does not
 overrule that. The note on the last chat differs each time, so a program that starts many chats sets the variable:
 each then begins the same, and the provider's prompt cache covers more of it.

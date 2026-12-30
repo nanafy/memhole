@@ -41,6 +41,10 @@ export function legacySchemaComplete(db: Database_): boolean {
   return vecHasMetadata(db) && vecIsChunked(db) && hasKind;
 }
 
+export class OtherModel extends Error {
+  constructor(readonly model: string, readonly dim: number, message: string) { super(message); }
+}
+
 export function assertSchema(db: Database_): void {
   let v = schemaVersion(db);
   if (v === 0 && legacySchemaComplete(db)) v = 3;
@@ -54,7 +58,7 @@ export function assertSchema(db: Database_): void {
   }
   const meta = readMeta(db);
   if (meta && (meta.embed_model !== EMBED.id || meta.embed_dim !== EMBED.dim)) {
-    throw new Error(
+    throw new OtherModel(meta.embed_model, meta.embed_dim,
       `memory.db was embedded with "${meta.embed_model}" (${meta.embed_dim}-d) but this code runs ` +
         `"${EMBED.id}" (${EMBED.dim}-d). Querying it would return noise. Re-embed the index from docs.text: ` +
         "npm run migrate:reembed. " + MIGRATE_WHERE,
@@ -102,11 +106,11 @@ export function openDb(path: string): Database_ {
           "Run npm run migrate:agent (every sweep also runs it). It takes a .bak first. " + MIGRATE_WHERE,
       );
     }
+    init(db);
   } catch (e) {
     db.close();
     throw e;
   }
-  init(db);
   return db;
 }
 
@@ -214,6 +218,9 @@ function init(db: Database_): void {
 
   db.transaction(() => {
     const cols = new Set((db.prepare("PRAGMA table_info(docs)").all() as { name: string }[]).map((c) => c.name));
+    db.exec("CREATE TABLE IF NOT EXISTS folders (id INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT NOT NULL, paths TEXT NOT NULL, UNIQUE(project, paths))");
+    if (!cols.has("folder")) db.exec("ALTER TABLE docs ADD COLUMN folder INTEGER");
+    db.exec("CREATE INDEX IF NOT EXISTS docs_folder ON docs(folder) WHERE folder IS NOT NULL");
     for (const col of ["machine", "key"]) if (!cols.has(col)) db.exec(`ALTER TABLE docs ADD COLUMN ${col} TEXT`);
   }).immediate();
   db.exec(`

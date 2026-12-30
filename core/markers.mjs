@@ -39,3 +39,26 @@ export function messageText(msg) {
   }
   return "";
 }
+
+export const typedMidTurn = (ev) => {
+  const a = ev.type === "attachment" && ev.attachment?.type === "queued_command" ? ev.attachment : null;
+  return a?.origin?.kind === "human" || (a && !a.origin && a.commandMode === "prompt" && ev.entrypoint === "cli") ? messageText({ content: a.prompt }) : null;
+};
+
+export const MID_TURN = "typed while working";
+
+const REFUSED = /^The user doesn't want to proceed with this tool use\.[^\n]*the user said:\n([\s\S]+)/;
+
+export const saidInCall = (ev) => {
+  const b = ev.type === "user" && Array.isArray(ev.message?.content) ? ev.message.content.find((x) => x?.type === "tool_result" && typeof x.tool_use_id === "string") : null;
+  if (!b) return null;
+  const box = Array.isArray(ev.toolUseResult?.questions) ? ev.toolUseResult : null;
+  const plan = ev.toolUseResult?.isAgent === false ? ev.toolUseResult.plan : null;
+  if (typeof plan === "string" && plan.trim()) return { id: b.tool_use_id, role: "assistant", text: `[Plan the user approved]\n${plan.trim()}` };
+  const given = Object.entries(box?.answers ?? {}).filter(([, a]) => typeof a === "string" && a.trim());
+  if (given.length) return { id: b.tool_use_id, role: "user", text: given.map(([q, a]) => `[Claude asked] ${q}\n[The user answered] ${a}${box.annotations?.[q]?.notes ? ` (${box.annotations[q].notes})` : ""}`).join("\n\n") };
+  const said = REFUSED.exec(messageText(b))?.[1].replace(/\n\nNote: The user's next message[\s\S]*$/, "").trim();
+  return said ? { id: b.tool_use_id, role: "user", text: `[The user refused a step and said] ${said}` } : null;
+};
+
+export const IN_CALL = "said in a call";

@@ -240,17 +240,20 @@ async function rowsForHermes(fp: string, opts: ReadOpts): Promise<Row[]> {
   for (const f of found) if (f.role === "assistant") collectToolCalls(f.tool_calls, toolCalls);
 
   const rows: Row[] = [];
+  const location = (f: Found) => {
+    const dir = f.repo || f.cwd;
+    return { folder: [f.cwd, f.repo].filter((p): p is string => !!p), project: dir ? projectKey(dir) : "?", session_id: f.session, path: fp, agent: "hermes" };
+  };
   if (inherited && found.length) {
-    const first = found[0], dir = first.repo || first.cwd || "";
+    const first = found[0];
     const ts = new Date(Math.min(inherited.started, first.ts ?? inherited.started) * 1000).toISOString();
-    const place = { project: dir ? projectKey(dir) : "?", session_id: first.session, ts, path: fp, agent: "hermes" };
+    const place = { ...location(first), ts };
     rows.push(toolRow(place, opts, `hermes:inherit:${first.session}:${inherited.state}`, "memory_private",
       JSON.stringify({ action: inherited.state }), "Private, carried over from the session this one continues."));
   }
   for (const f of found) {
-    const dir = f.repo || f.cwd || "";
     const ts = typeof f.ts === "number" && Number.isFinite(f.ts) ? new Date(f.ts * 1000).toISOString() : null;
-    const place = { project: dir ? projectKey(dir) : "?", session_id: f.session, ts, path: fp, agent: "hermes" };
+    const place = { ...location(f), ts };
     if (f.role === "tool") {
       const meta = f.tool_call_id ? toolCalls.get(f.tool_call_id) : undefined;
       const name = (f.tool_name ?? "").trim() || meta?.name || "";

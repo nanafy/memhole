@@ -1,85 +1,54 @@
-import { chatKey, type DocRow, type SqliteBackend } from "./backend.ts";
+import { chatKey, isHelperFile, type DocRow, type SqliteBackend } from "./backend.ts";
+import { nearness, type Label } from "./exchange-hits.ts";
+import { answeredByMe, type RankedExchange } from "./exchanges.ts";
 import { leanReply } from "./lean-reply.ts";
-import { startedChats } from "./started.mjs";
 
-type Message = Omit<DocRow, "machine"> & { chat: number; machine?: string; subagent?: string };
-export type WholeReply = { whole: true; results: Message[]; omitted: number[]; note?: string };
+export type WholeMessage = Omit<DocRow, "machine"> & { chat: number; machine?: string; subagent?: string; session?: string };
+export type WholeReply = { whole: true; results: WholeMessage[]; omitted: number[]; note?: string };
+export type Talk = { said: number[]; replies: number[] };
 
+export const WHOLE_EXCHANGES = 120;
 const MAX_BYTES = 20 * 1024;
-const advice = /\b(?:you (?:had |have )?(?:told|said|suggested|recommended|mentioned|gave|provided|listed|wrote|advised|explained)|our (?:previous|earlier|last|prior)|your (?:answer|response|advice|suggestion|recommendation)|did you|you say)\b/i;
+export const OMITTED = 12;
+const SAID_SHARE = 1 / 3;
 
-export function wholeReply(
-  be: SqliteBackend, query: string, hits: DocRow[], visible: (ids: number[]) => Set<number>,
-  origin: (machine: string | null) => { machine?: string }, since?: string, until?: string, note?: string, dense: number[] = [],
-): WholeReply {
-  const seeds = hits.map(h => h.id);
-  const ids = [...new Set([...seeds, ...dense])];
-  const sessions = new Map(be.docMeta(ids).map(m => [m.id, m.session_id]));
-  const chats = new Map<string, number>();
-  const timelines = new Map<number, number[]>();
-  const rows = new Map<number, Message>();
-  const nearby: number[][] = [[], []];
-  const started = startedChats();
-  const add = (r: DocRow, chat: number, session?: string | null) => {
-    const { id, source, project, agent, path, ts, role, text } = r;
-    const subagent = session ? started.get(session)?.name : undefined;
-    rows.set(id, { id, source, project, agent, path, ts, role, text, chat, ...(subagent ? { subagent } : {}), ...origin(r.machine) });
-  };
-  const allowed = visible(ids);
-  const addMatch = (hit: DocRow) => {
-    const session = sessions.get(hit.id);
-    const key = JSON.stringify([session ? chatKey(hit.path, session) : hit.id, hit.project, hit.agent, hit.machine]);
-    const chat = chats.get(key) ?? chats.size + 1;
-    chats.set(key, chat);
-    add(hit, chat, session);
-    return { session, chat };
-  };
-  for (const hit of hits) {
-    if (!allowed.has(hit.id)) continue;
-    const { session, chat } = addMatch(hit);
-    if (!session || !hit.ts) continue;
-    let seq = timelines.get(chat);
-    if (!seq) {
-      const ids = be.sessionSeq(hit.path, session, false, true)
-        .filter(t => (!since || t.ts >= since) && (!until || t.ts < until)).map(t => t.id);
-      const shown = visible(ids);
-      seq = ids.filter(id => shown.has(id));
-      timelines.set(chat, seq);
-    }
-    const i = seq.indexOf(hit.id);
-    if (i < 0) continue;
-    const window = seq.slice(Math.max(0, i - 2), i + 3).filter(id => !rows.has(id));
-    for (const r of be.hydrateDocs(window).values()) {
-      if (r.project === hit.project && r.agent === hit.agent && r.machine === hit.machine && r.role === "user") add(r, chat, session);
-    }
-    for (const j of [i - 1, i + 1, i - 2, i + 2]) {
-      const id = seq[j];
-      if (rows.get(id)?.chat === chat) nearby[Math.abs(j - i) - 1].push(id);
-    }
-  }
+export function talkOf(x: RankedExchange): Talk {
+  const all = x.messages();
+  return { said: all.filter((m) => m.said).map((m) => m.id), replies: all.filter((m) => !m.said).sort((a, b) => nearness(b) - nearness(a)).slice(0, 3).map((m) => m.id) };
+}
 
-  const remaining = dense.filter(id => allowed.has(id) && !rows.has(id));
-  const extra = be.hydrateDocs(remaining);
-  for (const id of remaining) {
-    const row = extra.get(id);
-    if (row?.source === "transcript" && row.role === "user") addMatch(row);
-  }
-  const users = [...new Set([...seeds, ...dense, ...nearby.flat()])].filter(id => rows.has(id) && rows.get(id)?.role !== "assistant");
-  const replies = seeds.filter(id => rows.get(id)?.role === "assistant");
-  const order = !users.length ? replies : advice.test(query)
-    ? [...replies.slice(0, 3), ...users.slice(0, 6), ...replies.slice(3, 5), ...users.slice(6)]
-    : [...users.slice(0, 12), ...replies.slice(0, 1), ...users.slice(12)];
-  const reply: WholeReply = { whole: true, results: [], omitted: [], note };
-  const reserve = Buffer.byteLength(JSON.stringify(order));
-  for (const id of order) {
-    const row = rows.get(id)!;
-    if (row.text.length <= MAX_BYTES) {
-      reply.results.push(row);
-      if (Buffer.byteLength(leanReply(reply)) <= MAX_BYTES - reserve) continue;
+const inTurns = (a: number[], b: number[]) => Array.from({ length: Math.max(a.length, b.length) }, (_, i) => [a[i], b[i]]).flat().filter((id) => id !== undefined);
+
+export function wholeReply(be: SqliteBackend, query: string, talks: Talk[], label: Label, note?: string): WholeReply {
+  const said = talks.flatMap((t) => t.said), replies = talks.flatMap((t, place) => t.replies.map((id, i) => ({ id, at: place + 2 * i }))).sort((a, b) => a.at - b.at).map((r) => r.id);
+  const asked = new Set(said), theirs = answeredByMe(query), order = [...new Set(theirs ? [...said.slice(0, 12), ...replies.slice(0, 1), ...said.slice(12), ...replies] : inTurns([...asked], replies))];
+  const rows = be.hydrateDocs(order), reply: WholeReply = { whole: true, results: [], omitted: [], note };
+  const room = MAX_BYTES - OMITTED * (String(Math.max(0, ...order)).length + 1);
+  const chats = new Map<string, number>(), message = (row: DocRow): WholeMessage => {
+    const { id, source, project, agent, path, ts, text } = row, of = label(row), key = JSON.stringify([chatKey(path, of.session ?? ""), project, agent, row.machine]);
+    if (!chats.has(key)) chats.set(key, chats.size + 1);
+    return { id, source, project, agent, path, ts, text, ...of, chat: chats.get(key)! };
+  };
+  const own = new Set(order.filter((id) => { const row = rows.get(id); return row && asked.has(id) && !isHelperFile(row.path) && !label(row).subagent; }));
+  const need = Buffer.byteLength(leanReply({ whole: true, results: [...own].map((id) => message(rows.get(id)!)), omitted: [] })), forOthers = theirs ? room : room - Math.min(SAID_SHARE * room, need);
+  chats.clear();
+  const queue = [...order], held: number[] = [], left = new Set<number>();
+  let size = 0, others = 0, toCome = own.size;
+  for (let id = queue.shift(); id !== undefined; id = toCome ? queue.shift() : held.shift() ?? queue.shift()) {
+    const row = rows.get(id), isOwn = own.has(id);
+    if (!row) continue;
+    if (isOwn) toCome--;
+    const long = Buffer.byteLength(JSON.stringify(row.text));
+    if (!isOwn && toCome && id !== replies[0] && others + long > forOthers) { held.push(id); continue; }
+    if (size + long <= room) {
+      reply.results.push(message(row));
+      const now = Buffer.byteLength(leanReply(reply));
+      if (now <= room) { if (!isOwn) others += now - size; size = now; continue; }
       reply.results.pop();
     }
-    reply.omitted.push(id);
+    left.add(id);
   }
+  reply.omitted = order.filter((id) => left.has(id)).slice(0, OMITTED);
   reply.results.sort((a, b) => (a.ts ?? "").localeCompare(b.ts ?? "") || a.id - b.id);
   return reply;
 }

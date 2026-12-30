@@ -6,8 +6,9 @@ import { eachLine } from "./forget-cut.ts";
 import { NO_CALLER, isForgetCall } from "./forget.ts";
 import { IngestBusyError, acquireIngestLock } from "./ingest-lock.ts";
 import { liveDropDir, recordLiveDrops } from "./live-drop.mjs";
-import { messageText } from "./markers.mjs";
+import { messageText, typedMidTurn } from "./markers.mjs";
 import { CHAT_ATTACHMENT, isLineKey, removeTurns } from "./remove.ts";
+import { HELD_SCRUB, onHold } from "./restore-hold.ts";
 import { thisChat } from "./this-chat.ts";
 import { MARKER_TOOL } from "./visibility.ts";
 
@@ -26,7 +27,7 @@ const marksOf = (ev: any): string[] => (typeof ev.message?.content === "string" 
   .map((b: any) => b?.type === "tool_use" ? b.id : b?.type === "tool_result" ? `of ${b.tool_use_id}` : `${ev.type} ${ev.timestamp} ${b?.text ?? b?.thinking ?? b?.source?.data?.length}`);
 
 function opener(ev: any): string | null {
-  if (ev.type === "attachment") return ev.attachment?.type === "queued_command" && ev.attachment.origin?.kind === "human" ? textOf(ev.attachment.prompt) : null;
+  if (ev.type === "attachment") return typedMidTurn(ev);
   if (ev.type !== "user" || ev.isMeta || blocks(ev).some((b) => b?.type === "tool_result")) return null;
   const said = messageText(ev.message).trim();
   return FOLLOWS.test(said) ? null : ev.isCompactSummary ? `(summary of the earlier chat) ${said}` : said;
@@ -130,13 +131,14 @@ export async function forgetParts(open: () => Backend, opts: PartsOpts, ids: str
     const stored = be.idsOfHashes([...hashes]);
     const copies = findCascade(be, opts.projectsDir, opts.dataDir, chatText(rows, (r) => hashes.has(r.hash)), [...hashes], new Set(stored), new Set([session]));
     const count = `${picked.length} part(s) of this chat with ${stored.length} stored message(s), and every copy memhole can find: ${cascadeSummary(copies)}`;
-    if (preview) return `Nothing was forgotten yet. This would delete ${count}. The rest of the chat stays. It cannot be undone. Tell the user this, and call memory_forget again without preview only after they say yes.`;
+    const held = onHold(opts.dbPath);
+    if (preview) return `Nothing was forgotten yet. This would delete ${count}. The rest of the chat stays.${held ? ` ${HELD_SCRUB}` : ""} It cannot be undone. Tell the user this, and call memory_forget again without preview only after they say yes.`;
     await runCascade(be, copies, opts);
     be.recordRemoval([], [...keys].flatMap(([key, file]) => [{ key, file }, { key, file: "" }]));
     const remove = be.removalRows(stored).map((r) => ({ id: r.id, role: r.role, ts: r.ts, preview: "", key: r.key, files: [] }));
     await removeTurns(be, { remove, refused: [], stamps: {} }, opts.dataDir, dirname(opts.projectsDir));
     recordLiveDrops(liveDropDir(opts.dataDir), new Map([[session, { runs: [], calls: picked.flatMap((p) => [...p.calls]), texts: picked.flatMap((p) => p.texts) }]]), new Set([session]));
-    return `Deleted ${count}. Search no longer shows them. Their text leaves this chat's memory after this turn and its file when the chat closes. The chat stays open. Do not repeat or describe what was deleted.`;
+    return `Deleted ${count}. Search no longer shows them. Their text leaves this chat's memory after this turn${held ? `. ${HELD_SCRUB}` : " and its file when the chat closes."} The chat stays open. Do not repeat or describe what was deleted.`;
   } finally {
     if (!preview) be?.close();
     release();

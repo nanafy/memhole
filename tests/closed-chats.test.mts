@@ -1,5 +1,5 @@
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, utimesSync } from "node:fs";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import Database from "better-sqlite3";
@@ -21,7 +21,7 @@ writeFileSync(config, "{}");
 const { runIngest } = await import("../core/ingest.ts");
 const { getConfig } = await import("../core/config.ts");
 const { makeBackend } = await import("../core/backend.ts");
-const { planRemoval, applyRemoval, scrubWaiting, settleClosed } = await import("../core/remove.ts");
+const { planRemoval, applyRemoval, scrubDue, scrubWaiting, settleClosed } = await import("../core/remove.ts");
 const { cutWaiting } = await import("../core/forget-cut.ts");
 const { forgetWaiting } = await import("../core/forget-sweep.ts");
 const { closedChats, closedDir, quietFor, recordClosed } = await import("../core/closed-chats.mjs");
@@ -52,6 +52,7 @@ for (const sid of [R, C, W, K]) written(sid, 3);
 await sweep();
 ok([R, C, W, K].every(holds), "a chat nobody saw close keeps its file until it has been quiet for a while");
 
+ok(!scrubDue(be, projects), "deleted lines in chats nobody saw close make no sweep a full one");
 const window = spawn(process.execPath, ["-e", "setTimeout(() => {}, 1500)"], { stdio: "ignore" });
 writeFileSync(join(sessions, `${window.pid}.json`), JSON.stringify({ pid: window.pid, sessionId: R }));
 for (const sid of [R, C, W]) { written(sid, 3); recordClosed(sid); }
@@ -64,7 +65,28 @@ ok(!holds(C) && readFileSync(file(C), "utf8").includes("walrus kept line"), "so 
 ok(!existsSync(file(W)), "and so does a whole forgotten chat");
 ok(holds(K), "a chat that was not seen closing still waits");
 
+ok(!scrubDue(be, projects), "with the closed chat's lines gone, no later sweep has to be a full one");
 const at = closedChats().get(R)!;
+recordClosed(K);
+ok(scrubDue(be, projects), "deleted lines in a chat that closed make the next sweep a full one, however late it starts");
+utimesSync(file(K), new Date(Date.now() + 120_000), new Date(Date.now() + 120_000));
+ok(!scrubDue(be, projects), "but not once that chat was opened again and written to");
+rmSync(join(closedDir(), K));
+
+const queue = join(root, "queue.db");
+writeFileSync(queue + ".sweep-worker", String(process.pid));
+const exits = (sid: string, open: string[]) => {
+  for (const f of [1, 2]) rmSync(join(sessions, `${f}.json`), { force: true });
+  open.forEach((s, i) => writeFileSync(join(sessions, `${i + 1}.json`), JSON.stringify({ sessionId: s, pid: process.pid })));
+  spawnSync(process.execPath, ["--import", "tsx", "scripts/sweep-detached.mjs"], { env: { ...process.env, MEMHOLE_DB: queue }, input: JSON.stringify({ session_id: sid, transcript_path: file(sid) }) });
+  return Buffer.from(readFileSync(queue + ".sweep-request", "utf8").trim().split("\n").at(-1)!.split(":")[2] ?? "", "base64url").toString();
+};
+ok(exits(R, [R, K]) === file(R), "a chat that closes while another is open names itself");
+ok(exits(R, [R]) === "", "the last chat to close asks for a full sweep");
+recordClosed(K);
+ok(exits(R, [R, K]) === "", "and so do chats that close together, while each still sees the other run");
+rmSync(join(closedDir(), K));
+ok(exits(W, [W, K]) === "", "and so does a chat with text to forget");
 ok(quietFor(closedChats(), R, at + 120_000, 60_000) === 60_000, "a chat written again long after it closed was opened again, and waits as any other");
 recordClosed("../../escape");
 ok([...closedChats().keys()].sort().join() === [C, R, W].sort().join(), "only a full session id is recorded");

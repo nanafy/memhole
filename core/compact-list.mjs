@@ -1,8 +1,8 @@
-import { wholeTurns } from "./whole-turns.mjs";
-import { readIndex } from "./checkpoint-facts.mjs";
+import { bestFirst } from "./whole-turns.mjs";
+import { privateMarks, readIndex } from "./checkpoint-facts.mjs";
+import { folderFilter, valuesOf } from "./index-values.mjs";
 import { forgetCuts, forgottenSessions, inCut, partCuts } from "./forget-list.mjs";
 import { readUserConfigOrNull } from "./user-config.mjs";
-import { resolve } from "node:path";
 
 const MAX_SEARCHES = 6;
 const MAX_HITS = 5;
@@ -38,25 +38,18 @@ export function parseHits(content) {
     return [...text.matchAll(TIMELINE_LINE)].map((m) => ({ id: Number(m[1]), ts: m[2], role: m[3], line: true }));
   }
   try {
-    const j = JSON.parse(text);
-    if (j?.whole && Array.isArray(j.conversations)) {
-      return wholeTurns(j.conversations);
-    }
-    const results = Array.isArray(j) ? j : j?.results;
-    return Array.isArray(results) ? results.filter((h) => h && h.id != null) : [];
+    return bestFirst(JSON.parse(text));
   } catch {
     return [];
   }
 }
 
-const list = (v) => (Array.isArray(v) ? v : []);
-
 function maybePrivate(config, db) {
-  const priv = config.private ?? {}, turns = new Set(list(priv.turns)), sessions = new Set(list(priv.sessions));
-  const keys = new Set([...list(priv.folders).map((f) => resolve(String(f)).replace(/[^a-zA-Z0-9]/g, "-")), ...list(priv.projects)].map((k) => String(k).toLowerCase()));
-  for (const pair of list(config.aliasPairs)) if (list(pair).some((k) => keys.has(String(k).toLowerCase()))) for (const k of pair) keys.add(String(k).toLowerCase());
-  const marked = new Set(db.prepare("SELECT DISTINCT session_id FROM docs WHERE tool LIKE '%memory_private'").pluck().all());
-  return (r) => turns.has(r.hash) || sessions.has(r.session_id) || keys.has(String(r.project).toLowerCase()) || marked.has(r.session_id);
+  const { turns, sessions, rule } = privateMarks(config), f = folderFilter(db, rule);
+  const open = f && db.prepare("SELECT 1 FROM docs d WHERE id=? AND " + f.sql);
+  const calls = valuesOf(db, "tool").filter((t) => t.endsWith("memory_private"));
+  const marked = new Set(db.prepare("SELECT DISTINCT session_id FROM docs WHERE tool IN (SELECT value FROM json_each(?))").pluck().all(JSON.stringify(calls)));
+  return (r) => turns.has(r.hash) || sessions.has(r.session_id) || (open && !open.get(r.id, ...f.args)) || marked.has(r.session_id);
 }
 
 const day = (ts) => String(ts ?? "").slice(0, 10);

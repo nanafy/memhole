@@ -3,6 +3,8 @@ import { SqliteBackend } from "./backend.ts";
 import type { Backend, DocRow, Filters, Passage } from "./backend.ts";
 import type { Encoder } from "./encoder.ts";
 import { searchEncoder } from "./onnx-thread.ts";
+import { namedDays } from "./named-days.ts";
+import { matchTerms } from "./unspaced.ts";
 
 export const RRF_K = 60;
 export const POOL = 60;
@@ -25,12 +27,8 @@ export type { Filters };
 
 export type SortOrder = "relevance" | "recent" | "oldest";
 
-const queryWords = (q: string): string[] => q.match(/[\p{L}\p{N}_]+/gu) ?? [];
-
 export function ftsQuery(q: string): string {
-  const terms = queryWords(q);
-  if (terms.length === 0) return '""';
-  return terms.map((t) => `"${t}"`).join(" OR ");
+  return matchTerms(q).join(" OR ") || '""';
 }
 
 export function retrievePools(
@@ -39,14 +37,16 @@ export function retrievePools(
   query: string,
   filters: Filters = {},
   sparsePre?: number[],
-): { dense: number[]; sparse: number[]; chunkText: Map<number, string>; sentences: boolean } {
+  days?: { since: string; until: string } | null,
+): { dense: number[]; sparse: number[]; around: { dense: number[]; sparse: number[] }; chunkText: Map<number, string>; sentences: boolean } {
   const be: Backend = "denseKnn" in beOrDb ? beOrDb : new SqliteBackend(beOrDb);
   const sentences = be.hasSentences(filters), pool = sentences ? SENTENCE_POOL : POOL;
-  const denseCids = sentences ? be.sentenceKnn(qvec, SENTENCE_POOL * OVERFETCH, filters) : be.denseKnn(qvec, POOL * OVERFETCH, filters);
-  const sparseCids = sparsePre ?? sparseChunks(be, query, filters);
+  const nearest = (f: Filters) => sentences ? be.sentenceKnn(qvec, SENTENCE_POOL * OVERFETCH, f) : be.denseKnn(qvec, POOL * OVERFETCH, f);
+  const denseCids = nearest(filters), sparseCids = sparsePre ?? sparseChunks(be, query, filters);
+  const inDays = { ...filters, ...days }, daysDense = days ? nearest(inDays) : [], daysSparse = days ? sparseChunks(be, query, inDays) : [];
 
-  const docOf = be.chunkDocs([...new Set([...denseCids, ...sparseCids])]);
-  const seen0 = filters.gate?.([...new Set(docOf.values())]);
+  const docOf = be.chunkDocs([...new Set([...denseCids, ...sparseCids, ...daysDense, ...daysSparse])]);
+  const seen0 = filters.gate?.visible([...new Set(docOf.values())]);
   if (seen0) for (const [cid, doc] of docOf) if (!seen0.has(doc)) docOf.delete(cid);
   const byHash = new Map<string, number[]>();
   for (const [doc, hash] of be.docHashes([...new Set(docOf.values())])) byHash.set(hash, [...(byHash.get(hash) ?? []), doc]);
@@ -78,19 +78,16 @@ export function retrievePools(
   };
   const dense = collapse(denseCids);
   const sparse = collapse(sparseCids);
+  const around = { dense: collapse(daysDense), sparse: collapse(daysSparse) };
   const texts = be.chunkTexts([...bestChunk.values()]);
   const chunkText = new Map([...bestChunk].map(([doc, cid]) => [doc, texts.get(cid)!]));
-  return { dense, sparse, chunkText, sentences };
+  return { dense, sparse, around, chunkText, sentences };
 }
 
 export const sparseChunks = (be: Backend, query: string, filters: Filters = {}): number[] =>
   be.bm25(ftsQuery(query), (be.hasSentences(filters) ? SENTENCE_POOL : POOL) * OVERFETCH, filters);
 
-export async function hybridSearch(...args: Parameters<typeof searchWithPool>): Promise<Hit[]> {
-  return (await searchWithPool(...args)).hits;
-}
-
-export async function searchWithPool(
+export async function hybridSearch(
   beOrDb: Backend | Database.Database,
   query: string,
   n = DEFAULT_N,
@@ -98,7 +95,7 @@ export async function searchWithPool(
   sort: SortOrder = "relevance",
   doRerank = true,
   encoder: Encoder = searchEncoder,
-): Promise<{ hits: Hit[]; dense: number[] }> {
+): Promise<Hit[]> {
   const be: Backend = "denseKnn" in beOrDb ? beOrDb : new SqliteBackend(beOrDb);
   const timing = !!process.env.SEARCH_TIMING;
   const mark = timing ? [Date.now()] : null;
@@ -108,9 +105,8 @@ export async function searchWithPool(
   const sparse0 = sparseChunks(be, query, filters);
   const qvec = await pending;
   mark?.push(Date.now());
-  const { dense, sparse, chunkText, sentences } = retrievePools(be, qvec, query, filters, sparse0);
-  const spoken = { ...filters, byPassage: false };
-  const near = (filters.byPassage && be.hasSentences(spoken) ? retrievePools(be, qvec, query, spoken, []).dense : dense).slice(0, POOL);
+  const days = sort === "relevance" && !filters.since && !filters.until ? namedDays(query, Date.now()) : null;
+  const { dense, sparse, around, chunkText, sentences } = retrievePools(be, qvec, query, filters, sparse0, days);
   mark?.push(Date.now());
 
   const scores = new Map<number, { rrf: number; d: number | null; b: number | null }>();
@@ -122,21 +118,28 @@ export async function searchWithPool(
     const e = scores.get(id) ?? { rrf: 0, d: null, b: null };
     e.rrf += 1 / (RRF_K + i + 1); e.b = i + 1; scores.set(id, e);
   });
+  for (const [list, arm] of [[around.dense, "d"], [around.sparse, "b"]] as const) {
+    const known = new Set(scores.keys());
+    list.forEach((id, i) => {
+      const e = scores.get(id) ?? { rrf: 0, d: null, b: null };
+      e.rrf += 1 / (RRF_K + i + 1); if (!known.has(id)) e[arm] = i + 1; scores.set(id, e);
+    });
+  }
 
   const rerankWidth = Math.max(sentences && sort === "relevance" ? SENTENCE_RERANK : RERANK_TOP, n);
   const fused = [...scores.entries()].sort((a, b) => b[1].rrf - a[1].rrf).slice(0, rerankWidth);
-  if (fused.length === 0) return { hits: [], dense: near };
+  if (fused.length === 0) return [];
 
   const ids = fused.map(([id]) => id);
   const byId = be.hydrateDocs(ids);
-  const best = sentences ? be.bestSentences(fused.flatMap(([id, s]) => { const d = byId.get(id); return d ? [{ id, text: d.text, passage: chunkText.get(id), keyword: s.d === null }] : []; }), queryWords(query), qvec) : undefined;
+  const best = sentences ? be.bestSentences(fused.flatMap(([id, s]) => { const d = byId.get(id); return d ? [{ id, text: d.text, passage: chunkText.get(id), keyword: s.d === null }] : []; }), matchTerms(query), qvec) : undefined;
   const cands = fused
     .filter(([id]) => byId.has(id))
     .map(([id, s]) => ({ ...byId.get(id)!, rrf: s.rrf, dense_rank: s.d, bm25_rank: s.b, passage: best?.get(id)?.window ?? chunkText.get(id), sentences: best?.get(id)?.sentences })) as Hit[];
-  if (cands.length === 0) return { hits: [], dense: near };
+  if (cands.length === 0) return [];
 
-  if (sort !== "relevance") return { hits: sortByTime(cands, sort).slice(0, n), dense: near };
-  if (!doRerank) return { hits: cands.slice(0, n), dense: near };
+  if (sort !== "relevance") return sortByTime(cands, sort).slice(0, n);
+  if (!doRerank) return cands.slice(0, n);
 
   const order = await encoder.rerank(query, cands.map((c) => c.passage ?? c.text));
   if (order && sentences) order.forEach((i, place) => { cands[i].rrf += 1 / (RRF_K + place + 1); });
@@ -148,14 +151,14 @@ export async function searchWithPool(
     console.error(`[timing] embed+bm25 ${tEmb - t0}ms  retrieve ${tRet - tEmb}ms  ` +
       `rerank(${cands.length}) ${tRr - tRet}ms  total ${tRr - t0}ms`);
   }
-  return { hits: final.slice(0, n), dense: near };
+  return final.slice(0, n);
 }
 
 export async function rerankDocs(
   be: Backend,
   query: string,
   ids: number[],
-  gate?: Filters["gate"],
+  gate?: (ids: number[]) => Set<number>,
   encoder: Encoder = searchEncoder,
 ): Promise<{ docs: DocRow[]; passages: Map<number, string>; reranked: boolean }> {
   const unique = [...new Set(ids)];

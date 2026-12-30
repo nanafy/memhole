@@ -1,5 +1,5 @@
 import { readFileSync, readdirSync, realpathSync, statSync, existsSync, type Dirent } from "node:fs";
-import { basename, dirname, join, normalize } from "node:path";
+import { basename, dirname, join, normalize, sep } from "node:path";
 import { spawnSync } from "node:child_process";
 import { makeBackend } from "./backend.ts";
 import { migrateAgent } from "./migrations/agent.ts";
@@ -16,10 +16,12 @@ import { isHardRefusal, isSoftRefusal, refusalLoopIds } from "./refusal.ts";
 import { ensureGpuRuntime } from "./gpu.ts";
 import { INDEX_TOOLS } from "./names.mjs";
 import { acquireIngestLock, heldIngestLock } from "./ingest-lock.ts";
+import { RestoreHold, holdAt } from "./restore-hold.ts";
 import { stopOwnedServer } from "./embed-stop.mjs";
 import { MARKER_TOOL } from "./visibility.ts";
-import { forgetCuts, forgottenChats, forgottenSessions, inCut, partCuts } from "./forget-list.mjs";
+import { forgetCuts, forgottenChats, forgottenSessions, inCut, isSessionId, partCuts } from "./forget-list.mjs";
 import { readUserConfigOrNull } from "./user-config.mjs";
+import { codexContextFiles } from "./codex-context.mjs";
 import { fingerprintsAt, installedVersionAt } from "./reader-fingerprint.mjs";
 import { ENTRY_ROOT, entryArgs } from "./entries.mjs";
 import type { Encoder } from "./encoder.ts";
@@ -253,13 +255,16 @@ export function walkSources(root: string, skipHidden = false, unread: string[] =
 
 const slashed = (p: string) => normalize(p).replace(/\\/g, "/").replace(/\/+$/, "");
 
-export type IngestResult = { found: number; written: number; memReconciled: number; orphansPurged: number; files: number; unchanged: number; toolsEmbedded: number; toolsAgedOut: number; backlogEmbedded: number };
+export type IngestResult = { full: boolean; found: number; written: number; memReconciled: number; orphansPurged: number; files: number; unchanged: number; toolsEmbedded: number; toolsAgedOut: number; backlogEmbedded: number };
 export type IngestOpts = {
   log?: (s: string) => void;
   encoder?: Encoder;
   before?: IngestStep;
   after?: IngestStep;
   sentenceMs?: number;
+  chats?: string[];
+  afterChats?: IngestStep;
+  needsFull?: (backend: ReturnType<typeof makeBackend>) => boolean;
 };
 const SENTENCE_MS = 60_000;
 export type IngestStep = (backend: ReturnType<typeof makeBackend>, log: (s: string) => void) => Promise<unknown>;
@@ -312,9 +317,12 @@ export async function embedBacklog(backend: ReturnType<typeof makeBackend>, pick
 async function openForSweep(dbPath: string, log: (s: string) => void): Promise<{ backend: ReturnType<typeof makeBackend>; release: () => void }> {
   const release = acquireIngestLock(dbPath, (s) => log(s + "\n"));
   try {
+    if (holdAt(dbPath)) throw new RestoreHold();
     if (existsSync(dbPath)) { await migrateAgent(dbPath, log); migrateFtsContentless(dbPath, log); }
     dropRecallLog(dirname(dbPath));
-    return { backend: makeBackend(), release };
+    const backend = makeBackend();
+    backend.respaceKeywords(log);
+    return { backend, release };
   } catch (e) {
     release();
     throw e;
@@ -373,6 +381,40 @@ export function planFiles(cfg: MemoryConfig, settings: IndexSettings, readers: R
     }
   }
   return { files, missingRoots, unreadFiles, unreadPaths, unreadable };
+}
+
+const ROLLOUT = /rollout-.*-([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.jsonl$/i;
+function besides(cfg: MemoryConfig, fp: string, now = new Date()): string[] {
+  if (!ROLLOUT.test(fp)) return [fp.replace(/\.jsonl$/, "")];
+  const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, "0"));
+  return [...new Set([dirname(fp), join(cfg.codexHome, "sessions", ...today)])].flatMap((day) => {
+    let names: string[] = [];
+    try { names = readdirSync(day).filter((n) => ROLLOUT.test(n)); } catch {  }
+    return names.flatMap((n) => [join(day, n), codexContextFiles(ROLLOUT.exec(n)![1], dirname(cfg.dbPath))[1]]);
+  });
+}
+
+export function planChats(cfg: MemoryConfig, settings: IndexSettings, readers: Reader[], chats: string[]): Plan {
+  const byId = (sid: string) => {
+    try { return isSessionId(sid) ? readdirSync(cfg.projectsDir).map((p) => join(cfg.projectsDir, p, `${sid}.jsonl`)).filter((fp) => existsSync(fp)) : []; } catch { return []; }
+  };
+  const named = new Set(chats.flatMap((c) => (/[\\/]/.test(c) ? [c] : byId(c))).flatMap((fp) => [fp, ...besides(cfg, fp)]));
+  const files: Planned[] = [], claimed = new Set<string>(), unread: string[] = [];
+  const realOf = (p: string) => { try { return realpathSync.native(p); } catch { return null; } };
+  for (const r of readers) {
+    if (r.keep !== "append" || r.units) continue;
+    for (const root of r.roots(cfg, settings)) {
+      const top = realOf(root);
+      for (const place of named) {
+        const real = realOf(place);
+        if (!top || !real?.startsWith(top + sep)) continue;
+        for (const { path: fp } of walkFiles(join(root, real.slice(top.length)), () => false, unread)) {
+          if (!claimed.has(fp) && r.match(fp)) { claimed.add(fp); files.push({ r, fp, root }); }
+        }
+      }
+    }
+  }
+  return { files, missingRoots: new Map(), unreadFiles: [], unreadPaths: new Set(unread), unreadable: 0 };
 }
 
 type Queued = { row: Row; passages: string[] };
@@ -453,6 +495,7 @@ function reconcileMirrorFile(backend: ReturnType<typeof makeBackend>, writer: Ba
   const stored = new Map(existing.map((e) => [e.hash, e]));
   const hashes = (rows: { hash: string }[]) => rows.map((x) => x.hash).sort().join("\n");
   if (hashes(cur) === hashes(existing)) {
+    backend.fillKeys(cur);
     for (const c of cur) { const e = stored.get(c.hash)!; if (e.ts !== c.ts) backend.setDocTs(e.id, c.ts!); }
     return false;
   }
@@ -466,7 +509,7 @@ type ReadOutcome = { unchanged: number; memReconciled: number; leftOut: Map<stri
 
 async function readFiles(
   backend: ReturnType<typeof makeBackend>, writer: BatchWriter, plan: Plan, cfg: MemoryConfig, settings: IndexSettings,
-  cutoff: string | null, seenMirror: Set<string>, log: (s: string) => void,
+  cutoff: string | null, seenMirror: Set<string>, log: (s: string) => void, some: boolean,
 ): Promise<ReadOutcome> {
   const { files, unreadFiles } = plan;
   const isNew = (hash: string) => !writer.queued.has(hash) && !backend.hasHash(hash) && !backend.isTombed(hash);
@@ -513,7 +556,7 @@ async function readFiles(
     else if (r.keep === "mirror") { if (reconcileMirrorFile(backend, writer, r, fp, rows)) memReconciled++; }
     else {
       read.push(key);
-      const keys: [string, string][] = [];
+      const keys: Row[] = [];
       for (const row of rows) {
         if (row.session_id && row.chat && forgotten.has(row.chat) && !forgotten.has(row.session_id)) {
           const scope = row.agent === "codex" ? "index" : promised.get(row.chat);
@@ -521,10 +564,10 @@ async function readFiles(
           joined.set(row.session_id, { session: row.session_id, agent: row.agent, ...(scope === "index" || scope === "agent" ? { scope } : {}) });
         }
         if (row.session_id && (forgotten.has(row.session_id) || (inCut(cuts, row.session_id, row.ts) && !row.tool?.endsWith(MARKER_TOOL)))) continue;
-        if (parts.get(row.session_id)?.has(row.hash)) continue;
+        if (parts.get(row.session_id)?.has(row.hash) || (row.late && parts.has(row.session_id))) continue;
         if (row.key && scrubbing.has(row.key)) continue;
         if (isNew(row.hash)) { if (!agedOut(row, settings.tools, cutoff)) writer.queue(row); }
-        else if (row.key) keys.push([row.hash, row.key]);
+        else if (row.key || row.folder) keys.push(row);
       }
       backend.fillKeys(keys);
     }
@@ -552,7 +595,7 @@ held back ${heldBack.toLocaleString()} chat file(s): config.json does not parse,
   if (now !== null && forgottenSessions(now).some((s: string) => !forgotten.has(s))) {
     for (const k of read) { const old = marks.get(k); if (old === undefined) seenMarks.delete(k); else seenMarks.set(k, old); }
   }
-  backend.saveFileMarks(seenMarks);
+  backend.saveFileMarks(seenMarks, some);
   return { unchanged, memReconciled, leftOut, gaveUp };
 }
 
@@ -622,6 +665,7 @@ export async function runIngest(opts: IngestOpts = {}): Promise<IngestResult> {
     catch (e) { log(`\n${(e as Error).message ?? e}\n`); }
   };
   try {
+    const full = !opts.chats || !!opts.needsFull?.(backend);
     await step(opts.before);
     log(`already indexed: ${backend.total().toLocaleString()}\n`);
     const pickEmbedder = embedderPicker(log, opts.encoder, () => backend.firstIndexPending());
@@ -630,32 +674,32 @@ export async function runIngest(opts: IngestOpts = {}): Promise<IngestResult> {
     const cutoff = settings.keepToolDays ? new Date(Date.now() - settings.keepToolDays * 86_400_000).toISOString() : null;
     const writer = new BatchWriter(backend, settings, pickEmbedder, log, t0);
     const seenMirror = new Set<string>();
-    const plan = planFiles(cfg, settings, readers, seenMirror);
-    const read = await readFiles(backend, writer, plan, cfg, settings, cutoff, seenMirror, log);
+    const plan = full ? planFiles(cfg, settings, readers, seenMirror) : planChats(cfg, settings, readers, opts.chats!);
+    const read = await readFiles(backend, writer, plan, cfg, settings, cutoff, seenMirror, log, !full);
     if (writer.refusalSessions.size) {
       const loopIds = [...writer.refusalSessions].flatMap((sid) => refusalLoopIds(backend.sessionTimeline(sid)));
       if (loopIds.length) backend.archiveRefusals(loopIds);
     }
     logSkips(plan, read, log);
-    const toolsAgedOut = purgeRemoved(backend, settings, cutoff, log);
-    const toolsEmbedded = await embedStoredTools(backend, settings, pickEmbedder, log);
-    const orphansPurged = purgeOrphans(backend, readers, seenMirror, plan.missingRoots);
+    const toolsAgedOut = full ? purgeRemoved(backend, settings, cutoff, log) : 0;
+    const toolsEmbedded = full ? await embedStoredTools(backend, settings, pickEmbedder, log) : 0;
+    const orphansPurged = full ? purgeOrphans(backend, readers, seenMirror, plan.missingRoots) : 0;
     const { memReconciled } = read;
     if (memReconciled || orphansPurged) log(`memory reconcile: replaced ${memReconciled} changed file(s), purged ${orphansPurged} orphan row(s)\n`);
-    backend.markFirstIndexDone();
+    if (full) backend.markFirstIndexDone();
 
     log(`\n\ndone in ${((Date.now() - t0) / 60000).toFixed(1)}m  (stored ${writer.written.toLocaleString()} new rows, embedded ${toolsEmbedded.toLocaleString()} stored tool rows)\n`);
-    log(`final counts: ${JSON.stringify(backend.sourceCounts())}\n`);
-    await step(opts.after);
-    await step(() => repairCodexRows(cfg.dbPath, async (t, job) => embedInSlices(await pickEmbedder(job), t), log).then(() => {}));
+    if (full) log(`final counts: ${JSON.stringify(backend.sourceCounts())}\n`);
+    await step(full ? opts.after : opts.afterChats);
+    if (full) await step(() => repairCodexRows(cfg.dbPath, async (t, job) => embedInSlices(await pickEmbedder(job), t), log).then(() => {}));
     const backlogEmbedded = await embedBacklog(backend, pickEmbedder, log);
     await step(() => backend.fillSentences(async (t, job) => embedInSlices(await pickEmbedder(job), t), opts.sentenceMs ?? SENTENCE_MS, log));
-    return { found: writer.found, written: writer.written, memReconciled, orphansPurged, files: plan.files.length, unchanged: read.unchanged, toolsEmbedded, toolsAgedOut, backlogEmbedded };
+    return { full, found: writer.found, written: writer.written, memReconciled, orphansPurged, files: plan.files.length, unchanged: read.unchanged, toolsEmbedded, toolsAgedOut, backlogEmbedded };
   } finally {
     stopPdfReader();
     try { stopIndexServer(cfg.dbPath); } catch {  }
-    backend.close();
-    release();
+    try { backend.publishFolderFills(); }
+    finally { backend.close(); release(); }
   }
 }
 

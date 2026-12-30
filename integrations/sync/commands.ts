@@ -3,6 +3,7 @@ import { hostname } from "node:os";
 import { join } from "node:path";
 import type { SyncCli } from "../../core/cli.ts";
 import { makeBackend } from "../../core/backend.ts";
+import { HELD_SYNC, RestoreHold, onHold } from "../../core/restore-hold.ts";
 import { queueMarksDue } from "../../core/mark.ts";
 import { getConfig } from "../../core/config.ts";
 import { IngestBusyError, acquireIngestLock, releaseOnSignal, runIngest } from "../../core/ingest.ts";
@@ -18,6 +19,14 @@ const NOT_IN = "this machine is not logged in; memhole sync login <server> joins
 const MAX_TOKEN = 4096;
 
 export async function runSyncCommand(cli: SyncCli, out: Out = stdout): Promise<number> {
+  return run(cli, out).catch((e) => {
+    if (!(e instanceof RestoreHold)) throw e;
+    out(cli.json ? JSON.stringify({ restore_hold: HELD_SYNC }) : HELD_SYNC);
+    return 0;
+  });
+}
+
+async function run(cli: SyncCli, out: Out): Promise<number> {
   if (cli.verb === "login") return login(cli, out);
   if (cli.verb === "status") return status(cli, out);
   if (cli.verb === "logout") return logout(out);
@@ -88,6 +97,7 @@ async function login(cli: SyncCli, out: Out): Promise<number> {
   const name = typeof cli.flags.name === "string" ? cli.flags.name : hostname();
   const boundBefore = typeof config.sync?.index === "string" ? [config.sync.index] : [];
   const got = await locked([index, ...boundBefore], async () => {
+    if ([index, ...boundBefore].some(onHold)) throw new RestoreHold();
     const be = makeBackend(index);
     try {
       const was = be.syncMeta("sync_machine");
@@ -196,6 +206,7 @@ async function logout(out: Out): Promise<number> {
   const home = configHome();
   const bound: string | null = typeof settings(home).sync?.index === "string" ? settings(home).sync.index : null;
   await locked(bound ? [bound] : [], async () => {
+    if (bound && onHold(bound)) throw new RestoreHold();
     rmSync(join(home, "sync.token"), { force: true });
     writeUserConfig({ sync: undefined }, home);
     if (bound && existsSync(bound)) {

@@ -83,8 +83,10 @@ function refresh($: EngineInterface): Promise<unknown> {
           return void $.clock.after(RETRY_MS, () => void refresh($))
         }
         const at = formatClock(await $.clock.now())
-        setLabel($, ran.exitCode === 0 ? memoryLabel('done', at) : memoryLabel('failed'))
-        if (ran.exitCode === 0) void checkRepeats($)
+        const held = ran.stdout.includes('"held":true')
+        const unsaved = ran.stdout.includes('"backupFailed":true')
+        setLabel($, ran.exitCode === 0 ? memoryLabel(held ? 'held' : unsaved ? 'backup failed' : 'done', at) : memoryLabel('failed'))
+        if (ran.exitCode === 0 && !held) void checkRepeats($)
         if (ran.exitCode === 0) {
           dropDue = ran.stdout.includes('"drop":true')
           if (dropDue) void dropCopies($)

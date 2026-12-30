@@ -48,7 +48,7 @@ export function watchMemoryStatus(onChange, opts = {}) {
   };
 
   const settledAfterBurst = (snap) => {
-    if (!snap || (snap.state !== "done" && snap.state !== "failed")) return false;
+    if (!snap || (snap.state !== "done" && snap.state !== "failed" && snap.state !== "backup failed")) return false;
     if (snap.token && snap.token === burstStartToken && !burstSeenActive) return false;
     const ts = tokenTimestamp(snap.token);
     if (ts !== null) return ts >= burstStartedAt;

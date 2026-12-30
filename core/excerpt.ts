@@ -4,17 +4,32 @@ export function excerpt(message: string, passage: string | undefined, width: num
   return (from ? "…" : "") + message.slice(from, from + width) + (from + width < message.length ? "…" : "");
 }
 
+const FIRST = 0.6;
+
 export function gather(message: string, ranked: [number, number][], width: number): string {
-  const kept: [number, number][] = [];
-  let used = 0;
-  for (const [a, b] of ranked) {
-    if (kept.some(([x, y]) => a < y && x < b)) continue;
-    if (used + b - a > width) { if (!kept.length) kept.push([a, a + width]); break; }
-    kept.push([a, b]); used += b - a;
+  const line: { a: number; b: number; rank: number }[] = [];
+  for (const s of ranked.map(([a, b], rank) => ({ a, b, rank })).sort((x, y) => x.a - y.a || x.rank - y.rank)) {
+    const last = line.at(-1);
+    if (!last || s.a >= last.b) line.push(s); else if (s.rank < last.rank) line[line.length - 1] = s;
+  }
+  const taken = new Set<number>(), size = (i: number) => line[i].b - line[i].a;
+  let left = width;
+  for (const share of [FIRST, 1]) {
+    let best = -1;
+    line.forEach((s, i) => { if (!taken.has(i) && (best < 0 || s.rank < line[best].rank)) best = i; });
+    if (best < 0 || (taken.size && size(best) > left)) break;
+    let room = Math.round(left * share) - size(best), before = best - 1, after = best + 1;
+    taken.add(best); left -= size(best);
+    for (;;) {
+      const back = before >= 0 && !taken.has(before) && size(before) <= room, on = after < line.length && !taken.has(after) && size(after) <= room;
+      if (!back && !on) break;
+      const next = back && (!on || line[before].rank < line[after].rank) ? before-- : after++;
+      taken.add(next); room -= size(next); left -= size(next);
+    }
   }
   let out = "", end = 0;
-  for (const [a, b] of kept.sort((x, y) => x[0] - y[0])) {
-    const gap = message.slice(end, a);
+  for (const i of [...taken].sort((x, y) => x - y)) {
+    const a = line[i].a, b = Math.min(line[i].b, a + width), gap = message.slice(end, a);
     out += (gap.trim() ? (out ? " … " : "…") : gap) + message.slice(a, b);
     end = b;
   }

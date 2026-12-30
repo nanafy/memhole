@@ -20,6 +20,7 @@ import { isAddonAgent } from "./addons.ts";
 import type { AddonAgent } from "./addons.ts";
 import { settingKeys } from "./settings.ts";
 import { USAGE, VERSION, SWITCHES, VALUED } from "./usage.ts";
+import { BACKUP_DAYS, keptInBackups } from "./backup-days.ts";
 import { K_MAX, SOURCES } from "./names.mjs";
 import { isChatId, isSessionId } from "./forget-list.mjs";
 
@@ -44,6 +45,9 @@ export type Cli =
   | { cmd: "forget"; agent: "pi" | "opencode"; chat: string; selection?: boolean; yes: boolean; json: boolean }
   | { cmd: "mark"; mark: Mark; json: boolean }
   | { cmd: "sync"; verb: SyncVerb; arg: string; flags: Record<string, string | true>; json: boolean }
+  | { cmd: "backup"; folder: string; verify: boolean; replace: boolean; takeOver: boolean; encrypt?: boolean; off?: boolean }
+  | { cmd: "restore"; verb: "from"; folder: string; previous: boolean; at: string | null }
+  | { cmd: "restore"; verb: "finish"; withoutFiles: boolean }
   | { cmd: "mcp" }
   | { cmd: "index" }
   | { cmd: "recap" }
@@ -54,6 +58,10 @@ export type Cli =
   | { cmd: "help" }
   | { cmd: "version" };
 export type SyncCli = Extract<Cli, { cmd: "sync" }>;
+export type BackupCli = Extract<Cli, { cmd: "backup" }>;
+export type RestoreCli = Extract<Cli, { cmd: "restore" }>;
+const BACKUP_FLAGS = ["verify", "replace", "take-over", "encrypt"];
+const RESTORE_FLAGS = { from: ["previous", "at"], finish: ["without-files"] } as const;
 const SYNC_VERBS: Record<string, { needs: string; flags: readonly string[] }> = {
   now: { needs: "", flags: ["json", "repull", "account-token", "token"] },
   status: { needs: "", flags: ["json"] },
@@ -64,7 +72,7 @@ const SYNC_VERBS: Record<string, { needs: string; flags: readonly string[] }> = 
   "add-user": { needs: "one name, e.g. memhole sync add-user sam", flags: ["reset", "data", "json"] },
 };
 type SyncVerb = "now" | "status" | "logout" | "serve" | "login" | "retire" | "add-user";
-export type Handlers = { sync?: (cli: SyncCli) => Promise<number> };
+export type Handlers = { sync?: (cli: SyncCli) => Promise<number>; backup?: (cli: BackupCli) => Promise<number>; restore?: (cli: RestoreCli) => Promise<number> };
 
 const SORTS = ["relevance", "recent", "oldest"] as const;
 const MARK_VERBS: MarkVerb[] = ["hide", "unhide", "private", "unprivate"];
@@ -124,7 +132,7 @@ function setupFlags(flags: Map<string, string | true>): SetupAnswers {
 
 export function parseArgs(argv: string[]): Cli {
   const words: string[] = [];
-  const flags = new Map<string, string | true>();
+  const flags = new Map<string, string | true>(), valued: string[] = [];
   let literal = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -132,7 +140,7 @@ export function parseArgs(argv: string[]): Cli {
     if (!a.startsWith("--")) { words.push(a); continue; }
     const eq = a.indexOf("=");
     const name = eq === -1 ? a.slice(2) : a.slice(2, eq);
-    if (SWITCHES.includes(name)) { flags.set(name, true); continue; }
+    if (SWITCHES.includes(name)) { flags.set(name, true); if (eq !== -1) valued.push(name); continue; }
     if (!VALUED.includes(name)) throw new Error(`unknown flag --${name}`);
     const value = eq === -1 ? argv[++i] : a.slice(eq + 1);
     if (value === undefined) throw new Error(`--${name} needs a value`);
@@ -260,6 +268,24 @@ export function parseArgs(argv: string[]): Cli {
       if (spec.needs && words.length === 2) throw new Error(`sync ${verb} needs ${spec.needs}`);
     }
   }
+  if (!literal && words[0] === "backup" && (words.length === 1 || words[1] === "to" || (words[1] === "off" && words.length === 2)) && [...flags.keys()].every((f) => BACKUP_FLAGS.includes(f))) {
+    if (words[1] === "off") { if (flags.size) throw new Error(`--${[...flags.keys()][0]} does not go with memhole backup off`); return { cmd: "backup", folder: "", verify: false, replace: false, takeOver: false, off: true }; }
+    const folder = words.slice(2).join(" ");
+    if (words.length > 1 && !folder.trim()) throw new Error('backup needs a folder, e.g. memhole backup to "~/Google Drive"');
+    if (valued.length) throw new Error(`--${valued[0]} takes no value`);
+    return { cmd: "backup", folder, verify: flags.has("verify"), replace: flags.has("replace"), takeOver: flags.has("take-over"), encrypt: flags.has("encrypt") };
+  }
+  if (!literal && words[0] === "restore" && (words.length === 1 || (words[1] === "from" && words.length <= 3) || (words[1] === "finish" && words.length === 2)) && [...flags.keys()].every((f) => Object.values<readonly string[]>(RESTORE_FLAGS).flat().includes(f))) {
+    const verb = words[1] === "finish" ? "finish" : "from", folder = words[2] ?? "";
+    if (verb === "from" && (!folder.trim() || folder.startsWith("-"))) throw new Error('restore needs a folder, e.g. memhole restore from "~/Google Drive"');
+    if (valued.length) throw new Error(`--${valued[0]} takes no value`);
+    const other = RESTORE_FLAGS[verb === "from" ? "finish" : "from"].find((f) => flags.has(f));
+    if (other) throw new Error(`--${other} goes with memhole restore ${verb === "from" ? "finish" : "from <folder>"}`);
+    const at = flags.has("at") ? String(flags.get("at")) : null;
+    if (at !== null && at !== "list" && !(/^\d{4}-\d{2}-\d{2}$/.test(at) && !Number.isNaN(Date.parse(at)))) throw new Error("--at takes a day such as 2026-12-29, or list");
+    if (at !== null && flags.has("previous")) throw new Error("--at names the backup itself, so --previous does not go with it");
+    return verb === "from" ? { cmd: "restore", verb, folder, previous: flags.has("previous"), at } : { cmd: "restore", verb, withoutFiles: flags.has("without-files") };
+  }
   if (!literal && words[0] === "config" && (words.length === 1 || (words.length <= 3 && (settingKeys().includes(words[1]) || isIndexKey(words[1]))))) {
     return { cmd: "config", words: words.slice(1), json };
   }
@@ -306,8 +332,16 @@ export function renderSearch(query: string, res: SearchResult): string {
   }
   const deep = !("length" in res);
   const hits = deep ? res.results : res;
-  const out: string[] = [`# memhole: ${query}`, "", `${hits.length} hit(s)${deep ? ", deep pass" : ""}`, ""];
+  const out: string[] = [`# memhole: ${query}`, "", `${hits.length} ${hits[0] && "exchanges" in hits[0] ? "chat(s)" : "hit(s)"}${deep ? ", deep pass" : ""}`, ""];
   hits.forEach((h, i) => {
+    if ("exchanges" in h) {
+      out.push(`## ${i + 1}. ${h.source} · ${h.agent} · ${h.project}${h.machine ? ` · from ${h.machine}` : ""}`, `path: ${h.path}`, "");
+      for (const x of h.exchanges) {
+        for (const [id, role, text, own] of x.turns) out.push(`id ${id} · ${role} · ${own ?? x.ts ?? "no date"}`, "", quote(text), "");
+        if (x.identifiers) out.push(`identifiers: ${x.identifiers.join(", ")}`, "");
+      }
+      return;
+    }
     out.push(`## ${i + 1}. id ${h.id} · ${h.source} · ${h.agent} · ${h.project} · ${h.role ?? "note"} · ${h.ts ?? "no date"}${h.machine ? ` · from ${h.machine}` : ""}`);
     out.push(`path: ${h.path}`);
     if (h.identifiers.length) out.push(`identifiers: ${h.identifiers.join(", ")}`);
@@ -378,7 +412,8 @@ async function runFolders(cli: Extract<Cli, { cmd: "folders" }>): Promise<number
   if (cli.verb === "add") {
     const folder = typedFolder(cli.folder);
     applySetup({ addFolders: [folder] });
-    done = `Added ${folder}. Its notes become searchable at the next sweep: the next session close, or memory_refresh now.`;
+    const { HELD_SWEEP, onHold } = await import("./restore-hold.ts");
+    done = `Added ${folder}. ${onHold(getConfig().dbPath) ? HELD_SWEEP : "Its notes become searchable at the next sweep: the next session close, or memory_refresh now."}`;
   } else if (cli.verb === "remove") {
     applySetup({ removeFolders: [cli.folder] });
     done = `Removed ${cli.folder}. Its notes leave the search at the next sweep; its files are not touched.`;
@@ -546,14 +581,14 @@ async function runHooks(cli: Extract<Cli, { cmd: "hooks" }>): Promise<number> {
   return 0;
 }
 
-export function renderRemovePlan(plan: Plan): string {
+export function renderRemovePlan(plan: Plan, held = false): string {
   const out: string[] = [`# memhole rm`, ""];
   for (const p of plan.remove) {
     out.push(`- id ${p.id} · ${p.role ?? "note"} · ${p.ts ?? "no date"}${p.preview ? `: ${p.preview}` : ""}`);
     const waits = p.waits ?? [];
-    if (p.indexOnly) out.push("  its session file keeps its copy; the turn leaves this index and is sent to peers when sync is configured");
+    if (p.indexOnly) out.push(`  its session file keeps its copy; the turn leaves this index and is sent to peers ${held ? "once the hold after a restore has ended" : "when sync is configured"}`);
     if (!p.indexOnly && p.files.length) out.push(`  text replaced in ${p.files.length} file(s): ${p.files.join(", ")}`);
-    if (waits.length) out.push(`  a chat still writes to ${waits.join(", ")}; the turn leaves search now, and its text there is replaced when that chat closes`);
+    if (waits.length) out.push(`  a chat still writes to ${waits.join(", ")}; the turn leaves search now, and its text there ${held ? "stays while the index is on hold after a restore" : "is replaced when that chat closes"}`);
     if (!p.indexOnly && !p.files.length && !waits.length) out.push("  no session file here holds it, so only the index row goes");
   }
   for (const r of plan.refused) out.push(`- id ${r.id} refused: ${r.reason}`);
@@ -575,7 +610,9 @@ async function runRemove(cli: Extract<Cli, { cmd: "rm" }>): Promise<number> {
   try {
     const found = await planRemoval(be, cli.ids, { projectsDir: cfg.projectsDir, redactSecrets: readIndexSettings().redactSecrets, syncing: be.syncMeta("sync_machine") !== null, codexIndexOnly:cli.codexIndexOnly });
     const plan = process.stdout.isTTY ? found : { ...found, remove: found.remove.map((p) => ({ ...p, preview: "" })) };
-    if (!cli.json) await emit(renderRemovePlan(plan));
+    const { HELD_SCRUB, onHold } = await import("./restore-hold.ts");
+    const onhold = onHold(cfg.dbPath);
+    if (!cli.json) await emit(renderRemovePlan(plan, onhold));
     if (!plan.remove.length) {
       if (cli.json) await emit(JSON.stringify({ ...plan, removed: [] }, null, 2));
       return 1;
@@ -584,13 +621,16 @@ async function runRemove(cli: Extract<Cli, { cmd: "rm" }>): Promise<number> {
       if (!process.stdin.isTTY) { process.stderr.write("memhole: rm deletes for good; pass --yes to confirm\n"); return 1; }
       if (!(await confirm(`\nType yes to delete ${plan.remove.length} turn(s) for good: `))) { await emit("Nothing removed."); return 1; }
     }
+    const kept = keptInBackups(cfg.dbPath);
     const { saved, logStays, keywordsStay, historyStays, ...res } = await removeTurns(be, plan, dirname(cfg.dbPath), dirname(cfg.projectsDir));
     const yours = saved.map((f) => `\nA removed turn led a repeats group that was saved to ${f}. That file is outside the index and yours to delete.`).join("");
     const log = (logStays ? "\nAnother program was reading the index, so its write log keeps the removed text until its next checkpoint." : "") +
       (keywordsStay ? `\nThe keyword tables were not rewritten (${keywordsStay}), so they keep the removed words until a later merge.` : "") +
-      (historyStays ? "\nClaude Code's list of typed prompts (history.jsonl) could not be rewritten, so it keeps the removed ones." : "");
-    const later = res.waiting.length ? `\n${res.waiting.length} session file(s) keep the text until the chat that writes to each one closes: ${res.waiting.join(", ")}` : "";
-    await emit(cli.json ? JSON.stringify({ ...plan, ...res, saved_files: saved, log_keeps_text: logStays, keywords_keep_words: keywordsStay, history_keeps_prompts: historyStays }, null, 2) : `\nRemoved ${res.removed.length} turn(s); rewrote ${res.files.length} session file(s); deleted ${res.outputs.length} saved tool output(s).${later}${log}${yours}`);
+      (historyStays ? "\nClaude Code's list of typed prompts (history.jsonl) could not be rewritten, so it keeps the removed ones." : "") +
+      (res.removed.length && kept ? `\n${kept}` : "");
+    const held = onhold && res.waiting.length ? HELD_SCRUB : "";
+    const later = res.waiting.length ? `\n${res.waiting.length} session file(s) keep the text${held ? "" : " until the chat that writes to each one closes"}: ${res.waiting.join(", ")}` : "";
+    await emit(cli.json ? JSON.stringify({ ...plan, ...res, saved_files: saved, log_keeps_text: logStays, keywords_keep_words: keywordsStay, history_keeps_prompts: historyStays, ...(res.removed.length && kept ? { backups_keep_text_days: BACKUP_DAYS } : {}), ...(held ? { restore_hold: held } : {}) }, null, 2) : `\nRemoved ${res.removed.length} turn(s); rewrote ${res.files.length} session file(s); deleted ${res.outputs.length} saved tool output(s).${later}${log}${yours}${held && `\n${held}`}`);
     return plan.refused.length ? 1 : 0;
   } finally {
     be.close();
@@ -703,15 +743,17 @@ export async function main(handlers: Handlers = {}): Promise<number | null> {
   if (cli.cmd === "version") { await emit(VERSION); return 0; }
   if (cli.cmd === "mcp") {
     const { startDetached } = await import("./entries.mjs");
-    const { requestSweep } = await import("./sweep-queue.mjs");
-    requestSweep();
+    const { catchUpDue, requestSweep } = await import("./sweep-queue.mjs");
+    if (catchUpDue()) requestSweep();
     startDetached("prefetch-models");
     await import("./memory-mcp.ts");
     return null;
   }
   if (cli.cmd === "index") {
     const { requestSweep } = await import("./sweep-queue.mjs");
-    requestSweep();
+    const { HELD_SWEEP, onHold } = await import("./restore-hold.ts");
+    if (onHold(getConfig().dbPath)) { await emit(HELD_SWEEP); return 0; }
+    requestSweep(undefined, undefined, process.env.MEMHOLE_INDEX_CHAT || undefined);
     await emit("indexing new chats in the background");
     return 0;
   }
@@ -723,6 +765,16 @@ export async function main(handlers: Handlers = {}): Promise<number | null> {
   if (cli.cmd === "sync") {
     if (handlers.sync) return handlers.sync(cli);
     process.stderr.write("memhole: sync runs from the memhole command\n");
+    return 2;
+  }
+  if (cli.cmd === "backup") {
+    if (handlers.backup) return handlers.backup(cli);
+    process.stderr.write("memhole: backup runs from the memhole command\n");
+    return 2;
+  }
+  if (cli.cmd === "restore") {
+    if (handlers.restore) return handlers.restore(cli);
+    process.stderr.write("memhole: restore runs from the memhole command\n");
     return 2;
   }
   if (cli.cmd === "config") {

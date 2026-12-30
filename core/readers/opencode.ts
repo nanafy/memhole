@@ -43,7 +43,7 @@ function opencodeSessions(fp: string): Unit[] {
 }
 
 async function rowsForOpencode(fp: string, opts: ReadOpts): Promise<Row[]> {
-  type Found = { session: string; at: number; part: string; message: string; created: number; dir: string };
+  type Found = { session: string; at: number; part: string; message: string; created: number; dir: string | null };
   if (opts.unit === undefined) throw new Error("the opencode reader reads one session at a time");
   const db = openOpencode(fp);
   let found: Found[];
@@ -61,7 +61,7 @@ async function rowsForOpencode(fp: string, opts: ReadOpts): Promise<Row[]> {
     let p: any, m: any;
     try { p = JSON.parse(f.part); m = JSON.parse(f.message); } catch { continue; }
     if (m?.role !== "user" && m?.role !== "assistant") continue;
-    const place = { project: f.dir ? projectKey(f.dir) : "?", session_id: f.session, ts: new Date(f.at).toISOString(), path: fp, agent: "opencode" };
+    const place = { folder: f.dir || [], project: f.dir ? projectKey(f.dir) : "?", session_id: f.session, ts: new Date(f.at).toISOString(), path: fp, agent: "opencode" };
     const id = `opencode:${f.created}:${m.role}:${p.callID ?? ""}`;
     if (p.type === "tool") {
       const s = p.state;

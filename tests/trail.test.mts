@@ -53,6 +53,8 @@ ok(handedIds("memory_search", [{ id: 1 }, { id: 2 }]).join() === "1,2", "a searc
 ok(handedIds("memory_search", { depth: "deep", keep_going: "", results: [{ id: 3 }] }).join() === "3", "a deep search hands its results");
 ok(handedIds("memory_search", { depth: "deep", keep_going: "", results: [{ id: 3 }], since_top: { results: [{ id: 3, in_results: true }, { id: 8 }] } }).join() === "3,8",
   "a deep search also hands the later hits it adds, and an id already in results once");
+const byChat = (id: number) => ({ exchanges: [{ place: 1, ts: null, turns: [[id, "user", "a"], [id + 1, "assistant", "b"]] }] });
+ok(handedIds("memory_search", [byChat(1), byChat(5)]).join() === "1,2,5,6" && handedIds("memory_search", { results: [byChat(1)], since_top: { results: [{ id: 2, in_results: true }, byChat(8)] } }).join() === "1,2,8,9", "a search by chat hands every message it shows");
 ok(handedIds("memory_rerank", { results: [{ id: 4 }], not_found: 0 }).join() === "4", "a rerank hands its results");
 ok(handedIds("memory_zoom", { more_before: 0, more_after: 0, hint: "", turns: [{ id: 5 }, { id: 6 }] }).join() === "5,6", "a zoom hands every turn in its window");
 ok(handedIds("memory_zoom", { opened: [{ id: 5, turns: [{ id: 5 }] }, { id: 6, turns: [{ id: 6 }, { id: 7 }] }], not_found: [9], left_out: [8] }).join() === "5,6,7", "a zoom of several ids hands every turn it opened");

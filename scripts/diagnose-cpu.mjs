@@ -39,7 +39,7 @@ if (process.argv.includes("--child")) {
     const { openReadBackend, searchTool } = await import("../core/tools.ts");
     const be = openReadBackend();
     const hits = await searchTool(be, { query: "lighthouse keeper door code", k: 3, rerank: false, depth: "normal" });
-    assert(Array.isArray(hits) && hits.some(hit => hit.text.includes("aubergine-417")));
+    assert(Array.isArray(hits) && JSON.stringify(hits).includes("aubergine-417"));
     be.close();
     stage("worker search complete; planted fact retrieved");
   }

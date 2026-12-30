@@ -66,6 +66,7 @@ export function readUserConfig(home = configHome()) {
 
 const LOCK_WAIT_MS = 5000;
 const heldLocks = new Map();
+export class ConfigBusy extends Error {}
 
 export function withConfigLock(fn, home = configHome()) {
   const lock = configPath(home) + ".lock";
@@ -75,7 +76,7 @@ export function withConfigLock(fn, home = configHome()) {
     try { return fn(); } finally { heldLocks.set(lock, depth); }
   }
   const release = tryLock(lock, LOCK_WAIT_MS);
-  if (!release) throw new Error(`another mem is changing ${configPath(home)}; try again in a moment`);
+  if (!release) throw new ConfigBusy(`another mem is changing ${configPath(home)}; try again in a moment`);
   heldLocks.set(lock, 1);
   try { return fn(); } finally { heldLocks.delete(lock); release(); }
 }

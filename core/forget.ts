@@ -1,6 +1,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { readUserConfigOrNull, withConfigLock, writeUserConfig } from "./user-config.mjs";
 import { isChatId, isSessionId } from "./forget-list.mjs";
+import { HELD_DELETE } from "./restore-hold.ts";
 import { thisChat } from "./this-chat.ts";
 import type { Backend } from "./backend.ts";
 
@@ -62,6 +63,9 @@ export function settlePending(code: string, holder: ForgetHolder | null, home?: 
 
 const withoutFrom = ({ from: _from, ...rest }: Entry): Entry => rest;
 
+const ASKED = ["session", "from", "agent", "scope", "native", "call", "at"];
+export const forgetAsk = <T>(e: T): T => (e && typeof e === "object" && !Array.isArray(e) ? Object.fromEntries(ASKED.filter((k) => k in e).map((k) => [k, (e as Record<string, unknown>)[k]])) as T : e);
+
 export function pendingCodes(config: { forget?: unknown } | null): { code: string; at: number }[] {
   const list: Entry[] = config && Array.isArray(config.forget) ? config.forget : [];
   return list.filter((e) => !e?.session && typeof e?.call === "string" && CODE.test(e.call as string))
@@ -87,18 +91,18 @@ export function markForgotten(holder: { session: string; transcript?: string; ag
   }, home);
 }
 
-export function forgetThisChat(projectsDir: string, pid?: string): string {
+export function forgetThisChat(projectsDir: string, pid?: string, held = false): string {
   const chat = thisChat(projectsDir, pid);
   if ("error" in chat) return `Nothing was forgotten: ${chat.error}. ${NO_CALLER}.`;
   markForgotten(chat);
-  return "This chat is forgotten. Search hides it at once, in every mode, and memhole stores nothing more from it. Once it closes, a sweep deletes its transcript, the folder beside it, its rows from the index, its prompt history, the files Claude Code keeps under its id, its temp folder and every copy in other chats. This chat is sealed: type /clear to keep working.";
+  return `This chat is forgotten. Search hides it at once, in every mode, and memhole stores nothing more from it. ${held ? HELD_DELETE : "Once it closes, a sweep deletes its transcript, the folder beside it, its rows from the index, its prompt history, the files Claude Code keeps under its id, its temp folder and every copy in other chats."} This chat is sealed: type /clear to keep working.`;
 }
 
-export async function previewThisChat(be: Backend, projectsDir: string, dataDir: string, redactSecrets: boolean, pid?: string): Promise<string> {
+export async function previewThisChat(be: Backend, projectsDir: string, dataDir: string, redactSecrets: boolean, pid?: string, held = false): Promise<string> {
   const chat = thisChat(projectsDir, pid);
   if ("error" in chat) return `Nothing to preview: ${chat.error}. ${NO_CALLER}.`;
   const { previewForget, cascadeSummary } = await import("./cascade.ts");
   const found = await previewForget(be, projectsDir, dataDir, chat.session, redactSecrets);
-  return `Nothing was forgotten yet. Forgetting this whole chat also deletes every copy memhole can find: ${cascadeSummary(found)}. ` +
-    "It cannot be undone. Tell the user this count and that it cannot be undone, and call memory_forget again without preview only after they say yes.";
+  return `Nothing was forgotten yet. Forgetting this whole chat also deletes every copy memhole can find${held ? ", once the hold after a restore has ended" : ""}: ${cascadeSummary(found)}. ` +
+    (held ? `${HELD_DELETE} ` : "") + "It cannot be undone. Tell the user this count and that it cannot be undone, and call memory_forget again without preview only after they say yes.";
 }
